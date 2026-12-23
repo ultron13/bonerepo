@@ -22,6 +22,7 @@ import pytest
 import sqlalchemy as sa
 
 from plimsoll_api.db.session import session_for_org
+from plimsoll_api.repositories import runs as repo
 from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
 
 pytestmark = pytest.mark.integration
@@ -116,3 +117,33 @@ async def test_a_run_abandoned_mid_provision_recovers(
     assert set(refs) == set(forgotten), (refs, forgotten)
 
     await asyncio.to_thread(_stop, admin_client, run_id)
+
+
+@pytest.mark.parametrize(
+    ("said", "recorded"),
+    [
+        ("PENDING", "PROVISIONED"),
+        ("REGISTERED", "REGISTERED"),
+        ("READY", "READY"),
+        ("FAILED", "FAILED"),
+    ],
+)
+async def test_recording_a_container_never_takes_back_what_its_generator_said(
+    admin_org: uuid.UUID, completed_run: str, said: str, recorded: str
+) -> None:
+    """A generator can be ready before the worker has written its container
+    down. It says so once, so overwriting that strands the run in STARTING."""
+    run_id = uuid.UUID(completed_run)
+    async with session_for_org(admin_org) as session:
+        await session.execute(
+            sa.text(
+                "UPDATE run_generators SET external_ref = NULL, status = :said "
+                "WHERE run_id = :run AND ordinal = 0"
+            ),
+            {"run": run_id, "said": said},
+        )
+        await repo.attach_external_ref(session, run_id, 0, "a-container")
+        generator = (await repo.generators_for(session, run_id))[0]
+        # The run belongs to other tests too.
+        await session.rollback()
+    assert (generator.external_ref, generator.status) == ("a-container", recorded)

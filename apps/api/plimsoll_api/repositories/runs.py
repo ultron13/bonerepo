@@ -226,27 +226,16 @@ async def generators_for(session: AsyncSession, run_id: uuid.UUID) -> list[sa.Ro
 async def attach_external_ref(
     session: AsyncSession, run_id: uuid.UUID, ordinal: int, external_ref: str
 ) -> None:
-    await session.execute(
-        sa.text(
-            "UPDATE run_generators SET external_ref = :ref, status = 'PROVISIONED' "
-            "WHERE run_id = :run AND ordinal = :ordinal AND external_ref IS NULL"
-        ),
-        {"run": run_id, "ordinal": ordinal, "ref": external_ref},
-    )
+    """Record the container, and only ever move its status forwards.
 
-
-async def record_external_ref(
-    session: AsyncSession, run_id: uuid.UUID, ordinal: int, external_ref: str
-) -> None:
-    """Attach a reference without touching the status.
-
-    Adoption records a container that already exists; the generator inside it
-    may be further along than provisioned, and saying otherwise walks its
-    lifecycle backwards into a state the run can never leave.
+    The generator inside is already running by the time this is written, and may
+    have said it is ready. It says so once: taking it back to PROVISIONED leaves
+    the run waiting for a word that has already been given.
     """
     await session.execute(
         sa.text(
-            "UPDATE run_generators SET external_ref = :ref "
+            "UPDATE run_generators SET external_ref = :ref, "
+            "  status = CASE WHEN status = 'PENDING' THEN 'PROVISIONED' ELSE status END "
             "WHERE run_id = :run AND ordinal = :ordinal AND external_ref IS NULL"
         ),
         {"run": run_id, "ordinal": ordinal, "ref": external_ref},

@@ -354,7 +354,7 @@ class Orchestrator:
         )
         async with session_for_org(org_id) as session:
             for handle in orphans:
-                await repo.record_external_ref(session, run_id, handle.ordinal, handle.external_ref)
+                await repo.attach_external_ref(session, run_id, handle.ordinal, handle.external_ref)
         return {handle.ordinal for handle in orphans}
 
     async def _stage(self, run: sa.Row[Any], org_id: uuid.UUID) -> BundleRef:
