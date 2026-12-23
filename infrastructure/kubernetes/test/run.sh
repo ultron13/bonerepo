@@ -110,7 +110,7 @@ kubectl -n plimsoll-generators logs isolation
 kubectl -n plimsoll-generators delete pod isolation --wait=false
 
 echo "== Permissions and pods"
-uv run pytest apps/worker/tests/integration/test_kubernetes_cluster.py -q
+PLIMSOLL_ENVIRONMENT=development uv run pytest apps/worker/tests/integration/test_kubernetes_cluster.py -q
 
 echo "== A load test, end to end"
 kubectl -n plimsoll port-forward service/plim-api 18000:80 >/dev/null &

@@ -44,9 +44,10 @@ integration suite and by the `curl` journey in the [README](../README.md).
 The web interface covers the same journey: creating a project, a repository, and
 a test, allowing targets, storing secrets, starting a run, and reading it.
 
-A Kubernetes runtime and a Helm chart exist ahead of schedule. The runtime has
-not carried a full run on a cluster, and **the chart has known faults** listed in
-[its README](../infrastructure/kubernetes/README.md). Neither is ready to deploy.
+A Kubernetes runtime and a Helm chart exist ahead of schedule. CI completes a run
+through both on a throwaway cluster; neither has carried real traffic, and the
+images they need are not published yet. See
+[the chart's README](../infrastructure/kubernetes/README.md).
 
 ### Explicitly out of v0.1
 

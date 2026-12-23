@@ -11,6 +11,7 @@ description: "Change SLA rules, thresholds, units, verdicts, or how a CI pipelin
 - A degraded run is never a clean PASS.
 - Severity WARNING gives WARNING; ERROR gives FAIL. The run takes the worst.
 - Units are fixed in `plimsoll_contracts/performance_tests.py`: `ms`, `s`; `%`, `ratio`; `rps`, `tps`, `rpm`. An unknown one is refused when the rule is written.
+- An outcome's `actual` stays in the measured unit, for programs. Its `detail` and the web page speak the unit the rule was written in, for people.
 - `error_rate < 1` with no unit is refused: it means under 100%, which is always true.
 - Validate when a rule is written, never when it is read, so old rules stay readable.
 - The demo test's rules must pass against the demo target, or the first thing a new user sees is a failure.

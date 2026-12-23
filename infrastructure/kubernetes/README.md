@@ -1,10 +1,10 @@
 # Deploying Plimsoll on Kubernetes
 
-> [!WARNING]
-> **Do not deploy this chart yet.** It has never carried a run, and is known to
-> be wrong: the worker names an image nothing builds and does not know the API's
-> address, the ingress has no route for live results (`/ws`), and generators
-> cannot reach the object store. `make dev` is the supported way to run Plimsoll.
+> [!NOTE]
+> `make chart-test` installs this chart in a throwaway cluster, checks what a
+> generator can and cannot reach, and completes a load test across two generator
+> pods. CI does so on every change. It has not carried real traffic, been
+> upgraded in place, or been tried on a managed cluster.
 
 ADR-0003 chose Kubernetes-native generators. Docker is the development
 runtime; this is the production one. The generator image is identical in both.
@@ -21,6 +21,20 @@ It creates no secrets. A password in `values.yaml` ends up in Git, in
 
 ## Installing
 
+First the database: PostgreSQL 16 with TimescaleDB, and an administrator who may
+create a role with `BYPASSRLS`. Some managed services do not allow that, and
+without it nobody can sign in, so check before choosing one.
+
+```bash
+OWNER_PASSWORD=... APP_PASSWORD=... \
+  psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f infrastructure/postgres/roles.sql
+```
+
+`plimsoll_auth`, the role that may look past one organisation, cannot sign in. It
+owns the few functions that find who is signing in and clear out expired rows.
+
+Then the secret and the chart:
+
 ```bash
 kubectl create namespace plimsoll
 
@@ -29,14 +43,38 @@ kubectl -n plimsoll create secret generic plimsoll \
   --from-literal=migrationDatabaseUrl='postgresql+asyncpg://plimsoll_owner:...@host/plimsoll' \
   --from-literal=redisUrl='redis://host:6379/0' \
   --from-literal=jwtSecret="$(openssl rand -base64 48)" \
-  --from-literal=credentialKey="$(openssl rand -base64 32)" \
+  --from-literal=credentialKey="$(openssl rand -base64 32 | tr '+/' '-_')" \
+  --from-literal=instanceToken="$(openssl rand -hex 24)" \
   --from-literal=s3Endpoint='https://s3.example.com' \
   --from-literal=s3AccessKey='...' --from-literal=s3SecretKey='...'
 
 helm install plim infrastructure/kubernetes/plimsoll \
-  --namespace plimsoll \
-  --set ingress.enabled=true --set ingress.host=plimsoll.example.com
+  --namespace plimsoll --values my-values.yaml
 ```
+
+```yaml
+# my-values.yaml
+ingress:
+  enabled: true
+  className: your-controller
+  host: plimsoll.example.com
+generators:
+  objectStoreEgress:
+    - cidr: 198.51.100.7/32 # the object store, as generators see it
+  egress:
+    - cidr: 203.0.113.0/24 # the systems under test
+```
+
+Without `objectStoreEgress` a generator cannot fetch its plan, and every run
+fails. The addresses are matched after a service address is translated, so for a
+store inside the cluster give its pods' range, not its service's.
+
+`instanceToken` creates organisations. Use it once, for the first, then remove it
+from the secret. A generator pool on this cluster has `runtime: kubernetes` and
+`image: ghcr.io/ultron13/plimsoll-generator:<tag>`.
+
+**No release has published these images yet.** Build and push them to a registry
+of your own and set `image.registry` until one does.
 
 Migrations run as a `pre-install,pre-upgrade` hook, so they complete before the
 new pods start and a failed migration fails the release. Running them from an
@@ -77,13 +115,11 @@ The pod name is derived from the run and the ordinal rather than generated, so
 a worker that died between creating a pod and recording it collides on the
 retry instead of silently doubling the load.
 
-## One worker
+## Two workers
 
-`worker.replicas` is 1, and the deployment strategy is `Recreate` rather than
-`RollingUpdate`. The reconciler is not partitioned: two workers would both act
-on the same run, provisioning two sets of generators and each tearing down what
-the other created. Scaling this needs leader election or sharding by run, and
-neither exists yet.
+Each run is held by one worker at a time, through a lease in Redis that lapses if
+the worker dies. A second worker shares the runs and picks up the first one's. A
+rolling update is therefore safe.
 
 ## Verifying a cluster before trusting it
 
@@ -99,10 +135,6 @@ and skip when there is none:
 uv run pytest apps/worker/tests/integration/test_kubernetes_cluster.py
 ```
 
-## What has not been proven here
-
-The chart applies to a real API server and the runtime creates, finds, sizes
-and removes pods on one. What has not been run on a cluster is a full load test
-end to end -- that needs the generator image on the nodes, and it is what the
-Docker integration suite exercises. The launcher is verified; the journey
-through it on Kubernetes is not yet.
+NetworkPolicy is enforced by the cluster's network plugin, and one that ignores
+it accepts the object and enforces nothing. `test/isolation.yaml` stands where a
+generator stands and says what it can reach.
