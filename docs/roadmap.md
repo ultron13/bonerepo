@@ -32,8 +32,7 @@ A user can:
 And an operator can:
 
 - [x] Configure a target allowlist, without which no run starts
-- [x] Create a generator pool for Docker — Kubernetes pools are defined and
-      probed, but no Kubernetes runtime exists behind them yet
+- [x] Create a generator pool for Docker
 - [x] Run everything with `make dev` on a machine that has only Docker
 - [x] Read a published version support policy — which versions get fixes and
       for how long, as [SECURITY.md](../SECURITY.md) commits to for the first
@@ -42,17 +41,11 @@ And an operator can:
 Every item above is delivered **through the API**, demonstrated by the
 integration suite and by the `curl` journey in the [README](../README.md).
 
-> **The web interface covers half the journey.** Signing in, watching runs,
-> and reading what a run measured — live windows, merged percentiles, the SLA
-> verdict per rule, grouped errors — are all clickable at
-> <http://localhost:3000>. *Creating* projects, repositories, and tests is still
-> API-only, and the README's `curl` journey is how they are done. A first-time
-> user therefore cannot get from nothing to a run without the terminal.
->
-> A Kubernetes generator runtime is also outstanding: pools accept
-> `runtime: kubernetes` and the connectivity probe answers honestly that no
-> runtime is implemented for it, but only Docker can actually launch a
-> generator.
+The web interface covers the same journey: creating a project, a repository, and
+a test, allowing targets, storing secrets, starting a run, and reading it.
+
+A Kubernetes runtime and a Helm chart exist ahead of schedule. **Neither has
+carried a full run on a real cluster**, so treat both as unproven.
 
 ### Explicitly out of v0.1
 
@@ -67,6 +60,19 @@ managing multiple organisations is not.
 ## v0.2 — Regression detection
 
 The release that makes the platform useful in a pipeline.
+
+First, in this order, because each makes the ones after it worth more:
+
+1. `plimsoll test run --wait`, with separate exit codes for "too slow", "could
+   not run" and "inconclusive", and JUnit XML. A pipeline must not confuse a
+   slow release with a broken test.
+2. Stop a run by itself when the target's error rate stays high.
+3. An inconclusive verdict when the generators, not the target, were the limit.
+4. A warning when a CSV file is copied to several generators, which then all use
+   the same users.
+5. Baselines and comparison, tolerant of ordinary noise between runs.
+
+The full list:
 
 - Baselines: mark a completed run as a baseline
 - Run comparison with regression highlighting
@@ -193,8 +199,7 @@ as a pilot. Grouped by the question each item answers.
 
 ## Later
 
-Cloud-hosted generators across regions · service and network virtualisation ·
-automatic bottleneck detection · AI-assisted result analysis.
+Automatic bottleneck detection · AI-assisted result analysis.
 
 AI stays an assistant. Test execution and SLA evaluation must remain
 deterministic and never depend on a model.

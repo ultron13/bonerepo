@@ -51,3 +51,10 @@ containers.
   implementation and this ADR is superseded.
 - The six-container budget is a stated constraint. Adding a required service to
   `make dev` needs discussion, not just a pull request.
+
+## Update, December 2026
+
+The decision stands; two images behind it changed. MinIO's community images were
+withdrawn, so development uses SeaweedFS (`objectstore`), and Valkey stands in
+for Redis. Both speak the same protocols, and the product depends on nothing
+beyond those.

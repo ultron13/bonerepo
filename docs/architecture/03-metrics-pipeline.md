@@ -4,14 +4,15 @@ From a JMeter sample to a number on a dashboard, without lying about it.
 
 ## The problem this pipeline exists to solve
 
-Two generators each report a p95 of 800 ms. What is the combined p95?
+One generator reports a p95 of 200 ms and another 2,000 ms. What is the
+combined p95?
 
-It is **not** 800 ms, and it is not the average of the two. Percentiles are
-order statistics, not linear quantities — no arithmetic on summarised
-percentiles recovers the true value. The error is not small either: it depends
-on the shapes of the underlying distributions, which is exactly the information a
-percentile throws away. Averaging is systematically wrong in an unpredictable
-direction.
+Somewhere between the two, and nothing in those numbers says where. Percentiles
+are order statistics, not linear quantities: the answer depends on the shapes of
+the underlying distributions, which is exactly the information a percentile
+throws away. The average is only right by accident. It *is* right when every
+generator reports the same value, which is why a test whose generators behave
+alike cannot tell a correct merge from an average.
 
 This matters because p95 is the number most teams put in their SLA. A load
 testing tool that gets it wrong is worse than no tool, because it produces

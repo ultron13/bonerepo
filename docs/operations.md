@@ -282,3 +282,26 @@ that has stopped reconciling looks exactly like an idle one from outside, and
 that number is the only thing that distinguishes them. Restarting a stalled
 worker is safe: it reads its state from the database, and a run abandoned
 part-way through provisioning is adopted by whoever comes next.
+
+## Settings that matter in production
+
+The environment is production unless `PLIMSOLL_ENVIRONMENT=development` says
+otherwise, and in production the API and the worker refuse to start with a short
+signing secret, a malformed key, or any sample value from this repository.
+
+| Setting | Why |
+| --- | --- |
+| `PLIMSOLL_MIGRATION_DATABASE_URL` | For the migration job only. Its role can switch row-level security off |
+| `PLIMSOLL_GIT_ALLOWED_HOSTS` | Git servers on private addresses or plain http. Every other repository must be public https or ssh |
+| `PLIMSOLL_TRUST_PROXY_HEADERS` | `true` only behind a proxy that sets `X-Forwarded-For`; otherwise callers choose their own address |
+| `PLIMSOLL_RUNS_PER_MINUTE` | Runs an organisation may start each minute. 30 |
+| `PLIMSOLL_REQUESTS_PER_MINUTE` | Requests one caller may make each minute. 1200 |
+
+## When something stops
+
+- **A worker dies.** Another picks its runs up when the lease lapses. With only
+  one worker, that happens when it returns.
+- **The API restarts.** Generators keep going, reconnect, and send what was not
+  acknowledged. Repeats are recognised and counted once.
+- **The control plane is away for more than a minute.** Generators stop their own
+  load, because nobody could tell them to.

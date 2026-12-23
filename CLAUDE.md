@@ -8,8 +8,7 @@ correctly, and gates CI/CD pipelines on SLA outcomes.
 > defines and validates tests, executes them across generator containers running
 > JMeter, merges HDR sketches to report correct percentiles, groups errors,
 > evaluates SLA rules, streams a run live over WebSocket, and hands back the raw
-> artifacts. The web interface covers watching a run and reading its results;
-> **creating** projects, repositories, and tests is still API-only. Read
+> artifacts. The web interface covers the same journey. Read
 > `docs/architecture/01-overview.md` before writing any code.
 
 The full specification lives in `docs/`. This file is only the working guide —
@@ -52,6 +51,11 @@ docs/
 
 `make dev` must stay a single command that works on a clean machine with only
 Docker installed. Treat anything that breaks that as a release blocker.
+
+## Skills
+
+`.claude/skills/` holds one skill per kind of work here. Use the one that fits
+before starting, and update it in the same commit when a change makes it wrong.
 
 ## Conventions
 

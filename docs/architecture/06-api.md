@@ -184,12 +184,13 @@ whenever the test exists — the report is the answer, not an error. It carries 
 | `PLAN_PARSES` | A plan cannot be read or parsed at that commit |
 | `VARIABLES_PRESENT` | A variable the plan references has no stored value |
 | `TARGET_ALLOWED` | A resolved target host is outside the target policy allowlist |
+| `WORKLOAD_WIRED` | A thread group ignores the workload and would run its own number of users |
 | `CAPACITY` | The pool has fewer free virtual users than the test asks for |
 
 Every check runs and every result is reported: validation that refuses to name
 the second problem until the first is fixed is what this endpoint exists to
 avoid. A check whose input never arrived reports `SKIPPED` rather than
-disappearing, so the list always carries all six codes.
+disappearing, so the list always carries every code.
 
 ### Runs
 ```http
@@ -200,9 +201,9 @@ GET  /runs/{id}/status
 POST /runs/{id}/stop
 POST /runs/{id}/cancel
 
-GET  /runs/{id}/metrics         # later slice
+GET  /runs/{id}/metrics
 GET  /runs/{id}/transactions    # later slice
-GET  /runs/{id}/errors          # later slice
+GET  /runs/{id}/errors
 GET  /runs/{id}/artifacts
 GET  /runs/{id}/artifacts/{name}
 
@@ -212,7 +213,8 @@ GET  /runs/{id}/generators      # later slice
 `GET /runs/{id}/artifacts` lists what a run left behind — the raw JTL and the
 JMeter log for each generator, with sizes. `GET /runs/{id}/artifacts/{name}`
 answers `302` to a short-lived presigned URL rather than streaming the bytes
-through the control plane: a JTL is large, and proxying it would tie up an API
+through the control plane (or `200` with `{"url"}` when asked for JSON, which is
+what a browser needs). `?generator=N` chooses one generator's copy. A JTL is large, and proxying it would tie up an API
 worker for the length of the transfer.
 
 Both need only `TEST_READ`. Authorisation is checked against the run row, never

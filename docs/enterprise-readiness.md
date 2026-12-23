@@ -8,27 +8,9 @@ and the numbers below are from that run rather than remembered.
 
 ## Verified state
 
-| Gate | Result |
-| --- | --- |
-| `make dev` | Nine services from empty volumes, migrations at head |
-| `make lint` | Clean — Python and TypeScript |
-| `make typecheck` | Clean — mypy and tsc |
-| `make test` | 298 unit tests |
-| `make test-int` | 318 integration tests, real containers, real load |
-| `make e2e` | 9 browser journeys |
-| `make contracts` | Idempotent, tree stays clean |
-| `make restore-drill` | Backup restored and compared, isolation intact |
-| `pip-audit`, `npm audit` | No known vulnerabilities |
-
-A test defined over the API runs across generator containers, JMeter generates
-load against the target, HDR sketches merge so percentiles are computed once,
-errors group, SLA rules produce a verdict, the run streams live, and the raw
-artifacts come back. All of that is exercised by the integration suite, not
-asserted here.
-
-**One caveat on the browser suite.** It failed once in five runs during the
-final check and left no artefact behind, then passed three consecutive times.
-The cause is not known, so it is written here rather than called green.
+CI on `main` is the record: `.github/workflows/ci.yml` runs lint, types, unit,
+integration with real containers and real JMeter, the browser journeys, and a
+backup and restore. Read its last run rather than a number copied here.
 
 ## How the faults below were found
 
@@ -505,6 +487,12 @@ organisations is an operator's token instead.
 **Webhooks have no browser surface.** Users and single sign-on do; a
 subscription is still made over the API.
 
-**No general request rate limiting.** Failed sign-ins are throttled; nothing
-else is. On a deployment behind an ingress that is usually the ingress's job,
-and it is not this chart's yet.
+**Requests are rate limited per caller, not per organisation**, and runs per
+organisation. The figures are settings; nobody has tuned them against real use.
+
+**No outside penetration test**, and no measured capacity: how many virtual users
+one generator can drive before it becomes the bottleneck is not known.
+
+**Three things only an owner can decide:** where this runs (one Docker host or
+Kubernetes), which Postgres (it needs TimescaleDB and a role with `BYPASSRLS`,
+which some managed services do not allow), and who answers when it breaks.
