@@ -6,6 +6,7 @@ addresses the compose stack publishes on the host.
 """
 
 import os
+import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 
@@ -41,6 +42,8 @@ os.environ["PLIMSOLL_S3_ENDPOINT"] = os.environ.get(
     "PLIMSOLL_TEST_S3_URL",
     "http://localhost:9000",
 )
+# The Git fixture, by the name the stack uses and by the port it publishes.
+os.environ.setdefault("PLIMSOLL_GIT_ALLOWED_HOSTS", "script-fixture,localhost")
 
 from plimsoll_api import messaging, storage
 from plimsoll_api.config import get_settings
@@ -125,3 +128,29 @@ def completed_run() -> str:
         run_id = client.post(f"/api/v1/tests/{test_id}/runs").json()["id"]
         _await_status(client, run_id, TERMINAL, timeout=300)
         return str(run_id)
+
+
+FINISHED = {"COMPLETED", "FAILED", "CANCELLED"}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _nothing_left_running() -> Iterator[None]:
+    """A run holds generators until it ends, and the demo's lasts five minutes.
+
+    Left alone, the runs one module started are the capacity the next one does
+    not have.
+    """
+    yield
+    for client in _signed_in(ADMIN):
+        recent = client.get("/api/v1/runs", params={"limit": 100}).json()["items"]
+        waiting = {run["id"] for run in recent if run["status"] not in FINISHED}
+        for run_id in waiting:
+            client.post(f"/api/v1/runs/{run_id}/cancel")
+        deadline = time.monotonic() + 90
+        while waiting and time.monotonic() < deadline:
+            time.sleep(1)
+            waiting = {
+                run_id
+                for run_id in waiting
+                if client.get(f"/api/v1/runs/{run_id}/status").json()["status"] not in FINISHED
+            }

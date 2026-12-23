@@ -89,6 +89,8 @@ services:
       # Creates organisations. A development value; a deployment sets a real
       # one or leaves it unset, and unset means the route refuses.
       PLIMSOLL_INSTANCE_TOKEN: development-only-instance-token
+      # The test suite starts more runs in a minute than people do.
+      PLIMSOLL_RUNS_PER_MINUTE: "300"
       PLIMSOLL_CORS_ORIGINS: http://localhost:3000
     networks: [default, generators]
     ports: ["127.0.0.1:8000:8000"]

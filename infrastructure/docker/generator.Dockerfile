@@ -32,6 +32,26 @@ RUN apt-get update \
     # attack surface for no benefit.
     && rm -rf /opt/jmeter/docs /opt/jmeter/printable_docs
 
+# JMeter's last release is from January 2024 and so are the libraries inside it.
+# What a headless generator never loads is removed rather than patched:
+#   neo4j driver, Bolt     a sampler the target policy could not check
+#   Tika                   the "Body as a Document" option of an extractor
+#   FreeMarker, Batik      the HTML dashboard and the desktop charts
+#   HttpClient 5           fetching remote XML schemas; HTTP samplers use 4
+# What it does load is replaced by the release that fixed the known faults,
+# checked against images/generator/jars.sha512 in this repository.
+COPY images/generator/jars.txt images/generator/jars.sha512 /tmp/
+RUN cd /opt/jmeter/lib \
+    && rm -f neo4j-java-driver-*.jar ext/*bolt*.jar tika-*.jar freemarker-*.jar batik-*.jar \
+             httpclient5-*.jar httpcore5-*.jar \
+    && while read -r artifact version path; do \
+         test -n "$artifact" || continue; \
+         rm -f "$artifact"-[0-9]*.jar; \
+         curl -fsSL --retry 3 -O \
+           "https://repo1.maven.org/maven2/$path/$artifact/$version/$artifact-$version.jar"; \
+       done < /tmp/jars.txt \
+    && (sha512sum -c /tmp/jars.sha512 || { cut -d' ' -f3 /tmp/jars.sha512 | xargs sha512sum; exit 1; })
+
 # Noble rather than jammy: the agent needs Python 3.12, which 22.04 does not
 # carry and 24.04 does.
 FROM eclipse-temurin:21-jre-noble AS base
@@ -41,6 +61,7 @@ COPY --from=jmeter /opt/jmeter /opt/jmeter
 # No git: plans arrive as a staged bundle, and a git binary here would invite
 # the credential that staging exists to avoid.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends python3.12 python3.12-venv ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /usr/local/bin/uv

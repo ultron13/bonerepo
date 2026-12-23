@@ -1,6 +1,12 @@
-# plimsoll generator image
+# Generator image
 
-Not yet implemented. The container image bundling JMeter and `plimsoll-agent`
-lands in slice 3 (Execution) of v0.1.
+JMeter and `plimsoll-agent`, built by `infrastructure/docker/generator.Dockerfile`.
 
-See `docs/superpowers/specs/2026-08-10-v01-s1-foundation-design.md`.
+`jars.txt` lists libraries replaced inside JMeter, as `artifact version path`,
+and `jars.sha512` their checksums. To change one, edit both: the build stops if a
+download does not match.
+
+Some JMeter features are removed from this image because the libraries behind
+them have known vulnerabilities and no fixed version that JMeter works with: the
+Bolt (Neo4j) sampler, "Body as a Document" in the regular expression extractor,
+and the HTML dashboard. A plan that uses one of them fails when it runs.
