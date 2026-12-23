@@ -1,4 +1,4 @@
-"""Object storage, against the MinIO the stack already runs."""
+"""Object storage, against the SeaweedFS the stack already runs."""
 
 import time
 import uuid
@@ -97,8 +97,8 @@ def test_artifacts_are_given_an_expiry() -> None:
     assert rule["Expiration"]["Days"] == get_settings().artifact_retention_days
     # A failed upload leaves parts nothing will complete, and they are billed
     # like storage because they are storage. Asserted only where the store
-    # reports it back: MinIO accepts the clause and does not return it, and
-    # demanding it here would be a test about MinIO rather than about this.
+    # reports it back: SeaweedFS accepts the clause and does not return it, and
+    # demanding it here would be a test about SeaweedFS rather than about this.
     abort = rule.get("AbortIncompleteMultipartUpload")
     if abort is not None:
         assert abort["DaysAfterInitiation"] == 7

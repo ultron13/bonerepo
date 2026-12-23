@@ -277,6 +277,8 @@ def main() -> int:
         asyncio.run(asyncio.sleep(3600))
         return 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # It logs whole addresses, and ours are signed: each is a key to one object.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     return asyncio.run(run_agent())
 
 

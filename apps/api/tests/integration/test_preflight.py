@@ -204,6 +204,7 @@ def test_every_failing_check_is_reported_at_once(admin_client: httpx.Client) -> 
         "TEST_STRUCTURE",
         "SCRIPT_REF",
         "PLAN_PARSES",
+        "WORKLOAD_WIRED",
         "VARIABLES_PRESENT",
         "TARGET_ALLOWED",
         "CAPACITY",

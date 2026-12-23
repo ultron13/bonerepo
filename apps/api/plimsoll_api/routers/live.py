@@ -50,15 +50,12 @@ def _claims_from(raw: str) -> AccessClaims | None:
     return claims if Permission.TEST_READ in permissions_for(claims.role) else None
 
 
-async def _authenticate(websocket: WebSocket) -> AccessClaims | None:
-    header = websocket.headers.get("authorization", "")
-    if header.startswith("Bearer "):
-        return _claims_from(header.removeprefix("Bearer "))
+async def _first_message(websocket: WebSocket) -> AccessClaims | None:
     try:
         async with asyncio.timeout(AUTH_SECONDS):
             message = await websocket.receive_json()
         return _claims_from(str(message["token"]))
-    except (TimeoutError, ValueError, KeyError, TypeError):
+    except (TimeoutError, ValueError, KeyError, TypeError, WebSocketDisconnect):
         return None
 
 
@@ -81,8 +78,15 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
     if not _origin_allowed(websocket):
         await websocket.close(code=4403)
         return
+    header = websocket.headers.get("authorization", "")
+    claims = _claims_from(header.removeprefix("Bearer ")) if header else None
+    if header and claims is None:
+        # Refused before the upgrade, when there is already enough to refuse on.
+        await websocket.close(code=4401)
+        return
     await websocket.accept()
-    claims = await _authenticate(websocket)
+    if claims is None:
+        claims = await _first_message(websocket)
     if claims is None:
         await websocket.close(code=4401)
         return

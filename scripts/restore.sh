@@ -14,7 +14,6 @@ set -euo pipefail
 COMPOSE="${COMPOSE:-docker compose -f infrastructure/docker/docker-compose.yml}"
 SOURCE="${1:?usage: restore.sh <backup-directory> [--into <database>]}"
 DATABASE="${3:-plimsoll}"
-BUCKET="${PLIMSOLL_S3_BUCKET:-plimsoll-artifacts}"
 
 [ -f "$SOURCE/plimsoll.dump" ] || { echo "No plimsoll.dump in $SOURCE" >&2; exit 1; }
 
@@ -33,16 +32,23 @@ if [ -s "$SOURCE/roles.sql" ]; then
 fi
 
 $COMPOSE exec -T postgres psql -U postgres -c "DROP DATABASE IF EXISTS \"$DATABASE\";" >/dev/null
-$COMPOSE exec -T postgres psql -U postgres -c "CREATE DATABASE \"$DATABASE\";" >/dev/null
-$COMPOSE exec -T postgres pg_restore -U postgres -d "$DATABASE" --no-owner --role=postgres < "$SOURCE/plimsoll.dump"
+$COMPOSE exec -T postgres psql -U postgres -c "CREATE DATABASE \"$DATABASE\" OWNER plimsoll_owner;" >/dev/null
+# TimescaleDB asks to be told: its own triggers and background jobs must stand
+# aside while its catalogue is being filled in.
+$COMPOSE exec -T postgres psql -U postgres -d "$DATABASE" -v ON_ERROR_STOP=1 \
+  -c "CREATE EXTENSION IF NOT EXISTS timescaledb;" -c "SELECT timescaledb_pre_restore();" >/dev/null
+# Owners are restored as they were. Everything owned by a superuser would look
+# right and then refuse the next migration -- and the lookups that run as their
+# owner would run as one who can do anything.
+$COMPOSE exec -T postgres pg_restore -U postgres -d "$DATABASE" < "$SOURCE/plimsoll.dump"
+$COMPOSE exec -T postgres psql -U postgres -d "$DATABASE" -v ON_ERROR_STOP=1 \
+  -c "SELECT timescaledb_post_restore();" >/dev/null
 
-if [ -d "$SOURCE/objects" ]; then
-  $COMPOSE cp "$SOURCE/objects/." "minio:/tmp/restore-objects/" >/dev/null
-  $COMPOSE exec -T minio sh -c \
-    "mc alias set restore http://127.0.0.1:9000 \
-       \${MINIO_ROOT_USER} \${MINIO_ROOT_PASSWORD} >/dev/null && \
-     mc mb --ignore-existing restore/$BUCKET >/dev/null && \
-     mc mirror --overwrite --quiet /tmp/restore-objects restore/$BUCKET" >/dev/null
+# Only when restoring for real. A drill restores into a scratch database, and
+# must not write yesterday's artifacts over today's.
+if [ -d "$SOURCE/objects" ] && [ "$DATABASE" = "plimsoll" ]; then
+  $COMPOSE cp "$SOURCE/objects/." "api:/tmp/restore-objects/" >/dev/null
+  $COMPOSE exec -T api python -m plimsoll_api.objects import /tmp/restore-objects >/dev/null
 fi
 
 echo "Restored. Verify before pointing traffic at it:"

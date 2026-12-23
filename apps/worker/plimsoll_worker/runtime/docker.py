@@ -17,6 +17,7 @@ from typing import Any, cast
 
 import docker
 from docker.errors import DockerException, ImageNotFound, NotFound
+from docker.types import LogConfig
 
 from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec, GeneratorState
 
@@ -26,6 +27,7 @@ from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec, Generat
 # without the other is how a generator gets killed mid-run.
 DEFAULT_MEMORY_LIMIT = "2g"
 DEFAULT_CPU_LIMIT = 2.0
+PIDS_LIMIT = 16_384
 
 RUN_LABEL = "plimsoll.run"
 ORDINAL_LABEL = "plimsoll.ordinal"
@@ -61,6 +63,16 @@ class DockerRuntime:
             # knows how to report.
             mem_limit=spec.memory_limit or DEFAULT_MEMORY_LIMIT,
             nano_cpus=int((spec.cpu_limit or DEFAULT_CPU_LIMIT) * 1_000_000_000),
+            # It runs a stranger's plan, and a plan can run code. It needs no
+            # privilege to send requests, so it is left with none.
+            cap_drop=["ALL"],
+            security_opt=["no-new-privileges"],
+            # JMeter uses a thread for each virtual user, and threads count.
+            pids_limit=PIDS_LIMIT,
+            # Its log is read when it fails, and must not fill the disk before.
+            log_config=LogConfig(
+                type=LogConfig.types.JSON, config={"max-size": "10m", "max-file": "2"}
+            ),
         )
         return str(container.id)
 

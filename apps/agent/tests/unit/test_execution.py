@@ -28,6 +28,11 @@ def _write(script: Path, body: str) -> None:
     script.chmod(0o755)
 
 
+def _alive(pid: int) -> bool:
+    status = Path(f"/proc/{pid}/status")
+    return status.exists() and "State:\tZ" not in status.read_text()
+
+
 def _context(tmp_path: Path, duration: int = 60) -> ExecutionContext:
     return ExecutionContext(
         plan_path=tmp_path / "plan.jmx",
@@ -73,8 +78,7 @@ async def test_one_that_ignores_the_request_is_killed_with_its_children(
     stop.set()
     assert await asyncio.wait_for(running, 5) is Outcome.COMPLETED
     await asyncio.sleep(0.1)
-    status = Path(f"/proc/{int(child.read_text())}/status")
-    assert not status.exists() or "State:\tZ" in status.read_text()
+    assert not _alive(int(child.read_text()))
 
 
 async def test_results_are_flushed_as_they_happen(engine: Path, tmp_path: Path) -> None:

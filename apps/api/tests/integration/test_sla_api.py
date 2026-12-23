@@ -108,8 +108,9 @@ def test_a_rule_that_does_not_hold_fails_the_run(admin_client: httpx.Client) -> 
     assert result["rules"][0]["verdict"] == "FAIL"
 
 
-def test_a_rule_naming_an_absent_transaction_is_skipped(admin_client: httpx.Client) -> None:
-    """Never a pass: nothing was measured against the threshold."""
+def test_a_rule_naming_an_absent_transaction_fails_the_run(admin_client: httpx.Client) -> None:
+    """Nothing was measured against the threshold, and a gate that opens when it
+    cannot see is not a gate."""
     test_id = _test_with_rule(
         admin_client,
         {
@@ -124,4 +125,4 @@ def test_a_rule_naming_an_absent_transaction_is_skipped(admin_client: httpx.Clie
     )
     result = _verdict(admin_client, test_id)
     assert result["rules"][0]["verdict"] == "SKIPPED", result
-    assert result["outcome"] == "PASS"
+    assert result["outcome"] == "FAIL"

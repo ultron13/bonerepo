@@ -31,8 +31,8 @@ DEMO_USERS = [
 # works because it ships its own permitted target, not because the check is
 # soft.
 DEMO_ALLOWLIST = '["demo-target"]'
-# Two generators of 500 users each: enough for the demo test to pass preflight,
-# small enough to run on a laptop. S3 gives the runtime meaning.
+# A ceiling, not a reservation: the demo test uses one generator, and a laptop
+# can start it several times over without being told the pool is full.
 DEMO_POOL_CONFIG = '{"image": "ghcr.io/ultron13/generator:dev"}'
 # The fixture's Basic-auth password. A development fixture, not a secret.
 FIXTURE_TOKEN = "plimsoll:plimsoll-fixture-token"  # noqa: S105 - development seed only
@@ -106,7 +106,7 @@ async def seed() -> None:
                 "INSERT INTO generator_pools "
                 "(id, organization_id, name, runtime, config, max_generators, "
                 " max_vus_per_generator) "
-                "VALUES (:id, :org, 'local-docker', 'docker', CAST(:config AS jsonb), 2, 500) "
+                "VALUES (:id, :org, 'local-docker', 'docker', CAST(:config AS jsonb), 10, 500) "
                 "ON CONFLICT (organization_id, name) DO NOTHING"
             ),
             {"id": uuid.uuid4(), "org": DEMO_ORG_ID, "config": DEMO_POOL_CONFIG},
@@ -195,7 +195,7 @@ async def seed() -> None:
                 "INSERT INTO sla_rules "
                 "(id, organization_id, performance_test_id, name, metric, operator, threshold, "
                 " unit, severity) "
-                "SELECT :id, :org, :test, 'p95 under 800ms', 'p95', 'lt', 800, 'ms', 'ERROR' "
+                "SELECT :id, :org, :test, 'p95 under 1s', 'p95', 'lt', 1000, 'ms', 'ERROR' "
                 "WHERE NOT EXISTS (SELECT 1 FROM sla_rules WHERE performance_test_id = :test)"
             ),
             {"id": uuid.uuid4(), "org": DEMO_ORG_ID, "test": demo_test_id},

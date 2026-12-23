@@ -66,7 +66,7 @@ def test_seeding_twice_changes_nothing() -> None:
     policies = _scalar("SELECT count(*) FROM target_policies")
 
     subprocess.run(  # noqa: S603
-        [*COMPOSE, "exec", "-T", "api", "uv", "run", "python", "-m", "plimsoll_api.seed"],
+        [*COMPOSE, "exec", "-T", "api", "python", "-m", "plimsoll_api.seed"],
         check=True,
         capture_output=True,
     )

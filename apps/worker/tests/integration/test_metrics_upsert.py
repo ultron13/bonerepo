@@ -8,8 +8,9 @@ import pytest
 import sqlalchemy as sa
 
 from plimsoll_api.db.session import session_for_org
+from plimsoll_api.messaging import Delivery
 from plimsoll_contracts.metrics import encode_sketch, from_bytes, new_sketch, percentile
-from plimsoll_worker.metrics import merge_batch, write
+from plimsoll_worker.metrics import merge_batch, unseen, windows_in, write
 
 pytestmark = pytest.mark.integration
 
@@ -88,3 +89,21 @@ async def test_separate_windows_are_still_separate_rows() -> None:
         await write(session, merge_batch([later]))
 
     assert len(await _stored(run_id)) == 2
+
+
+async def test_a_frame_that_arrives_twice_is_counted_once() -> None:
+    """Sent again by an agent that lost its connection before the answer, or
+    read again after a worker died between writing and saying so."""
+    run_id = uuid.uuid4()
+    window = {**_window(run_id, [100] * 10), "receipt": f"{run_id}:0:1:0"}
+    for delivery_id in ("1-0", "2-0"):
+        async with session_for_org(ORG) as session:
+            fresh = await unseen(session, ORG, [Delivery(delivery_id, "metrics", window)])
+            await write(session, merge_batch(windows_in(fresh)))
+    assert (await _stored(run_id))[0].tags["count"] == 10
+
+
+async def test_one_unreadable_window_does_not_lose_the_others() -> None:
+    run_id = uuid.uuid4()
+    good, bad = _window(run_id, [100]), {**_window(run_id, [100]), "sketch": "not a sketch"}
+    assert windows_in([bad, good, {"runId": "x"}]) == [good]

@@ -1,9 +1,10 @@
 FROM python:3.12-slim AS base
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 # verify and version pinning shell out to git: ls-remote to resolve a ref, and
-# a blobless sparse fetch to read the plan.
+# a blobless sparse fetch to read the plan. The ssh client is only a
+# recommendation of git's, so without naming it every ssh repository fails.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git openssh-client \
     && rm -rf /var/lib/apt/lists/*
 # Pinned to the uv that writes uv.lock, so `--frozen` can read it.
 COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /usr/local/bin/uv
@@ -28,11 +29,19 @@ COPY apps/api apps/api
 COPY apps/worker apps/worker
 RUN uv sync --locked --no-dev
 
-# The runtime user needs a home for uv's cache and ownership of the virtual
-# environment. UV_NO_SYNC keeps `uv run` from re-resolving inside a built
-# image, which would need the network and a writable lock.
-RUN useradd --uid 10001 --create-home plimsoll && chown -R 10001:10001 /srv
-ENV HOME=/home/plimsoll UV_NO_SYNC=1 UV_FROZEN=1
+# UV_NO_SYNC keeps `uv run` from re-resolving inside a built image, which would
+# need the network and a writable lock.
+#
+# The code stays root's: the process that serves requests has no reason to be
+# able to rewrite itself. PATH puts the environment first, so commands start
+# directly and need nothing writable -- `uv run` wants a cache, and a read-only
+# container does not have one.
+RUN useradd --uid 10001 --create-home plimsoll
+ENV HOME=/home/plimsoll UV_NO_SYNC=1 UV_FROZEN=1 PATH=/srv/.venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1
 USER 10001
 EXPOSE 8000
-CMD ["uv", "run", "uvicorn", "plimsoll_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Shutdown waits for requests, but not for ever: a socket held open by a
+# generator would otherwise run into the kill that follows.
+CMD ["uvicorn", "plimsoll_api.main:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--timeout-graceful-shutdown", "20", "--no-server-header"]

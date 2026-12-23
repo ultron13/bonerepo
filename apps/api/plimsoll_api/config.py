@@ -100,10 +100,10 @@ class Settings(BaseSettings):
     instance_token: str = ""
 
     # Defaults exist so a unit test can build the application without them.
-    # The compose values are the same because this is the development MinIO; a
+    # The compose values are the same because this is the development store; a
     # deployment sets all of them.
     s3_access_key: str = "plimsoll"
-    # Development MinIO's password, the same value compose sets. Unlike
+    # The development store's password, the same value compose sets. Unlike
     # credential_key, a deployment that forgets to override this fails at
     # connect rather than quietly running without protection.
     s3_secret_key: str = "plimsoll_dev_secret"  # noqa: S105 - development default

@@ -1,40 +1,56 @@
+# Development only. The passwords here are published, so every port is bound to
+# this machine: a laptop on a shared network, or a server somebody ran the
+# quickstart on, must not offer them to anyone else.
 name: plimsoll
 
 services:
   postgres:
-    image: timescale/timescaledb:2.16.1-pg16
+    image: timescale/timescaledb:2.32.3-pg16
     environment:
       POSTGRES_DB: plimsoll
       POSTGRES_PASSWORD: postgres_dev
     volumes:
       - ./postgres-init:/docker-entrypoint-initdb.d:ro
       - pgdata:/var/lib/postgresql/data
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d plimsoll"]
       interval: 3s
       retries: 20
 
+  # Valkey, the BSD-licensed fork that speaks the same protocol. Named for the
+  # protocol, because that is what everything here depends on.
   redis:
-    image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
-    ports: ["6379:6379"]
+    image: valkey/valkey:9.1-alpine
+    command: ["valkey-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports: ["127.0.0.1:6379:6379"]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 3s
       retries: 20
 
-  minio:
-    image: minio/minio:RELEASE.2024-09-13T20-26-02Z
-    command: ["server", "/data", "--console-address", ":9001"]
-    environment:
-      MINIO_ROOT_USER: plimsoll
-      MINIO_ROOT_PASSWORD: plimsoll_dev_secret
-    ports: ["9000:9000", "9001:9001"]
+  # Anything that speaks S3 will do, and a deployment points at its own. This
+  # replaced MinIO, whose public images were withdrawn.
+  objectstore:
+    image: chrislusf/seaweedfs:4.56
+    command:
+      - server
+      - -dir=/data
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=256
+      - -volume.max=0
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+    volumes:
+      - ./objectstore.json:/etc/seaweedfs/s3.json:ro
+      - objects:/data
+    networks: [default, generators]
+    ports: ["127.0.0.1:9000:8333"]
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      retries: 20
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8333"]
+      interval: 3s
+      retries: 40
 
   api:
     restart: unless-stopped
@@ -43,9 +59,11 @@ services:
       dockerfile: infrastructure/docker/api.Dockerfile
     environment:
       PLIMSOLL_DATABASE_URL: postgresql+asyncpg://plimsoll_app:plimsoll_app_dev@postgres:5432/plimsoll
+      # Here for `make dev`, which migrates and seeds inside this container. A
+      # deployment gives it to the migration job and to nothing that serves.
       PLIMSOLL_MIGRATION_DATABASE_URL: postgresql+asyncpg://plimsoll_owner:plimsoll_owner_dev@postgres:5432/plimsoll
       PLIMSOLL_REDIS_URL: redis://redis:6379/0
-      PLIMSOLL_S3_ENDPOINT: http://minio:9000
+      PLIMSOLL_S3_ENDPOINT: http://objectstore:8333
       PLIMSOLL_S3_ACCESS_KEY: plimsoll
       PLIMSOLL_S3_SECRET_KEY: plimsoll_dev_secret
       PLIMSOLL_S3_BUCKET: plimsoll-artifacts
@@ -57,6 +75,9 @@ services:
       # 32 bytes, base64url. Development only; a deployment generates its own.
       PLIMSOLL_CREDENTIAL_KEY: ZGV2ZWxvcG1lbnQtb25seS1rZXktMzItYnl0ZXMhISE=
       PLIMSOLL_ENVIRONMENT: development
+      # The Git fixture is plain http on this private network. Everywhere else a
+      # repository has to be public https or ssh.
+      PLIMSOLL_GIT_ALLOWED_HOSTS: script-fixture
       # The provider fixture is a container on a private network with no
       # certificate. A deployment leaves this off and uses https.
       PLIMSOLL_OIDC_ALLOW_INSECURE_ISSUER: "true"
@@ -69,11 +90,12 @@ services:
       # one or leaves it unset, and unset means the route refuses.
       PLIMSOLL_INSTANCE_TOKEN: development-only-instance-token
       PLIMSOLL_CORS_ORIGINS: http://localhost:3000
-    ports: ["8000:8000"]
+    networks: [default, generators]
+    ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
-      minio: {condition: service_healthy}
+      objectstore: {condition: service_healthy}
       script-fixture: {condition: service_healthy}
       idp-fixture: {condition: service_healthy}
 
@@ -82,7 +104,9 @@ services:
     build:
       context: ../..
       dockerfile: infrastructure/docker/api.Dockerfile
-    command: ["uv", "run", "python", "-m", "plimsoll_worker"]
+    command: ["python", "-m", "plimsoll_worker"]
+    # As long as the loops are given to finish what they are doing, and a bit.
+    stop_grace_period: 30s
     # The socket is owned by root:docker and the image's uid 10001 is in
     # neither, so this used to run as root -- and root with a mounted Docker
     # socket is root on the host, in the one container that is our own code.
@@ -99,9 +123,8 @@ services:
     group_add: ["${PLIMSOLL_DOCKER_GID:-0}"]
     environment:
       PLIMSOLL_DATABASE_URL: postgresql+asyncpg://plimsoll_app:plimsoll_app_dev@postgres:5432/plimsoll
-      PLIMSOLL_MIGRATION_DATABASE_URL: postgresql+asyncpg://plimsoll_owner:plimsoll_owner_dev@postgres:5432/plimsoll
       PLIMSOLL_REDIS_URL: redis://redis:6379/0
-      PLIMSOLL_S3_ENDPOINT: http://minio:9000
+      PLIMSOLL_S3_ENDPOINT: http://objectstore:8333
       PLIMSOLL_S3_ACCESS_KEY: plimsoll
       PLIMSOLL_S3_SECRET_KEY: plimsoll_dev_secret
       PLIMSOLL_S3_BUCKET: plimsoll-artifacts
@@ -112,12 +135,15 @@ services:
       PLIMSOLL_JWT_SECRET: development-only-secret-change-me
       PLIMSOLL_CREDENTIAL_KEY: ZGV2ZWxvcG1lbnQtb25seS1rZXktMzItYnl0ZXMhISE=
       PLIMSOLL_ENVIRONMENT: development
+      # The Git fixture is plain http on this private network. Everywhere else a
+      # repository has to be public https or ssh.
+      PLIMSOLL_GIT_ALLOWED_HOSTS: script-fixture
       PLIMSOLL_INTERNAL_API_URL: http://api:8000
-      PLIMSOLL_GENERATOR_NETWORK: plimsoll_default
+      PLIMSOLL_GENERATOR_NETWORK: plimsoll_generators
     # Metrics and liveness. The worker serves nothing else, which is precisely
     # why it needs this: without it nothing outside can tell a working worker
     # from a wedged one.
-    ports: ["9100:9100"]
+    ports: ["127.0.0.1:9100:9100"]
     volumes:
       # Root-equivalent on the host, and mounted here and nowhere else: this is
       # the only process that creates containers.
@@ -125,7 +151,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
-      minio: {condition: service_healthy}
+      objectstore: {condition: service_healthy}
 
   web:
     restart: unless-stopped
@@ -136,7 +162,7 @@ services:
         # The browser reaches the API on the published port, not the compose
         # network name, because it resolves names on the host.
         NEXT_PUBLIC_API_URL: http://localhost:8000
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     depends_on:
       api: {condition: service_started}
 
@@ -144,7 +170,7 @@ services:
     build:
       context: ../..
       dockerfile: infrastructure/docker/script-fixture.Dockerfile
-    ports: ["8081:80"]
+    ports: ["127.0.0.1:8081:80"]
     healthcheck:
       # 127.0.0.1, not localhost: nginx listens on IPv4 and localhost resolves
       # to ::1 first, which would fail a healthy container.
@@ -163,7 +189,7 @@ services:
       # the same port because it is published on the same number, and the e2e
       # runner maps the name to loopback.
       IDP_ISSUER: http://idp-fixture:8082
-    ports: ["8082:8082"]
+    ports: ["127.0.0.1:8082:8082"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/jwks')"]
       interval: 3s
@@ -182,7 +208,16 @@ services:
     build:
       context: ../..
       dockerfile: infrastructure/docker/demo-target.Dockerfile
-    ports: ["8080:8080"]
+    networks: [default, generators]
+    ports: ["127.0.0.1:8080:8080"]
 
 volumes:
   pgdata:
+  objects:
+
+networks:
+  # Where generators live. They run plans strangers wrote, so they are given a
+  # network with the API, the object store and the demo target on it -- and not
+  # the database or the broker, whose passwords here are public.
+  generators:
+    name: plimsoll_generators

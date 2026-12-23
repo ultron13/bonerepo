@@ -62,8 +62,9 @@ COPY packages/executor-sdk packages/executor-sdk
 COPY apps/agent apps/agent
 RUN uv sync --locked --no-dev --package plimsoll-agent
 
-RUN useradd --uid 10001 --create-home plimsoll && chown -R 10001:10001 /srv
+RUN useradd --uid 10001 --create-home plimsoll
 ENV HOME=/home/plimsoll UV_NO_SYNC=1 UV_FROZEN=1 \
-    PLIMSOLL_JMETER_BINARY=/opt/jmeter/bin/jmeter
+    PLIMSOLL_JMETER_BINARY=/opt/jmeter/bin/jmeter \
+    PATH=/srv/.venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1
 USER 10001
-CMD ["uv", "run", "python", "-m", "plimsoll_agent"]
+CMD ["python", "-m", "plimsoll_agent"]

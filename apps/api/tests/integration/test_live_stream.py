@@ -2,17 +2,24 @@
 
 import asyncio
 import json
+import os
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
+import redis.asyncio as redis
 import websockets
 
+from plimsoll_api.messaging import live_channel
+from plimsoll_api.seed import DEMO_TEST_ID
 from tests.integration.conftest import ADMIN, API_URL, VIEWER
 from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
 
 pytestmark = pytest.mark.integration
 
+REDIS_URL = os.environ.get("PLIMSOLL_REDIS_URL", "redis://localhost:6379/0")
 WS_URL = API_URL.replace("http://", "ws://")
 
 
@@ -30,24 +37,81 @@ def _token(account: dict[str, str]) -> str:
         return str(client.post("/api/v1/auth/login", json=account).json()["accessToken"])
 
 
-async def test_an_unauthenticated_socket_never_opens() -> None:
+@asynccontextmanager
+async def _watch(run_id: object, token: str) -> AsyncIterator[websockets.ClientConnection]:
+    """The way a browser does it: it cannot set a header, and a token in the
+    URL would be written into every access log on the way."""
+    async with websockets.connect(f"{WS_URL}/ws/runs/{run_id}") as socket:
+        await socket.send(json.dumps({"type": "auth", "token": token}))
+        yield socket
+
+
+async def _refusal(run_id: object, token: str) -> int | None:
+    async with _watch(run_id, token) as socket:
+        with pytest.raises(websockets.ConnectionClosed) as closed:
+            await asyncio.wait_for(socket.recv(), timeout=15)
+    return closed.value.rcvd.code if closed.value.rcvd else None
+
+
+async def test_a_bad_token_is_refused_however_it_arrives() -> None:
+    assert await _refusal(uuid.uuid4(), "not-a-token") == 4401
     with pytest.raises(websockets.InvalidStatus):
-        async with websockets.connect(f"{WS_URL}/ws/runs/{uuid.uuid4()}"):
+        async with websockets.connect(
+            f"{WS_URL}/ws/runs/{uuid.uuid4()}",
+            additional_headers={"Authorization": "Bearer not-a-token"},
+        ):
+            pass
+
+
+async def test_a_token_in_the_address_is_not_looked_at() -> None:
+    token = await asyncio.to_thread(_token, ADMIN)
+    async with websockets.connect(f"{WS_URL}/ws/runs/{uuid.uuid4()}?token={token}") as socket:
+        await socket.send(json.dumps({"type": "auth", "token": ""}))
+        with pytest.raises(websockets.ConnectionClosed):
+            await asyncio.wait_for(socket.recv(), timeout=15)
+
+
+async def test_another_site_cannot_open_the_socket() -> None:
+    """CORS does not cover WebSockets, so the server has to."""
+    with pytest.raises(websockets.InvalidStatus):
+        async with websockets.connect(
+            f"{WS_URL}/ws/runs/{uuid.uuid4()}", origin=websockets.Origin("https://evil.example")
+        ):
             pass
 
 
 async def test_a_socket_for_an_unknown_run_is_refused() -> None:
-    """Refused at the handshake, like an unauthenticated one.
-
-    The run row is the authorisation boundary, and row-level security means
+    """The run row is the authorisation boundary, and row-level security means
     another organisation's run reads as absent rather than denied -- so the
-    socket never opens either way, and the refusal tells an outsider nothing
-    about whether the run exists.
-    """
+    refusal tells an outsider nothing about whether the run exists."""
     token = await asyncio.to_thread(_token, ADMIN)
-    with pytest.raises(websockets.InvalidStatus):
-        async with websockets.connect(f"{WS_URL}/ws/runs/{uuid.uuid4()}?token={token}"):
-            pass
+    assert await _refusal(uuid.uuid4(), token) == 4404
+
+
+async def test_watchers_who_leave_are_let_go(admin_client: httpx.Client) -> None:
+    """Each viewer holds a subscription. A closed tab used to keep its one for
+    as long as the API lived."""
+    token = await asyncio.to_thread(_token, ADMIN)
+    started = await asyncio.to_thread(admin_client.post, f"/api/v1/tests/{DEMO_TEST_ID}/runs")
+    run_id = started.json()["id"]
+    channel = live_channel(run_id)
+    client = redis.from_url(REDIS_URL, decode_responses=True)
+
+    async def subscribers() -> int:
+        return int(dict(await client.pubsub_numsub(channel)).get(channel, 0))
+
+    try:
+        async with _watch(run_id, token) as socket:
+            await asyncio.wait_for(socket.recv(), timeout=15)
+            async with asyncio.timeout(10):
+                while await subscribers() != 1:  # noqa: ASYNC110
+                    await asyncio.sleep(0.05)
+        async with asyncio.timeout(10):
+            while await subscribers() != 0:  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+    finally:
+        await client.aclose()
+        await asyncio.to_thread(admin_client.post, f"/api/v1/runs/{run_id}/cancel")
 
 
 async def test_a_viewer_may_watch_a_run() -> None:
@@ -62,7 +126,7 @@ async def test_a_viewer_may_watch_a_run() -> None:
             return str(client.post(f"/api/v1/tests/{test_id}/runs").json()["id"])
 
     run_id = await asyncio.to_thread(start)
-    async with websockets.connect(f"{WS_URL}/ws/runs/{run_id}?token={token}") as socket:
+    async with _watch(run_id, token) as socket:
         first = json.loads(await asyncio.wait_for(socket.recv(), timeout=15))
         assert first["type"] == "run.status"
 
@@ -97,7 +161,7 @@ async def test_windows_arrive_while_the_run_is_still_running() -> None:
     run_id = await asyncio.to_thread(start)
     metric = None
     try:
-        async with websockets.connect(f"{WS_URL}/ws/runs/{run_id}?token={token}") as socket:
+        async with _watch(run_id, token) as socket:
             deadline = asyncio.get_running_loop().time() + 200
             while asyncio.get_running_loop().time() < deadline:
                 try:
@@ -146,7 +210,7 @@ async def test_the_stream_and_the_results_endpoint_agree() -> None:
 
     run_id = await asyncio.to_thread(start)
     latest: dict[tuple[str, str], int] = {}
-    async with websockets.connect(f"{WS_URL}/ws/runs/{run_id}?token={token}") as socket:
+    async with _watch(run_id, token) as socket:
         deadline = asyncio.get_running_loop().time() + 200
         while asyncio.get_running_loop().time() < deadline:
             try:

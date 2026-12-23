@@ -15,6 +15,7 @@ import logging
 import re
 import uuid
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import boto3
@@ -58,7 +59,7 @@ def _build(endpoint: str) -> Any:
         aws_access_key_id=settings.s3_access_key or None,
         aws_secret_access_key=settings.s3_secret_key or None,
         region_name=settings.s3_region,
-        # Path addressing: MinIO does not serve virtual-host buckets by default,
+        # Path addressing: self-hosted stores rarely serve virtual-host buckets,
         # and a signature computed for the wrong style fails at use rather than
         # at signing, which is a miserable thing to debug.
         config=Config(
@@ -199,6 +200,14 @@ def presign_get_public(key: str, *, seconds: int = ARTIFACT_GET_TTL_SECONDS) -> 
 
 def put_bytes(key: str, payload: bytes) -> None:
     _client().put_object(Bucket=get_settings().s3_bucket, Key=key, Body=payload)
+
+
+def download_file(key: str, target: Path) -> None:
+    _client().download_file(get_settings().s3_bucket, key, str(target))
+
+
+def upload_file(source: Path, key: str) -> None:
+    _client().upload_file(str(source), get_settings().s3_bucket, key)
 
 
 def get_bytes(key: str) -> bytes:

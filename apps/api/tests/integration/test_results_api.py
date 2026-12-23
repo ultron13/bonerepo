@@ -53,7 +53,14 @@ def test_the_summary_counts_every_sample_the_windows_hold(
     admin_client: httpx.Client, completed_run: str
 ) -> None:
     body = admin_client.get(f"/api/v1/runs/{completed_run}/metrics").json()
-    assert body["totalSamples"] == sum(item["count"] for item in body["transactions"])
+    requests = [item for item in body["transactions"] if not item["controller"]]
+    assert body["totalSamples"] == sum(item["count"] for item in requests)
+    # The plan's transaction controller is reported, and not counted: its row
+    # covers requests that already have rows of their own.
+    assert len(requests) < len(body["transactions"])
+    assert body["overall"]["count"] == body["totalSamples"]
+    slowest = max(item["max"] for item in requests)
+    assert body["overall"]["p50"] <= body["overall"]["p95"] <= slowest * 1.01
     assert body["totalSamples"] > 0
 
 

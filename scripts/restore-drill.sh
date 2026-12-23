@@ -36,7 +36,9 @@ for check in \
   "hypertables:SELECT count(*) FROM timescaledb_information.hypertables" \
   "policies:SELECT count(*) FROM pg_policies" \
   "retention:SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention'" \
-  "authfns:SELECT count(*) FROM pg_proc WHERE proname LIKE 'auth\\_%' OR proname LIKE 'maintenance\\_%'"
+  "authfns:SELECT count(*) FROM pg_proc WHERE proname LIKE 'auth\\_%' OR proname LIKE 'maintenance\\_%'" \
+  "owners:SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'plimsoll_owner'" \
+  "definers:SELECT count(*) FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE p.prosecdef AND r.rolname = 'plimsoll_auth'"
 do
   name="${check%%:*}"
   sql="${check#*:}"
@@ -58,6 +60,17 @@ if [ "$leaked" = "0" ]; then
   printf '  ok       %-12s refuses an unscoped read\n' "isolation"
 else
   printf '  MISMATCH %-12s an unscoped read returned %s rows\n' "isolation" "$leaked"
+  failures=$((failures + 1))
+fi
+
+# A copy that cannot be migrated is a dead end with last week's data in it.
+if $COMPOSE exec -T \
+  -e PLIMSOLL_MIGRATION_DATABASE_URL="postgresql+asyncpg://plimsoll_owner:plimsoll_owner_dev@postgres:5432/$SCRATCH" \
+  api sh -c "alembic -c apps/api/alembic.ini downgrade -1 && alembic -c apps/api/alembic.ini upgrade head" >/dev/null 2>&1
+then
+  printf '  ok       %-12s the owner can still change the schema\n' "migrations"
+else
+  printf '  MISMATCH %-12s the owner cannot change the schema\n' "migrations"
   failures=$((failures + 1))
 fi
 

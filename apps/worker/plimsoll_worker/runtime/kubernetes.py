@@ -18,7 +18,9 @@ by name instead of quietly doubling the load.
 
 from __future__ import annotations
 
+import os
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kubernetes_asyncio import client, config
@@ -36,6 +38,12 @@ LIVE_PHASES = frozenset({"Pending", "Running", "Unknown"})
 
 RUN_LABEL = "plimsoll.run"
 ORDINAL_LABEL = "plimsoll.ordinal"
+# What the chart's NetworkPolicy selects. Without it on the pod the policy
+# matches nothing, and a generator may reach anything the cluster can.
+COMPONENT_LABEL = "plimsoll.component"
+COMPONENT = "generator"
+
+DEFAULT_NAMESPACE = "plimsoll-generators"
 
 
 def pod_name(run_id: uuid.UUID, ordinal: int) -> str:
@@ -63,8 +71,10 @@ def _memory(limit: str | None) -> str:
 class KubernetesRuntime:
     """The production runtime. Docker is the development one."""
 
-    def __init__(self, namespace: str = "plimsoll", *, api: Any | None = None) -> None:
-        self._namespace = namespace
+    def __init__(self, namespace: str | None = None, *, api: Any | None = None) -> None:
+        self._namespace = namespace or os.environ.get(
+            "PLIMSOLL_GENERATOR_NAMESPACE", DEFAULT_NAMESPACE
+        )
         self._api = api
         self._loaded = api is not None
 
@@ -93,6 +103,7 @@ class KubernetesRuntime:
                     **spec.labels,
                     RUN_LABEL: str(spec.run_id),
                     ORDINAL_LABEL: str(spec.ordinal),
+                    COMPONENT_LABEL: COMPONENT,
                 },
             },
             "spec": {
@@ -103,6 +114,16 @@ class KubernetesRuntime:
                 # worker that never gets to tear it down; the reconciler is
                 # the normal path.
                 "activeDeadlineSeconds": 24 * 60 * 60,
+                # It runs a stranger's plan. A credential for the cluster's own
+                # API is mounted into every pod unless somebody says not to.
+                "automountServiceAccountToken": False,
+                "enableServiceLinks": False,
+                "securityContext": {
+                    "runAsNonRoot": True,
+                    "runAsUser": 10001,
+                    "seccompProfile": {"type": "RuntimeDefault"},
+                },
+                "volumes": [{"name": "tmp", "emptyDir": {}}],
                 "containers": [
                     {
                         "name": "generator",
@@ -128,10 +149,11 @@ class KubernetesRuntime:
                         },
                         "securityContext": {
                             "allowPrivilegeEscalation": False,
-                            "readOnlyRootFilesystem": False,
+                            "readOnlyRootFilesystem": True,
                             "runAsNonRoot": True,
                             "capabilities": {"drop": ["ALL"]},
                         },
+                        "volumeMounts": [{"name": "tmp", "mountPath": "/tmp"}],  # noqa: S108
                     }
                 ],
             },
@@ -194,6 +216,23 @@ class KubernetesRuntime:
                 )
             )
         return states
+
+    async def abandoned(self, older_than: timedelta) -> list[GeneratorHandle]:
+        """Pods that finished long ago and were never removed. Never a live
+        one: ending a generator is the reconciler's decision."""
+        api = await self._core()
+        listing = await api.list_namespaced_pod(
+            self._namespace, label_selector=f"{COMPONENT_LABEL}={COMPONENT}"
+        )
+        cutoff = datetime.now(UTC) - older_than
+        return [
+            GeneratorHandle(
+                ordinal=int((pod.metadata.labels or {}).get(ORDINAL_LABEL) or 0),
+                external_ref=pod.metadata.name,
+            )
+            for pod in listing.items
+            if pod.status.phase not in LIVE_PHASES and pod.metadata.creation_timestamp < cutoff
+        ]
 
     async def teardown(self, handles: list[GeneratorHandle]) -> None:
         api = await self._core()
