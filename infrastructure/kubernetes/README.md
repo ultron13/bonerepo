@@ -73,9 +73,10 @@ store inside the cluster give its pods' range, not its service's.
 from the secret. A generator pool on this cluster has `runtime: kubernetes` and
 `image: ghcr.io/ultron13/plimsoll-generator:<tag>`.
 
-**No release has published these images yet.** Build and push them to a registry
-of your own and set `image.registry` until one does. See
-[releasing](../../docs/releasing.md).
+The images are public, for linux/amd64, and signed:
+[releasing](../../docs/releasing.md#checking-an-image) says how to check one. The
+chart installs the version in `image.tag`. To use a registry of your own, set
+`image.registry`.
 
 Migrations run as a `pre-install,pre-upgrade` hook, so they complete before the
 new pods start and a failed migration fails the release. Running them from an
