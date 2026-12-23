@@ -1,7 +1,7 @@
 """One row per window, however many times it arrives."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -15,6 +15,8 @@ from plimsoll_worker.metrics import merge_batch, unseen, windows_in, write
 pytestmark = pytest.mark.integration
 
 ORG = uuid.UUID("00000000-0000-0000-0000-0000000000de")
+# Recent, because rows past the retention period may be dropped at any moment.
+WINDOW = datetime.now(UTC).replace(second=0, microsecond=0)
 
 
 def _window(run_id: uuid.UUID, values: list[int], transaction: str = "Browse") -> dict[str, str]:
@@ -26,7 +28,7 @@ def _window(run_id: uuid.UUID, values: list[int], transaction: str = "Browse") -
         "organizationId": str(ORG),
         "ordinal": "0",
         "transaction": transaction,
-        "windowStart": datetime(2026, 8, 20, 12, 0, tzinfo=UTC).isoformat(),
+        "windowStart": WINDOW.isoformat(),
         "count": str(len(values)),
         "errorCount": "0",
         "min": str(min(values)),
@@ -83,7 +85,7 @@ async def test_separate_windows_are_still_separate_rows() -> None:
     run_id = uuid.uuid4()
     first = _window(run_id, [100])
     later = _window(run_id, [100])
-    later["windowStart"] = datetime(2026, 8, 20, 12, 0, 5, tzinfo=UTC).isoformat()
+    later["windowStart"] = (WINDOW + timedelta(seconds=5)).isoformat()
     async with session_for_org(ORG) as session:
         await write(session, merge_batch([first]))
         await write(session, merge_batch([later]))

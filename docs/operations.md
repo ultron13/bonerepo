@@ -69,6 +69,11 @@ Run it on a schedule, not after an incident.
 - **Generator containers.** They are disposable by design and are recreated per
   run. Any that survive the incident are adopted or reaped by the worker.
 - **Redis streams.** See above.
+- **Metric windows past their retention.** The policy comes back with the
+  database and runs straight away. To look at old windows in an old backup,
+  remove the policy before anything else:
+  `SELECT remove_retention_policy('performance_metrics')`. Verdicts and merged
+  summaries are ordinary rows and are always restored.
 
 ## Creating an organisation
 

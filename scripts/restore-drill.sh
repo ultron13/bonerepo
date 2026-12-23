@@ -27,7 +27,9 @@ query() {
 
 checks=(
   "test_runs:SELECT count(*) FROM test_runs"
-  "metrics:SELECT count(*) FROM performance_metrics"
+  # Recent ones: a restored database runs its retention job straight away, so
+  # rows past their time are gone from the copy before they are from the original.
+  "metrics:SELECT count(*) FROM performance_metrics WHERE time > now() - interval '30 days'"
   "audit:SELECT count(*) FROM audit_logs"
   "hypertables:SELECT count(*) FROM timescaledb_information.hypertables"
   "policies:SELECT count(*) FROM pg_policies"
