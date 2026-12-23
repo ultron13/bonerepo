@@ -9,9 +9,10 @@ description: "Work on Docker images, compose, GitHub Actions, the Helm chart, re
 - CI runs the same make targets as people do. A gate only CI can run is one nobody can reproduce.
 - Pin actions to a commit SHA with the version in a comment. Pin image tags; never `latest`. An upstream image can be withdrawn, so check that a tag still pulls.
 - Images run as a non-root user, start the program directly, and hold no build tools or secrets.
-- The chart creates no secrets and no database. It has known faults, listed in `infrastructure/kubernetes/README.md`; remove each from that list as it is fixed and proven.
+- The chart creates no secrets and no database. The worker uses the API's image with another command. `infrastructure/kubernetes/README.md` says what is proven and what is not; keep it true.
+- A new thing a generator must reach is opened in the chart's NetworkPolicy and added to `infrastructure/kubernetes/test/isolation.yaml`, along with what must stay blocked.
 - The migration job alone holds the owner's database URL.
-- Render the chart and install it in a throwaway cluster before saying that it works. Reading YAML is not a test.
+- `make chart-test` installs the chart in a throwaway cluster and runs a load test through it. Run it, or let CI, before saying that a chart change works. Reading YAML is not a test.
 
 ## Data
 

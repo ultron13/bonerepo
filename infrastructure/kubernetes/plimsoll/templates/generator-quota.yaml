@@ -31,13 +31,22 @@ spec:
   policyTypes: ["Ingress", "Egress"]
   ingress: []
   egress:
+    # The API, and nothing else in its namespace.
     - to:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} }
-    - ports:
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: plimsoll, app.kubernetes.io/component: api }
+      ports:
+        - { protocol: TCP, port: 8000 }
+    # The cluster's resolver. Not port 53 anywhere: that is a way out.
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
-{{- range .Values.generators.egress }}
+{{- range concat .Values.generators.objectStoreEgress .Values.generators.egress }}
     - to:
         - ipBlock:
             cidr: {{ .cidr }}
@@ -46,3 +55,17 @@ spec:
               {{- toYaml . | nindent 14 }}
             {{- end }}
 {{- end }}
+---
+# Everything else in this namespace, whatever label it carries or forgot to.
+# The policy above opens what a generator needs; this is what it is an
+# exception to.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-deny
+  namespace: {{ .Values.generators.namespace }}
+  labels:
+    {{- include "plimsoll.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]

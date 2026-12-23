@@ -25,7 +25,7 @@ spec:
         - name: migrate
           image: "{{ .Values.image.registry }}/plimsoll-api:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["uv", "run", "alembic", "-c", "apps/api/alembic.ini", "upgrade", "head"]
+          command: ["alembic", "-c", "apps/api/alembic.ini", "upgrade", "head"]
           env:
             {{- include "plimsoll.env" . | nindent 12 }}
             # Migrations run as the owner; the application never does.

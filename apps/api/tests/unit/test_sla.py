@@ -218,3 +218,10 @@ def test_no_rules_is_a_pass_with_nothing_to_say() -> None:
     result = evaluate([], _summary(), degraded=False)
     assert result.outcome is Verdict.PASS
     assert result.rules == []
+
+
+def test_a_broken_rule_is_explained_in_the_unit_it_was_written_in() -> None:
+    rule = _rule(metric=SlaMetric.ERROR_RATE, threshold=0.5, unit="%")
+    outcome = evaluate([rule], _summary(), degraded=False).rules[0]
+    assert outcome.detail == "1%, and must be under 0.5%"
+    assert outcome.actual == 0.01

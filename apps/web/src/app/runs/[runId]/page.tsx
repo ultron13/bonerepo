@@ -13,6 +13,7 @@ import {
   type RunErrors,
   type RunMetrics,
   type RunStatusResponse,
+  type SlaRuleOutcome,
 } from "@/lib/types";
 import { useLiveRun, type LiveWindow } from "@/lib/useLiveRun";
 
@@ -50,6 +51,18 @@ function Live({ windows }: { windows: LiveWindow[] }) {
       </tbody>
     </table>
   );
+}
+
+const OPERATORS: Record<string, string> = { lt: "<", lte: "≤", gt: ">", gte: "≥" };
+
+/** What was measured, in the unit its threshold was written in. */
+function inUnit(rule: SlaRuleOutcome): string {
+  if (rule.actual === null) return "—";
+  const unit = rule.unit?.trim() ?? "";
+  if (unit === "%" || unit === "percent") return `${(rule.actual * 100).toFixed(2)}%`;
+  if (unit === "s") return `${(rule.actual / 1000).toFixed(2)}s`;
+  if (unit === "rpm") return `${(rule.actual * 60).toFixed(0)}rpm`;
+  return `${Number(rule.actual.toFixed(4))}${unit}`;
 }
 
 function readable(bytes: number): string {
@@ -285,9 +298,10 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
                   <td className="py-1.5">
                     <Status value={rule.verdict} />
                   </td>
-                  <td className="py-1.5 text-right">{rule.actual ?? "—"}</td>
+                  <td className="py-1.5 text-right">{inUnit(rule)}</td>
                   <td className="py-1.5 text-right">
-                    {rule.operator} {rule.threshold}
+                    {OPERATORS[rule.operator] ?? rule.operator} {rule.threshold}
+                    {rule.unit}
                   </td>
                 </tr>
               ))}

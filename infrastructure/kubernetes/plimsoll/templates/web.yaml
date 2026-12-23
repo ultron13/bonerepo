@@ -14,6 +14,7 @@ spec:
         {{- include "plimsoll.labels" . | nindent 8 }}
         app.kubernetes.io/component: web
     spec:
+      automountServiceAccountToken: false
       {{- include "plimsoll.podSecurity" . | nindent 6 }}
       containers:
         - name: web
@@ -21,18 +22,21 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - { name: http, containerPort: 3000 }
-          env:
-            - name: NEXT_PUBLIC_API_URL
-              value: {{ if .Values.ingress.enabled }}https://{{ .Values.ingress.host }}{{ else }}http://{{ .Release.Name }}-api{{ end }}
           readinessProbe:
             httpGet: { path: /, port: http }
             periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 30
           resources:
             {{- toYaml .Values.web.resources | nindent 12 }}
           {{- include "plimsoll.containerSecurity" . | nindent 10 }}
           volumeMounts:
-            - { name: cache, mountPath: /app/.next/cache }
+            - { name: cache, mountPath: /srv/.next/cache }
+            - { name: tmp, mountPath: /tmp }
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: cache
           emptyDir: {}
 ---

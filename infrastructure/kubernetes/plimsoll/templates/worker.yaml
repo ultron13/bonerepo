@@ -6,10 +6,6 @@ metadata:
     {{- include "plimsoll.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.worker.replicas }}
-  # Recreate, not RollingUpdate. A rolling update would briefly run two
-  # workers, and two reconcilers acting on the same run provision two sets of
-  # generators and each tears down what the other created.
-  strategy: { type: Recreate }
   selector:
     matchLabels: { app.kubernetes.io/name: plimsoll, app.kubernetes.io/component: worker }
   template:
@@ -25,14 +21,19 @@ spec:
       {{- include "plimsoll.podSecurity" . | nindent 6 }}
       containers:
         - name: worker
-          image: "{{ .Values.image.registry }}/plimsoll-worker:{{ .Values.image.tag }}"
+          image: "{{ .Values.image.registry }}/plimsoll-api:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The API's image with another command: one codebase, one build.
+          command: ["python", "-m", "plimsoll_worker"]
           ports:
             - { name: http, containerPort: 9100 }
           env:
             {{- include "plimsoll.env" . | nindent 12 }}
             - name: PLIMSOLL_GENERATOR_NAMESPACE
               value: {{ .Values.generators.namespace }}
+            # The full name: generators are in another namespace.
+            - name: PLIMSOLL_INTERNAL_API_URL
+              value: http://{{ .Release.Name }}-api.{{ .Release.Namespace }}.svc
           # Liveness only. A worker serves no traffic, so there is nothing to
           # take it out of; what matters is that the reconciler is still
           # ticking, which is what this endpoint reports.

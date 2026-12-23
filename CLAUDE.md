@@ -44,6 +44,7 @@ docs/
 | `make test` | Unit tests — `pytest` and `vitest` |
 | `make test-int` | Integration tests (requires `make dev`) |
 | `make e2e` | Playwright end-to-end suite |
+| `make chart-test` | Install the Helm chart in a throwaway cluster and run a test (needs `kind`, `helm`, `kubectl`) |
 | `make lint` | `ruff`, `eslint`, `prettier` |
 | `make typecheck` | `mypy` and `tsc --noEmit` |
 | `make migrate` | `alembic upgrade head` |

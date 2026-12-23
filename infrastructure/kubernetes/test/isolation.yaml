@@ -1,0 +1,45 @@
+# Stands where a generator stands -- same namespace, label and image -- and says
+# what it can reach. NetworkPolicy is accepted by clusters that ignore it, so
+# the only way to know is to try.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: isolation
+  namespace: plimsoll-generators
+  labels: { plimsoll.component: generator }
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  containers:
+    - name: isolation
+      image: ghcr.io/ultron13/plimsoll-generator:chart-test
+      resources:
+        requests: { cpu: 50m, memory: 64Mi }
+      command:
+        - python3.12
+        - -c
+        - |
+          import socket, sys, time
+          wrong = []
+          def reaches(host, port):
+              try:
+                  socket.create_connection((host, port), timeout=4).close()
+                  return True
+              except OSError:
+                  return False
+          # A new pod's rules take a moment to arrive.
+          time.sleep(5)
+          for host, port, expected in [
+              ("plim-api.plimsoll.svc", 80, True),
+              ("objectstore.backing.svc", 8333, True),
+              ("demo-target.backing.svc", 8080, True),
+              ("postgres.backing.svc", 5432, False),
+              ("redis.backing.svc", 6379, False),
+              ("plim-web.plimsoll.svc", 80, False),
+              ("kubernetes.default.svc", 443, False),
+          ]:
+              actual = reaches(host, port)
+              print("ok   " if actual is expected else "WRONG", host, "reachable" if actual else "blocked")
+              if actual is not expected:
+                  wrong.append(host)
+          sys.exit(bool(wrong))

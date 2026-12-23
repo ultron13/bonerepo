@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+#
+# Install the chart in a throwaway cluster and run a load test through it.
+#
+# Needs docker, kind, helm, kubectl, and uv. The cluster is its own, is named
+# plimsoll-chart, and is deleted at the end; set KEEP=1 to look around it. It
+# never touches the cluster kubectl is pointed at.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+
+HERE=infrastructure/kubernetes/test
+CHART=infrastructure/kubernetes/plimsoll
+CLUSTER=plimsoll-chart
+TAG=chart-test
+REGISTRY=ghcr.io/ultron13
+
+WORK="$(mktemp -d)"
+export KUBECONFIG="$WORK/kubeconfig"
+forward=""
+created=""
+finish() {
+  status=$?
+  if [ "$status" -ne 0 ] && [ -n "$created" ]; then
+    kubectl get pods -A -o wide || true
+    kubectl -n plimsoll describe pods | grep -A15 '^Events:' || true
+    kubectl -n plimsoll logs -l app.kubernetes.io/name=plimsoll --prefix --tail=80 || true
+    kubectl -n plimsoll-generators logs -l plimsoll.component=generator --prefix --tail=60 || true
+  fi
+  [ -z "$forward" ] || kill "$forward" 2>/dev/null || true
+  if [ -n "$created" ]; then
+    if [ "${KEEP:-}" = "1" ]; then
+      echo "Kept. export KUBECONFIG=$KUBECONFIG, then: kind delete cluster --name $CLUSTER"
+      return
+    fi
+    kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$WORK"
+}
+trap finish EXIT
+
+echo "== Render"
+helm lint "$CHART"
+helm template plim "$CHART" -n plimsoll --set ingress.enabled=true \
+  --set ingress.host=plimsoll.example.com > "$WORK/ingress.yaml"
+grep -q 'path: /ws' "$WORK/ingress.yaml"
+
+echo "== Images"
+build() { docker build -q -f "infrastructure/docker/$1.Dockerfile" -t "$2:$TAG" . >/dev/null; }
+build api "$REGISTRY/plimsoll-api"
+build web "$REGISTRY/plimsoll-web"
+build generator "$REGISTRY/plimsoll-generator"
+build script-fixture plimsoll-script-fixture
+build demo-target plimsoll-demo-target
+
+echo "== Cluster"
+kind create cluster --name "$CLUSTER" --wait 120s
+created=1
+kind load docker-image --name "$CLUSTER" "$REGISTRY/plimsoll-api:$TAG" \
+  "$REGISTRY/plimsoll-web:$TAG" "$REGISTRY/plimsoll-generator:$TAG" \
+  "plimsoll-script-fixture:$TAG" "plimsoll-demo-target:$TAG"
+
+echo "== What the chart expects to find"
+# Made here and gone with the cluster. Hex, so they need no escaping in a URL.
+secret() { openssl rand -hex 24; }
+ADMIN="$(secret)" OWNER="$(secret)" APP="$(secret)" S3="$(secret)" INSTANCE_TOKEN="$(secret)"
+export INSTANCE_TOKEN
+kubectl create namespace backing
+kubectl create namespace plimsoll
+kubectl -n backing create secret generic backing --from-literal=admin="$ADMIN" \
+  --from-literal=s3.json="{\"identities\":[{\"name\":\"plimsoll\",\"credentials\":[{\"accessKey\":\"plimsoll\",\"secretKey\":\"$S3\"}],\"actions\":[\"Admin\",\"Read\",\"Write\",\"List\",\"Tagging\"]}]}"
+kubectl apply -f "$HERE/backing.yaml"
+kubectl -n backing wait --for=condition=Ready pod --all --timeout=240s
+
+kubectl -n backing exec -i postgres -- env OWNER_PASSWORD="$OWNER" APP_PASSWORD="$APP" \
+  psql -U postgres -d plimsoll -v ON_ERROR_STOP=1 -f - < infrastructure/postgres/roles.sql
+
+kubectl -n plimsoll create secret generic plimsoll \
+  --from-literal=databaseUrl="postgresql+asyncpg://plimsoll_app:$APP@postgres.backing.svc/plimsoll" \
+  --from-literal=migrationDatabaseUrl="postgresql+asyncpg://plimsoll_owner:$OWNER@postgres.backing.svc/plimsoll" \
+  --from-literal=redisUrl='redis://redis.backing.svc:6379/0' \
+  --from-literal=jwtSecret="$(openssl rand -base64 48 | tr -d '\n')" \
+  --from-literal=credentialKey="$(openssl rand -base64 32 | tr '+/' '-_')" \
+  --from-literal=instanceToken="$INSTANCE_TOKEN" \
+  --from-literal=s3Endpoint='http://objectstore.backing.svc:8333' \
+  --from-literal=s3AccessKey=plimsoll --from-literal=s3SecretKey="$S3"
+
+echo "== Install"
+address() { kubectl -n backing get pod "$1" -o jsonpath='{.status.podIP}'; }
+helm install plim "$CHART" -n plimsoll --set image.tag="$TAG" \
+  --set config.gitAllowedHosts=script-fixture.backing.svc \
+  --set "generators.objectStoreEgress[0].cidr=$(address objectstore)/32" \
+  --set "generators.egress[0].cidr=$(address demo-target)/32" \
+  --wait --timeout 6m
+# The demo plan names its target "demo-target", so both namespaces that look
+# the name up have to be able to.
+for namespace in plimsoll plimsoll-generators; do
+  kubectl -n "$namespace" create service externalname demo-target \
+    --external-name demo-target.backing.svc.cluster.local
+done
+
+echo "== What a generator can reach"
+kubectl apply -f "$HERE/isolation.yaml"
+for _ in $(seq 60); do
+  phase="$(kubectl -n plimsoll-generators get pod isolation -o jsonpath='{.status.phase}')"
+  case "$phase" in Succeeded | Failed) break ;; esac
+  sleep 2
+done
+kubectl -n plimsoll-generators logs isolation
+[ "$phase" = Succeeded ]
+kubectl -n plimsoll-generators delete pod isolation --wait=false
+
+echo "== Permissions and pods"
+PLIMSOLL_ENVIRONMENT=development uv run pytest apps/worker/tests/integration/test_kubernetes_cluster.py -q
+
+echo "== A load test, end to end"
+kubectl -n plimsoll port-forward service/plim-api 18000:80 >/dev/null &
+forward=$!
+for _ in $(seq 30); do curl -fsS -o /dev/null http://localhost:18000/readyz 2>/dev/null && break; sleep 1; done
+uv run python "$HERE/journey.py" http://localhost:18000
+
+echo "The chart installs, isolates its generators, and completes a run."
