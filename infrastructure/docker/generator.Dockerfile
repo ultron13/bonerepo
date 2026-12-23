@@ -50,7 +50,7 @@ RUN cd /opt/jmeter/lib \
          curl -fsSL --retry 3 -O \
            "https://repo1.maven.org/maven2/$path/$artifact/$version/$artifact-$version.jar"; \
        done < /tmp/jars.txt \
-    && (sha512sum -c /tmp/jars.sha512 || { cut -d' ' -f3 /tmp/jars.sha512 | xargs sha512sum; exit 1; })
+    && sha512sum -c /tmp/jars.sha512
 
 # Noble rather than jammy: the agent needs Python 3.12, which 22.04 does not
 # carry and 24.04 does.
