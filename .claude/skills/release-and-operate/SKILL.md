@@ -1,0 +1,27 @@
+---
+name: release-and-operate
+description: "Work on Docker images, compose, GitHub Actions, the Helm chart, releases, backups, key rotation, or production incidents for Plimsoll."
+---
+
+# Shipping and operating
+
+- `make dev` must work from a clean clone with only Docker and make. Breaking it blocks a release.
+- CI runs the same make targets as people do. A gate only CI can run is one nobody can reproduce.
+- Pin actions to a commit SHA with the version in a comment. Pin image tags; never `latest`. An upstream image can be withdrawn, so check that a tag still pulls.
+- Images run as a non-root user, start the program directly, and hold no build tools or secrets.
+- The chart creates no secrets and no database. The worker uses the API image with another command.
+- The migration job alone holds the owner's database URL.
+- Render the chart and install it in a throwaway cluster before saying that it works. Reading YAML is not a test.
+
+## Data
+
+- `make backup` saves roles, database and objects. `make restore-drill` proves they restore, with row-level security intact. The credential key is **not** in the backup, and stored secrets are unreadable without it.
+- Rotate the credential key with `scripts/rotate-credential-key.py`: add the old key to the retired list, re-encrypt, then remove it. Any other order loses data.
+
+## During an incident
+
+1. Stop load first: cancel the runs. A generator hitting the wrong system is the worst case.
+2. `/healthz` says a process is alive; `/readyz` says which dependency is not.
+3. Stuck run: look at the worker's log for its run id, then the generators' `detail`.
+4. Keep evidence. Audit logs are append-only; do not work around that.
+5. Afterwards, add a test that would have caught it. See `docs/operations.md`.

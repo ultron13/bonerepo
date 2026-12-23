@@ -1,0 +1,17 @@
+---
+name: dependency-upgrade
+description: "Upgrade or audit Python, npm, Docker image or GitHub Actions dependencies in Plimsoll, or respond to a vulnerability alert."
+---
+
+# Upgrading dependencies
+
+1. Look at what is reported: `uv run --with pip-audit pip-audit --skip-editable`, and `npm audit` in `apps/web`.
+2. Read the advisory. Is the vulnerable code reachable here?
+3. Upgrade one thing at a time: `uv lock --upgrade-package NAME`, or `npm install NAME@VERSION`. Commit the lockfile.
+4. For a major version, read the changelog from the version in use to the new one.
+5. Run the unit suite, types and lint, then integration for anything touching the database, Redis, storage, HTTP or authentication.
+
+- Do not add a dependency for what a few lines do. Check its licence (this project is Apache-2.0), its maintenance, and who publishes it.
+- Never use `npm audit fix --force` without reading what it changes.
+- Do not silence a finding without a comment giving the reason and a date to look again.
+- Postgres, TimescaleDB and JMeter are data-format or behaviour upgrades. Restore a backup onto the new version first.

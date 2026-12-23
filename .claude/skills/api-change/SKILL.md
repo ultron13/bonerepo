@@ -1,0 +1,33 @@
+---
+name: api-change
+description: "Add or change a control-plane endpoint, service, repository, DTO or setting in apps/api. Use for any FastAPI, SQLAlchemy or Pydantic work, new permissions, pagination, idempotency keys, or an environment variable."
+---
+
+# Changing the API
+
+Layers, each with one job:
+
+| Layer | Where | Does |
+| --- | --- | --- |
+| Contract | `packages/contracts/python/plimsoll_contracts/` | Pydantic request and response models |
+| Router | `apps/api/plimsoll_api/routers/` | HTTP only: permission, parse, map row to DTO |
+| Service | `services/` | Rules, audit entries |
+| Repository | `repositories/` | Every query |
+
+## Steps
+
+1. Write the contract. snake_case in Python, camelCase alias on the wire.
+2. Guard the route with `dependencies=[Depends(requires(Permission.X))]`. New permissions go in `security/permissions.py`, and a test in `test_write_authorisation.py` proves a lower role is refused.
+3. Use `TenantSession`. It scopes the transaction to the caller's organisation. Never read `organization_id` from a request.
+4. Return a DTO, never an ORM row.
+5. Lists use `page_of` / `position_from` with `limit + 1`. A client must follow the cursor, not assume the first page is everything.
+6. Anything that changes state writes an audit entry in the same transaction.
+7. Regenerate the web's types: `make contracts` (CI fails if `generated.ts` is stale).
+
+## Traps
+
+- Another organisation's row answers 404, not 403: 403 confirms that it exists. `test_cross_tenant_api.py` is where to add the case.
+- Commit before publishing to Redis. A worker that reads the message first finds no row (`test_commit_ordering.py`).
+- Starting a run honours `Idempotency-Key` (`services/idempotency.py`). An operation that costs money or traffic when repeated needs the same.
+- A new setting goes in `config.py`, `.env.example`, and the compose file. The environment defaults to production, which refuses weak or published secrets, so a new sample secret is added to `PUBLISHED_VALUES`.
+- Errors come from `errors.py` with a stable code. Never put a stack trace, a URL with credentials, or raw subprocess output in one.

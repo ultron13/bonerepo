@@ -1,0 +1,20 @@
+---
+name: web-ui
+description: "Build or change the Plimsoll web interface in apps/web: pages, components, data fetching, sign-in, live runs, accessibility, or browser tests."
+---
+
+# The web interface
+
+Next.js App Router, strict TypeScript, TanStack Query. Read the guide in `node_modules/next/dist/docs/` if an API looks unfamiliar; this version differs from older ones.
+
+- Server state lives in TanStack Query. No Redux, and no copies in `useState`.
+- All requests go through `src/lib/api.ts`, which holds the token in memory, refreshes it once across tabs, and sends an expired session to sign-in.
+- Types come from the generated contracts. Do not retype a response by hand if it is already there.
+- Hiding a button is not access control. Handle the 403.
+- Show every state: loading, empty, error, and *partial*. A failed or degraded run must say why, on the page.
+- A list may have more pages. Follow `nextCursor`.
+- Dates arrive in UTC and are localised when rendered.
+- Controls have labels, focus is visible, and status is never colour alone.
+- Show numbers in the unit people wrote them in, and say how a percentile was computed.
+
+Check with `npm run typecheck`, `npm run lint`, `npm run build`, then `make e2e`. A new journey gets a Playwright test in `e2e/`. Then look at the page itself: a passing test does not notice a confusing one.
