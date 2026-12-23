@@ -9,6 +9,7 @@ import { Form, Input, Select } from "@/components/form";
 import { Card, Empty, Status } from "@/components/ui";
 import { api } from "@/lib/api";
 import type {
+  Credential,
   GeneratorPool,
   Page as Paged,
   PerformanceTest,
@@ -17,18 +18,30 @@ import type {
   VerifyReport,
 } from "@/lib/types";
 
+function newKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `web-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
 function Repositories({ projectId }: { projectId: string }) {
   const queries = useQueryClient();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [planPath, setPlanPath] = useState("");
   const [ref, setRef] = useState("main");
+  const [credentialId, setCredentialId] = useState("");
   const [report, setReport] = useState<VerifyReport | null>(null);
 
   const repos = useQuery({
     queryKey: ["repos", projectId],
     queryFn: () => api.get<Paged<ScriptRepo>>(`/api/v1/projects/${projectId}/script-repos`),
   });
+
+  const credentials = useQuery({
+    queryKey: ["credentials"],
+    queryFn: () => api.get<Paged<Credential>>("/api/v1/credentials?limit=200"),
+  });
+  const forGit = (credentials.data?.items ?? []).filter((item) => item.kind !== "VARIABLE");
 
   const create = useMutation({
     mutationFn: () =>
@@ -37,6 +50,7 @@ function Repositories({ projectId }: { projectId: string }) {
         repoUrl: url,
         planPath,
         defaultRef: ref,
+        ...(credentialId ? { credentialId } : {}),
       }),
     onSuccess: () => {
       setName("");
@@ -114,6 +128,17 @@ function Repositories({ projectId }: { projectId: string }) {
           hint="Path to the .jmx inside the repository. Data files beside it come with it."
         />
         <Input label="Default ref" value={ref} onChange={setRef} />
+        {forGit.length > 0 ? (
+          <Select
+            label="Credential"
+            value={credentialId}
+            onChange={setCredentialId}
+            options={[
+              { value: "", label: "None, the repository is public" },
+              ...forGit.map((item) => ({ value: item.id, label: item.name })),
+            ]}
+          />
+        ) : null}
       </Form>
     </Card>
   );
@@ -128,6 +153,8 @@ function Tests({ projectId }: { projectId: string }) {
   const [ramp, setRamp] = useState("10");
   const [repoId, setRepoId] = useState("");
   const [poolId, setPoolId] = useState("");
+  const [p95, setP95] = useState("1000");
+  const [errorRate, setErrorRate] = useState("1");
 
   const tests = useQuery({
     queryKey: ["tests", projectId],
@@ -161,7 +188,34 @@ function Tests({ projectId }: { projectId: string }) {
             executionOrder: 1,
           },
         ],
-        slaRules: [],
+        // Judged over every request in the run. Left empty, there is no rule,
+        // and the run can only say what happened and not whether it was good.
+        slaRules: [
+          ...(p95
+            ? [
+                {
+                  name: `p95 under ${p95}ms`,
+                  metric: "p95",
+                  operator: "lt",
+                  threshold: Number(p95),
+                  unit: "ms",
+                  severity: "ERROR",
+                },
+              ]
+            : []),
+          ...(errorRate
+            ? [
+                {
+                  name: `Error rate under ${errorRate}%`,
+                  metric: "error_rate",
+                  operator: "lt",
+                  threshold: Number(errorRate),
+                  unit: "%",
+                  severity: "ERROR",
+                },
+              ]
+            : []),
+        ],
       }),
     onSuccess: () => {
       setName("");
@@ -170,7 +224,12 @@ function Tests({ projectId }: { projectId: string }) {
   });
 
   const start = useMutation({
-    mutationFn: (testId: string) => api.post<Run>(`/api/v1/tests/${testId}/runs`),
+    // The key makes a request that is sent twice -- a double click, a retry on
+    // a bad connection -- start one load test and not two.
+    mutationFn: (testId: string) =>
+      api.post<Run>(`/api/v1/tests/${testId}/runs`, undefined, {
+        "idempotency-key": newKey(),
+      }),
     onSuccess: (run) => router.push(`/runs/${run.id}`),
   });
 
@@ -217,6 +276,22 @@ function Tests({ projectId }: { projectId: string }) {
             <Input label="Virtual users" value={users} onChange={setUsers} type="number" />
             <Input label="Duration (s)" value={duration} onChange={setDuration} type="number" />
             <Input label="Ramp-up (s)" value={ramp} onChange={setRamp} type="number" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Fail if p95 reaches (ms)"
+              value={p95}
+              onChange={setP95}
+              type="number"
+              hint="Empty for no limit."
+            />
+            <Input
+              label="Fail if errors reach (%)"
+              value={errorRate}
+              onChange={setErrorRate}
+              type="number"
+              hint="Empty for no limit."
+            />
           </div>
           <Select
             label="Plan"

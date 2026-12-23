@@ -2,12 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { use } from "react";
+import { use, useState } from "react";
 
 import { Card, Empty, Field, Status } from "@/components/ui";
 import { api } from "@/lib/api";
 import {
   TERMINAL,
+  type Artifact,
   type Run,
   type RunErrors,
   type RunMetrics,
@@ -51,6 +52,57 @@ function Live({ windows }: { windows: LiveWindow[] }) {
   );
 }
 
+function readable(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+}
+
+function Artifacts({ runId, status }: { runId: string; status?: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const artifacts = useQuery({
+    queryKey: ["artifacts", runId, status],
+    queryFn: () => api.get<{ items: Artifact[] }>(`/api/v1/runs/${runId}/artifacts`),
+  });
+
+  return (
+    <Card title="Raw files">
+      {artifacts.data && artifacts.data.items.length > 0 ? (
+        <ul className="divide-y divide-line">
+          {artifacts.data.items.map((item) => (
+            <li key={item.key} className="flex items-baseline justify-between gap-4 py-2">
+              <span className="font-mono text-sm text-slate-200">
+                {item.name}
+                <span className="ml-3 text-xs text-muted">
+                  generator {item.generator} · {readable(item.size)}
+                </span>
+              </span>
+              <button
+                className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                aria-label={`Download ${item.name} from generator ${item.generator}`}
+                onClick={() =>
+                  api
+                    .download(
+                      `/api/v1/runs/${runId}/artifacts/${item.name}?generator=${item.generator}`,
+                      `run-${runId.slice(0, 8)}-${item.generator}-${item.name}`,
+                    )
+                    .then(() => setError(null))
+                    .catch(() => setError(`${item.name} could not be downloaded.`))
+                }
+              >
+                Download
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty>Uploaded when the run ends.</Empty>
+      )}
+      {error ? <p className="mt-3 text-sm text-fail">{error}</p> : null}
+    </Card>
+  );
+}
+
 export default function RunPage({ params }: { params: Promise<{ runId: string }> }) {
   const { runId } = use(params);
   const queries = useQueryClient();
@@ -81,6 +133,12 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
     onSuccess: () => queries.invalidateQueries({ queryKey: ["run-status", runId] }),
   });
 
+  const cancel = useMutation({
+    mutationFn: () => api.post(`/api/v1/runs/${runId}/cancel`),
+    onSuccess: () => queries.invalidateQueries({ queryKey: ["run-status", runId] }),
+  });
+  const stopping = status.data?.status === "STOPPING";
+
   const live = useLiveRun(runId, running);
   const sla = run.data?.summary?.sla;
 
@@ -98,10 +156,11 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
         {running ? (
           <button
             className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
-            onClick={() => stop.mutate()}
-            disabled={stop.isPending}
+            // A wind-down that hangs still has to have a way out of it.
+            onClick={() => (stopping ? cancel.mutate() : stop.mutate())}
+            disabled={stop.isPending || cancel.isPending}
           >
-            {stop.isPending ? "Stopping…" : "Stop run"}
+            {stop.isPending ? "Stopping…" : stopping ? "Cancel run" : "Stop run"}
           </button>
         ) : null}
       </div>
@@ -133,6 +192,11 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
             ) : null}
           </p>
         ) : null}
+        {run.data?.summary?.reason ? (
+          <p className="mt-4 text-sm text-fail" role="alert">
+            {run.data.summary.reason}
+          </p>
+        ) : null}
       </Card>
 
       {running ? (
@@ -156,9 +220,29 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
               </tr>
             </thead>
             <tbody>
-              {metrics.data.transactions.map((item) => (
-                <tr key={item.transaction} className="border-t border-line">
-                  <td className="py-1.5">{item.transaction}</td>
+              {[
+                ...metrics.data.transactions,
+                ...(metrics.data.overall ? [metrics.data.overall] : []),
+              ].map((item, index) => (
+                <tr
+                  key={`${index}-${item.transaction}`}
+                  className={
+                    item === metrics.data.overall
+                      ? "border-t-2 border-line font-semibold text-slate-100"
+                      : "border-t border-line"
+                  }
+                >
+                  <td className="py-1.5">
+                    {item.transaction}
+                    {item.controller ? (
+                      <span
+                        className="ml-2 text-xs text-muted"
+                        title="Times a group of requests together. Not counted in the total."
+                      >
+                        group
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="py-1.5 text-right">{item.count}</td>
                   <td className="py-1.5 text-right">
                     {item.errorCount} ({(item.errorRate * 100).toFixed(2)}%)
@@ -235,6 +319,8 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
           <Empty>No failures recorded.</Empty>
         )}
       </Card>
+
+      <Artifacts runId={runId} status={status.data?.status} />
     </main>
   );
 }

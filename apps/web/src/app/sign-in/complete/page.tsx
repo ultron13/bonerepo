@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { completeSignIn } from "@/lib/api";
+import { refreshSession } from "@/lib/api";
 
 /**
  * Where an identity provider hands somebody back.
@@ -19,8 +19,11 @@ export default function CompleteSignIn() {
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    completeSignIn()
-      .then(() => router.replace("/"))
+    refreshSession()
+      .then((alive) => {
+        if (!alive) throw new Error("The sign-in could not be completed.");
+        router.replace("/");
+      })
       .catch((cause) =>
         setProblem(
           cause instanceof Error

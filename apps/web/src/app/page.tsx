@@ -6,11 +6,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Card, Empty, Status } from "@/components/ui";
-import { api, apiBase, readToken, signIn } from "@/lib/api";
+import { api, apiBase, readToken, signIn, signOut } from "@/lib/api";
 import type { Me, Page, Run } from "@/lib/types";
 
 function SignIn({ onDone }: { onDone: () => void }) {
-  const [email, setEmail] = useState("admin@demo.plimsoll.dev");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -205,6 +205,9 @@ export default function Home() {
               >
                 People
               </Link>
+              <Link className="text-accent hover:underline" href="/settings/access">
+                Targets and secrets
+              </Link>
               <Link
                 className="text-accent hover:underline"
                 href="/settings/sso"
@@ -216,6 +219,9 @@ export default function Home() {
           <Link className="text-accent hover:underline" href="/projects">
             Projects →
           </Link>
+          <button className="text-muted hover:text-slate-200" onClick={() => void signOut()}>
+            Sign out
+          </button>
         </nav>
       </div>
       <Card>

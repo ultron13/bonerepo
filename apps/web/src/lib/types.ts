@@ -43,6 +43,7 @@ export interface GeneratorView {
   ordinal: number;
   status: string;
   assignedUsers: number;
+  detail: string | null;
   lastHeartbeat: string | null;
 }
 
@@ -77,6 +78,8 @@ export interface Run {
   createdAt: string;
   slaResult: string | null;
   summary: {
+    /** Why it failed, when it did. */
+    reason?: string;
     generators?: number;
     sla?: { detail: string; rules: SlaRuleOutcome[] };
   } | null;
@@ -99,6 +102,8 @@ export interface TransactionSummary {
   p95: number;
   p99: number;
   throughput: number;
+  /** A group of requests timed together, not a request. */
+  controller: boolean;
 }
 
 export interface RunMetrics {
@@ -106,6 +111,7 @@ export interface RunMetrics {
   totalSamples: number;
   totalErrors: number;
   transactions: TransactionSummary[];
+  overall: TransactionSummary | null;
 }
 
 export interface ErrorGroup {
@@ -129,6 +135,7 @@ export interface Artifact {
   key: string;
   name: string;
   size: number;
+  generator: number;
   lastModified: string;
 }
 
@@ -205,4 +212,16 @@ export interface Me {
   name: string;
   orgRole: OrgRole;
   organizationId: string;
+}
+
+export interface Credential {
+  id: string;
+  name: string;
+  kind: "GIT_TOKEN" | "GIT_SSH_KEY" | "VARIABLE";
+  createdAt: string;
+}
+
+export interface TargetPolicy {
+  version: number;
+  allowlist: string[];
 }

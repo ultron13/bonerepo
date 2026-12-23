@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { apiBase, readToken } from "./api";
+import { apiBase, readToken, refreshSession } from "./api";
 import type { LiveEvent, MetricEvent, RunStatus } from "./types";
 
 export interface LiveWindow {
@@ -30,14 +30,29 @@ export function useLiveRun(runId: string, active: boolean) {
 
   useEffect(() => {
     if (!active) return;
-    const token = readToken();
-    if (!token) return;
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
-    const url = `${apiBase().replace(/^http/, "ws")}/ws/runs/${runId}?token=${token}`;
-    const connection = new WebSocket(url);
-    socket.current = connection;
+    const open = () => {
+      const connection = new WebSocket(`${apiBase().replace(/^http/, "ws")}/ws/runs/${runId}`);
+      socket.current = connection;
+      // Said rather than put in the address, where every access log on the way
+      // would keep a copy.
+      connection.onopen = () =>
+        connection.send(JSON.stringify({ type: "auth", token: readToken() }));
+      connection.onclose = (event) => {
+        // 1000 is the server saying the run is over. 4401 is a token that aged
+        // out. Anything else is a network, and networks come back.
+        if (closed || event.code === 1000 || event.code === 4404) return;
+        retry = setTimeout(() => {
+          if (event.code !== 4401) return open();
+          void refreshSession().then((alive) => alive && !closed && open());
+        }, 2_000);
+      };
+      connection.onmessage = receive;
+    };
 
-    connection.onmessage = (message) => {
+    const receive = (message: MessageEvent) => {
       const event = JSON.parse(message.data as string) as LiveEvent;
       if (event.type === "run.status") {
         setStatus(event.status);
@@ -58,7 +73,12 @@ export function useLiveRun(runId: string, active: boolean) {
       });
     };
 
-    return () => connection.close();
+    open();
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+      socket.current?.close();
+    };
   }, [runId, active]);
 
   return { windows: [...windows.values()], status };

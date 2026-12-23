@@ -5,7 +5,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from plimsoll_api import storage
 from plimsoll_api.config import get_settings
@@ -264,9 +264,15 @@ async def download_artifact(
     name: str,
     session: TenantSession,
     generator: Annotated[int, Query(ge=0)] = 0,
-) -> RedirectResponse:
+    accept: Annotated[str, Header()] = "",
+) -> Response:
     """Every generator uploads files of the same names, so `generator` says
-    whose. The first one's is the default."""
+    whose. The first one's is the default.
+
+    A client that follows links gets a redirect. One that asks for JSON gets the
+    address: a browser holding a bearer token cannot follow a redirect with it,
+    and must not put it in a link.
+    """
     await service.require(session, run_id)
     # Listing rather than constructing the key is deliberate: the response can
     # only ever name an object that already exists under this run's prefix.
@@ -281,7 +287,10 @@ async def download_artifact(
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such artifact.")
     # Signed for the public endpoint: this link is followed by a browser or a
     # CLI outside the cluster, not by an agent inside it.
-    return RedirectResponse(storage.presign_get_public(matches[0]["key"]), status_code=302)
+    url = storage.presign_get_public(matches[0]["key"], filename=name)
+    if "application/json" in accept:
+        return JSONResponse({"url": url})
+    return RedirectResponse(url, status_code=302)
 
 
 @router.get(

@@ -188,11 +188,18 @@ def presign_get(key: str, *, seconds: int = ARTIFACT_GET_TTL_SECONDS) -> str:
     return url
 
 
-def presign_get_public(key: str, *, seconds: int = ARTIFACT_GET_TTL_SECONDS) -> str:
-    """A download link for someone outside the cluster."""
+def presign_get_public(
+    key: str, *, seconds: int = ARTIFACT_GET_TTL_SECONDS, filename: str | None = None
+) -> str:
+    """A download link for someone outside the cluster. Always a download: a file
+    a stranger's plan produced is not something to open in a browser."""
     url: str = _public_client().generate_presigned_url(
         "get_object",
-        Params={"Bucket": get_settings().s3_bucket, "Key": key},
+        Params={
+            "Bucket": get_settings().s3_bucket,
+            "Key": key,
+            "ResponseContentDisposition": f'attachment; filename="{filename or "artifact"}"',
+        },
         ExpiresIn=seconds,
     )
     return url

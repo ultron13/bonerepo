@@ -6,8 +6,9 @@
  * copy of a credential that belongs to the person holding the tab.
  */
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-const TOKEN_KEY = "plimsoll.token";
+// Empty means the host this page came from, which is right wherever one ingress
+// serves both. `make dev` serves them on two ports and bakes the other one in.
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 export class ApiError extends Error {
   constructor(
@@ -32,27 +33,59 @@ export class ApiError extends Error {
     return checks
       .filter((check) => (check as { status?: string }).status === "FAIL")
       .map((check) => {
-        const { code, message } = check as { code?: string; message?: string };
-        return message ? `${code}: ${message}` : String(code);
+        const { code, detail } = check as { code?: string; detail?: string };
+        return detail ? `${code}: ${detail}` : String(code);
       });
   }
 }
 
+/**
+ * Held in memory and nowhere else. Anything in localStorage can be read by any
+ * script that ever runs on this page, and outlives the tab. The httpOnly
+ * refresh cookie is what survives a reload; this is traded for it again.
+ */
+let accessToken: string | null = null;
+
 export function readToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_KEY);
-}
-
-export function storeToken(token: string): void {
-  window.localStorage.setItem(TOKEN_KEY, token);
-}
-
-export function clearToken(): void {
-  window.localStorage.removeItem(TOKEN_KEY);
+  return accessToken;
 }
 
 export function apiBase(): string {
-  return BASE;
+  return BASE || (typeof window === "undefined" ? "" : window.location.origin);
+}
+
+let refreshing: Promise<boolean> | null = null;
+
+/**
+ * Trade the refresh cookie for an access token. False means there is no
+ * session, and somebody has to sign in.
+ *
+ * One at a time, in this tab and across all of them: a refresh token is good
+ * once, and presenting one twice is what a thief looks like.
+ */
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= exclusively(async () => {
+    const response = await fetch(`${apiBase()}/api/v1/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!response.ok) {
+      accessToken = null;
+      return false;
+    }
+    accessToken = ((await response.json()) as { accessToken: string }).accessToken;
+    return true;
+  }).finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+async function exclusively<T>(work: () => Promise<T>): Promise<T> {
+  // Absent outside a secure context, where the server's few seconds of grace
+  // for a second tab are what is left.
+  if (!navigator.locks) return work();
+  return (await navigator.locks.request("plimsoll.refresh", work)) as T;
 }
 
 /**
@@ -67,8 +100,7 @@ async function request<T>(
   init: RequestInit = {},
   signingIn = false,
 ): Promise<T> {
-  const token = readToken();
-  const response = await fetch(`${BASE}${path}`, {
+  const send = (token: string | null) => fetch(`${apiBase()}${path}`, {
     ...init,
     // The refresh cookie is httpOnly and lives on the API's origin, so it
     // only travels if the request asks for it. Without this the rotation the
@@ -81,14 +113,17 @@ async function request<T>(
       ...(init.headers ?? {}),
     },
   });
+  let response = await send(accessToken);
 
   if (response.status === 401 && !signingIn) {
-    // The access token has a short life and this client does not yet rotate
-    // its refresh token, so an expired session becomes a sign-in rather than a
-    // page of failures the user cannot act on.
-    clearToken();
-    if (typeof window !== "undefined") window.location.href = "/";
-    throw new ApiError(401, "UNAUTHENTICATED", "The session has expired.");
+    // The access token is good for fifteen minutes and a session for much
+    // longer, so the first answer to an expired one is to get another.
+    if (await refreshSession()) response = await send(accessToken);
+    if (response.status === 401) {
+      accessToken = null;
+      if (typeof window !== "undefined") window.location.href = "/";
+      throw new ApiError(401, "UNAUTHENTICATED", "The session has expired.");
+    }
   }
 
   if (!response.ok) {
@@ -121,33 +156,32 @@ async function request<T>(
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) =>
+  post: <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
     request<T>(path, {
       method: "POST",
       body: body ? JSON.stringify(body) : undefined,
+      headers,
     }),
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) =>
     request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
-};
 
-/**
- * Finish a sign-in that happened at an identity provider.
- *
- * The refresh cookie is already set; this trades it for an access token. The
- * same call the client makes when a session ages out, used here for a session
- * that has just begun.
- */
-export async function completeSignIn(): Promise<void> {
-  const body = await request<{ accessToken: string }>(
-    "/api/v1/auth/refresh",
-    { method: "POST" },
-    true,
-  );
-  storeToken(body.accessToken);
-}
+  /**
+   * A link cannot carry the token and the token must not go in the address, so
+   * the API is asked for the file's own short-lived one and that is followed.
+   */
+  download: async (path: string, filename: string): Promise<void> => {
+    const { url } = await request<{ url: string }>(path, {
+      headers: { accept: "application/json" },
+    });
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+  },
+};
 
 export async function signIn(email: string, password: string): Promise<void> {
   const body = await request<{ accessToken: string }>(
@@ -155,5 +189,15 @@ export async function signIn(email: string, password: string): Promise<void> {
     { method: "POST", body: JSON.stringify({ email, password }) },
     true,
   );
-  storeToken(body.accessToken);
+  accessToken = body.accessToken;
+}
+
+/** Ends the session on the server too, so a copied cookie stops working. */
+export async function signOut(): Promise<void> {
+  try {
+    await request("/api/v1/auth/logout", { method: "POST" }, true);
+  } finally {
+    accessToken = null;
+    window.location.href = "/";
+  }
 }

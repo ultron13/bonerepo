@@ -64,7 +64,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout */
+        /**
+         * Logout
+         * @description Ends the session on the server, not only in this browser: a copied cookie
+         *     has to stop working too. Repeating it is a no-op.
+         */
         post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;
         options?: never;
@@ -851,7 +855,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Download Artifact */
+        /**
+         * Download Artifact
+         * @description Every generator uploads files of the same names, so `generator` says
+         *     whose. The first one's is the default.
+         *
+         *     A client that follows links gets a redirect. One that asks for JSON gets the
+         *     address: a browser holding a bearer token cannot follow a redirect with it,
+         *     and must not put it in a link.
+         */
         get: operations["download_artifact_api_v1_runs__run_id__artifacts__name__get"];
         put?: never;
         post?: never;
@@ -1019,6 +1031,8 @@ export interface components {
             kind: components["schemas"]["CredentialKind"];
             /** Secret */
             secret: string;
+            /** Host */
+            host?: string | null;
         };
         /**
          * CredentialKind
@@ -1095,6 +1109,8 @@ export interface components {
             assignedUsers: number;
             /** Lastheartbeat */
             lastHeartbeat: string | null;
+            /** Detail */
+            detail?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1471,6 +1487,7 @@ export interface components {
             totalErrors: number;
             /** Transactions */
             transactions: components["schemas"]["TransactionSummary"][];
+            overall?: components["schemas"]["TransactionSummary"] | null;
         };
         /** RunResponse */
         RunResponse: {
@@ -1810,6 +1827,11 @@ export interface components {
             p99: number;
             /** Throughput */
             throughput: number;
+            /**
+             * Controller
+             * @default false
+             */
+            controller: boolean;
         };
         /** User */
         User: {
@@ -2087,7 +2109,9 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                plimsoll_refresh?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2097,6 +2121,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -3631,7 +3664,9 @@ export interface operations {
     start_run_api_v1_tests__test_id__runs_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 test_id: string;
             };
@@ -3884,8 +3919,12 @@ export interface operations {
     };
     download_artifact_api_v1_runs__run_id__artifacts__name__get: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                generator?: number;
+            };
+            header?: {
+                accept?: string;
+            };
             path: {
                 run_id: string;
                 name: string;
