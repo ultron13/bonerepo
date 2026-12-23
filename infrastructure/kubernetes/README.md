@@ -1,5 +1,11 @@
 # Deploying Plimsoll on Kubernetes
 
+> [!WARNING]
+> **Do not deploy this chart yet.** It has never carried a run, and is known to
+> be wrong: the worker names an image nothing builds and does not know the API's
+> address, the ingress has no route for live results (`/ws`), and generators
+> cannot reach the object store. `make dev` is the supported way to run Plimsoll.
+
 ADR-0003 chose Kubernetes-native generators. Docker is the development
 runtime; this is the production one. The generator image is identical in both.
 
