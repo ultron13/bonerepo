@@ -26,16 +26,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.29"
           enable-cache: true
 
       - name: Install Python dependencies
         run: uv sync --locked
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
 
       - name: Install web dependencies
         working-directory: apps/web
@@ -64,10 +68,10 @@ jobs:
     # Slow by nature; the alternative is not knowing whether the thing works.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.29"
           enable-cache: true
@@ -84,6 +88,12 @@ jobs:
       - name: End-to-end journey
         run: make e2e
 
+      # An untested backup is not a backup.
+      - name: Backup and restore drill
+        run: |
+          make backup
+          make restore-drill
+
       - name: Generated types are committed and current
         run: |
           make contracts
@@ -92,4 +102,5 @@ jobs:
       - name: Stack logs
         if: failure()
         run: |
-          docker compose -f infrastructure/docker/docker-compose.yml logs --tail 200 api worker
+          docker compose -f infrastructure/docker/docker-compose.yml ps -a
+          docker compose -f infrastructure/docker/docker-compose.yml logs --tail 300
