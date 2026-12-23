@@ -39,6 +39,9 @@ RUN uv sync --locked --no-dev
 RUN useradd --uid 10001 --create-home plimsoll
 ENV HOME=/home/plimsoll UV_NO_SYNC=1 UV_FROZEN=1 PATH=/srv/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1
+# Which commit this is, for /version. Last, so that it costs no cache.
+ARG GIT_SHA=unknown
+ENV PLIMSOLL_GIT_SHA=$GIT_SHA
 USER 10001
 EXPOSE 8000
 # Shutdown waits for requests, but not for ever: a socket held open by a

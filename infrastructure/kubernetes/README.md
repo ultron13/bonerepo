@@ -74,7 +74,8 @@ from the secret. A generator pool on this cluster has `runtime: kubernetes` and
 `image: ghcr.io/ultron13/plimsoll-generator:<tag>`.
 
 **No release has published these images yet.** Build and push them to a registry
-of your own and set `image.registry` until one does.
+of your own and set `image.registry` until one does. See
+[releasing](../../docs/releasing.md).
 
 Migrations run as a `pre-install,pre-upgrade` hook, so they complete before the
 new pods start and a failed migration fails the release. Running them from an
