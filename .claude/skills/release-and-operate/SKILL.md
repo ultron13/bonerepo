@@ -20,6 +20,7 @@ description: "Work on Docker images, compose, GitHub Actions, the Helm chart, re
 
 - Only a version tag on a commit that passed on `main` publishes. Pushing one is publishing: do it only when the owner asked for that release.
 - The job that builds cannot publish, and the job that publishes builds nothing. It pushes the very image that was scanned.
+- Every release waits for the owner's approval. Approving is theirs, or done only when they have asked for that release by name.
 - A published version is never replaced, and there is no `latest`.
 - A change to any of this is rehearsed by the pull request that makes it.
 

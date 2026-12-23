@@ -45,8 +45,8 @@ The web interface covers the same journey: creating a project, a repository, and
 a test, allowing targets, storing secrets, starting a run, and reading it.
 
 A Kubernetes runtime and a Helm chart exist ahead of schedule. CI completes a run
-through both on a throwaway cluster; neither has carried real traffic, and the
-images they need are [not published yet](releasing.md). See
+through both on a throwaway cluster; neither has carried real traffic. The images
+are published with [each release](releasing.md). See
 [the chart's README](../infrastructure/kubernetes/README.md).
 
 ### Explicitly out of v0.1
@@ -184,10 +184,9 @@ as a pilot. Grouped by the question each item answers.
 
 ### Assurance — "can our security team sign this off?"
 
-- **SBOM and signed releases as artifacts.** The supply-chain controls in
-  [security](architecture/05-security.md) become things a security team can
-  verify without asking: a CycloneDX SBOM and cosign signatures published with
-  every release
+- **SBOM and signed releases as artifacts.** Done since 0.1.0: every image has a
+  cosign signature and a signed CycloneDX SBOM, which
+  [anyone can check](releasing.md#checking-an-image)
 - **External penetration test**, scoped to what [SECURITY.md](../SECURITY.md)
   already declares in scope — tenancy isolation, target-policy bypass, the
   agent protocol, container escape

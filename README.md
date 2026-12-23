@@ -21,7 +21,8 @@
 > **Pre-alpha.** The v0.1 path works end to end: a test in Git runs across
 > generator containers and comes back with merged percentiles and a verdict. It
 > has not been run in production, and nobody outside the project has reviewed
-> its security. See [the roadmap](docs/roadmap.md) for what is missing.
+> its security. [Releases](https://github.com/ultron13/bonerepo/releases) are
+> pre-releases. See [the roadmap](docs/roadmap.md) for what is missing.
 
 ## What it is
 
