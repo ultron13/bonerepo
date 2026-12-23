@@ -59,7 +59,9 @@ class ErrorFolder:
     _groups: dict[str, _Group] = field(default_factory=dict)
 
     def record(self, sample: Sample) -> None:
-        if sample.success:
+        # A controller fails because something inside it did, and that is
+        # already here under its own name.
+        if sample.success or sample.controller:
             return
         key = fingerprint(sample.response_code, sample.message, sample.label)
         group = self._groups.get(key)

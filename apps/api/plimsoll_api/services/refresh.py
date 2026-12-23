@@ -37,11 +37,27 @@ async def issue_family(session: AsyncSession, user_id: uuid.UUID, org_id: uuid.U
     return raw
 
 
-async def rotate(session: AsyncSession, raw_token: str) -> tuple[str, uuid.UUID, uuid.UUID]:
+async def revoke(session: AsyncSession, raw_token: str) -> None:
+    """Kill the whole family a token belongs to, live or already consumed."""
+    await repo.revoke_family_containing(session, _hash(raw_token))
+
+
+async def rotate(session: AsyncSession, raw_token: str) -> tuple[str | None, uuid.UUID, uuid.UUID]:
+    """Returns the new token, or None when the caller already holds it: another
+    tab rotated this one a moment ago, and the browser has that cookie.
+
+    On RefreshRejected the caller must still commit. A replay revokes the family,
+    and a rollback would undo that at the one moment it matters.
+    """
     token_hash = _hash(raw_token)
     row = await repo.find_by_hash(session, token_hash)
 
     if row is None:
+        sibling = await repo.replaced_just_now(
+            session, token_hash, get_settings().refresh_reuse_grace_seconds
+        )
+        if sibling is not None and sibling.expires_at > datetime.now(UTC):
+            return None, sibling.user_id, sibling.organization_id
         # Not the live token. If we have ever seen it, it is a replay: kill the family.
         await repo.revoke_family_containing(session, token_hash)
         raise RefreshRejected("Unknown or already-consumed refresh token.")

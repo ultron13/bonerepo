@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.allocation import CapacityError, allocate
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import POOL_PROBES, get_bus, probe_channel
 from plimsoll_api.repositories import pools as repo
@@ -93,11 +94,33 @@ async def archive(session: AsyncSession, principal: AccessClaims, pool_id: uuid.
 
 
 async def capacity_for(session: AsyncSession, pool_id: uuid.UUID) -> int:
-    """Free capacity: what the pool can supply, less what active runs hold."""
-    total = await repo.capacity(session, pool_id)
-    if total is None:
+    """Users the pool can still take: whole free generators, times what each holds."""
+    pool = await repo.get(session, pool_id)
+    if pool is None or pool.status != "ACTIVE":
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such active generator pool.")
-    return total - await repo.committed_users(session, pool_id)
+    free = pool.max_generators - await repo.committed_generators(session, pool_id)
+    capacity: int = max(0, free) * pool.max_vus_per_generator
+    return capacity
+
+
+async def claim(session: AsyncSession, pool_id: uuid.UUID, users: int) -> list[int]:
+    """How to spread the users over the generators that are free right now.
+
+    Runs in the transaction that writes the run, under the pool's lock: the
+    preflight that said there was room said it some seconds ago.
+    """
+    pool = await repo.lock(session, pool_id)
+    if pool is None:
+        raise PlimsollError(ErrorCode.INSUFFICIENT_CAPACITY, "The generator pool is not active.")
+    free = pool.max_generators - await repo.committed_generators(session, pool_id)
+    try:
+        return allocate(
+            total_users=users,
+            max_generators=max(0, free),
+            max_vus_per_generator=pool.max_vus_per_generator,
+        )
+    except CapacityError as exc:
+        raise PlimsollError(ErrorCode.INSUFFICIENT_CAPACITY, str(exc)) from exc
 
 
 async def test_connection(session: AsyncSession, pool_id: uuid.UUID) -> ProbeResult:

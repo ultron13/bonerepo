@@ -11,9 +11,11 @@ import asyncio
 import contextlib
 import json
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.messaging import get_bus, live_channel
 from plimsoll_api.repositories import runs as repo
@@ -27,34 +29,61 @@ from plimsoll_contracts.runs import TERMINAL_RUN_STATUSES
 STATUS_POLL_SECONDS = 2
 
 
-def _claims(websocket: WebSocket) -> AccessClaims | None:
-    """A browser cannot set a header on a WebSocket, so the token may arrive as
-    a query parameter. It is the same token, checked the same way."""
-    header = websocket.headers.get("authorization", "")
-    raw = (
-        header.removeprefix("Bearer ")
-        if header.startswith("Bearer ")
-        else websocket.query_params.get("token", "")
-    )
-    if not raw:
-        return None
+# A browser cannot set a header on a WebSocket, and a token in the URL ends up in
+# every access log between here and there. So it is the first thing sent.
+AUTH_SECONDS = 10
+
+
+def _origin_allowed(websocket: WebSocket) -> bool:
+    """CORS does not apply to WebSockets, so the same rule is applied by hand.
+    Something that is not a browser sends no Origin and has no cookie to steal."""
+    origin = websocket.headers.get("origin")
+    allowed = [item.strip() for item in get_settings().cors_origins.split(",")]
+    return origin is None or origin in allowed
+
+
+def _claims_from(raw: str) -> AccessClaims | None:
     try:
         claims = decode_access_token(raw)
     except TokenError:
         return None
-    if Permission.TEST_READ not in permissions_for(claims.role):
+    return claims if Permission.TEST_READ in permissions_for(claims.role) else None
+
+
+async def _authenticate(websocket: WebSocket) -> AccessClaims | None:
+    header = websocket.headers.get("authorization", "")
+    if header.startswith("Bearer "):
+        return _claims_from(header.removeprefix("Bearer "))
+    try:
+        async with asyncio.timeout(AUTH_SECONDS):
+            message = await websocket.receive_json()
+        return _claims_from(str(message["token"]))
+    except (TimeoutError, ValueError, KeyError, TypeError):
         return None
-    return claims
 
 
 router = APIRouter()
 
 
+def _status_event(run_id: uuid.UUID, run: Any) -> str:
+    return json.dumps(
+        {
+            "type": "run.status",
+            "runId": str(run_id),
+            "status": run.status,
+            "slaResult": run.sla_result,
+        }
+    )
+
+
 @router.websocket("/ws/runs/{run_id}")
 async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
-    claims = _claims(websocket)
+    if not _origin_allowed(websocket):
+        await websocket.close(code=4403)
+        return
+    await websocket.accept()
+    claims = await _authenticate(websocket)
     if claims is None:
-        # Refused before the upgrade: an unauthenticated socket never opens.
         await websocket.close(code=4401)
         return
 
@@ -65,16 +94,20 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
         # means another organisation's run reads as absent rather than denied.
         await websocket.close(code=4404)
         return
+    await websocket.send_text(_status_event(run_id, run))
+    if run.status in TERMINAL_RUN_STATUSES:
+        await websocket.close(code=1000)
+        return
 
-    await websocket.accept()
-    await websocket.send_text(
-        json.dumps({"type": "run.status", "runId": str(run_id), "status": run.status})
-    )
+    async def forward() -> None:
+        async with get_bus().listen(live_channel(run_id)) as events:
+            async for event in events:
+                await websocket.send_text(json.dumps(event))
 
     async def watch_status() -> None:
         """Announce the ending, which no publisher does."""
         last = run.status
-        while True:
+        while last not in TERMINAL_RUN_STATUSES:
             await asyncio.sleep(STATUS_POLL_SECONDS)
             async with session_for_org(claims.organization_id) as session:
                 current = await repo.get(session, run_id)
@@ -82,25 +115,23 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
                 return
             if current.status != last:
                 last = current.status
-                await websocket.send_text(
-                    json.dumps(
-                        {"type": "run.status", "runId": str(run_id), "status": current.status}
-                    )
-                )
-            if current.status in TERMINAL_RUN_STATUSES:
-                return
+                await websocket.send_text(_status_event(run_id, current))
 
-    watcher = asyncio.create_task(watch_status())
+    async def until_closed() -> None:
+        # Nothing is expected from the client. Reading is how a closed tab is
+        # noticed when there is nothing to send it.
+        while True:
+            await websocket.receive_text()
+
+    # Whichever ends first ends the rest: the run, the client, or the broker.
+    # Waiting on any one of them alone leaves a subscription open for a viewer
+    # who left, or for a run that will never publish again.
+    tasks = [asyncio.create_task(part()) for part in (forward, watch_status, until_closed)]
     try:
-        async with get_bus().listen(live_channel(run_id)) as events:
-            async for event in events:
-                if watcher.done():
-                    break
-                await websocket.send_text(json.dumps(event))
-    except WebSocketDisconnect:
-        # A client closing its tab is not a failure.
-        pass
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        watcher.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await watcher
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+        await websocket.close(code=1000)

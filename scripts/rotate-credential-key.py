@@ -31,7 +31,15 @@ import os
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from plimsoll_api.security.secrets import get_key_provider
+from plimsoll_api.security.secrets import credential_context, get_key_provider
+
+# Everything the key encrypts. A table missing here is one whose secrets are
+# lost at step three.
+TABLES = [
+    ("credentials", "ciphertext", "key_ref", True),
+    ("webhook_subscriptions", "secret_ciphertext", "key_ref", False),
+    ("identity_providers", "client_secret_ciphertext", "client_secret_key_ref", False),
+]
 
 
 async def rotate() -> int:
@@ -49,28 +57,34 @@ async def rotate() -> int:
     rotated = 0
 
     try:
+        # One transaction for all of it: a key that cannot open some row stops
+        # the rotation with nothing written, rather than half way through.
         async with engine.begin() as session:
-            rows = (
-                await session.execute(sa.text("SELECT id, ciphertext, key_ref FROM credentials"))
-            ).all()
-
-            for row in rows:
-                # Decrypting first means a key that cannot open a row stops the
-                # rotation before anything is written, rather than half way
-                # through with no way back.
-                plaintext = provider.decrypt(bytes(row.ciphertext), row.key_ref)
-                ciphertext, key_ref = provider.encrypt(plaintext)
-                if key_ref == row.key_ref:
-                    continue
-                await session.execute(
-                    sa.text(
-                        "UPDATE credentials "
-                        "SET ciphertext = :ciphertext, key_ref = :key_ref "
-                        "WHERE id = :id"
-                    ),
-                    {"ciphertext": ciphertext, "key_ref": key_ref, "id": row.id},
-                )
-                rotated += 1
+            for table, ciphertext_column, reference_column, bound in TABLES:
+                name = "name" if bound else "NULL"
+                rows = (
+                    await session.execute(
+                        sa.text(
+                            f"SELECT id, organization_id, {name} AS name, "  # noqa: S608
+                            f"{ciphertext_column} AS ciphertext, {reference_column} AS key_ref "
+                            f"FROM {table} FOR UPDATE"
+                        )
+                    )
+                ).all()
+                for row in rows:
+                    context = credential_context(row.organization_id, row.name) if bound else b""
+                    plaintext = provider.decrypt(bytes(row.ciphertext), row.key_ref, context)
+                    ciphertext, key_ref = provider.encrypt(plaintext, context)
+                    if key_ref == row.key_ref:
+                        continue
+                    await session.execute(
+                        sa.text(
+                            f"UPDATE {table} SET {ciphertext_column} = :ciphertext, "  # noqa: S608
+                            f"{reference_column} = :key_ref WHERE id = :id"
+                        ),
+                        {"ciphertext": ciphertext, "key_ref": key_ref, "id": row.id},
+                    )
+                    rotated += 1
     finally:
         await engine.dispose()
 
@@ -79,4 +93,4 @@ async def rotate() -> int:
 
 if __name__ == "__main__":
     moved = asyncio.run(rotate())
-    print(f"Re-encrypted {moved} credential(s) under the current key.")
+    print(f"Re-encrypted {moved} secret(s) under the current key.")

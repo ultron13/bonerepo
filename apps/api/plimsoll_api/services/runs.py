@@ -39,6 +39,7 @@ def build_snapshot(
                 "commitSha": assessment.resolved[index],
                 "planPath": plan.plan_path,
                 "users": plan.virtual_users,
+                "variables": assessment.variables.get(index, []),
             }
             for index, plan in enumerate(inputs.plans)
         ],
@@ -124,6 +125,8 @@ async def request_stop(
         return run
 
     # Before RUNNING there is no load to wind down, so a stop is a cancel.
+    if run.status == RunStatus.STOPPING and not cancel:
+        return run
     abandoning = cancel or run.status != RunStatus.RUNNING
     if abandoning:
         moved = await repo.transition(
@@ -134,6 +137,8 @@ async def request_stop(
                 RunStatus.ALLOCATING,
                 RunStatus.STARTING,
                 RunStatus.RUNNING,
+                # A wind-down can hang, and then this is the only way out.
+                RunStatus.STOPPING,
             ],
             to=RunStatus.CANCELLED,
             ended=True,

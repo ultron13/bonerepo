@@ -58,3 +58,30 @@ def test_columns_are_read_by_name_not_position() -> None:
     sample = next(iter(reader.feed("Browse,true,42,1787217508062\n")))
     assert sample.label == "Browse"
     assert sample.elapsed == 42
+
+
+CONTROLLER = (
+    "timeStamp,elapsed,label,responseCode,responseMessage,success\n"
+    "1000,120,Browse,200,OK,true\n"
+    '1000,240,Checkout,500,"line one\nline two",false\n'
+    '1000,360,Journey,,"Number of samples in transaction : 2, '
+    'number of failing samples : 1",false\n'
+)
+
+
+def test_a_transaction_controller_is_told_apart_from_a_request() -> None:
+    samples = list(JtlReader().feed(CONTROLLER))
+    assert [(item.label, item.controller) for item in samples] == [
+        ("Browse", False),
+        ("Checkout", False),
+        ("Journey", True),
+    ]
+
+
+def test_a_read_that_ends_anywhere_reads_the_same() -> None:
+    """Including inside a quoted message that has a line break in it."""
+    whole = list(JtlReader().feed(CONTROLLER))
+    for cut in range(len(CONTROLLER)):
+        reader = JtlReader()
+        parts = [*reader.feed(CONTROLLER[:cut]), *reader.feed(CONTROLLER[cut:])]
+        assert parts == whole, cut

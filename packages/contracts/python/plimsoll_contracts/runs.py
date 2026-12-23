@@ -42,44 +42,46 @@ TERMINAL_GENERATOR_STATUSES = frozenset(
 
 
 class GeneratorView(BaseModel):
-    model_config = ConfigDict(serialize_by_alias=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     ordinal: int
     status: GeneratorStatus
-    assigned_users: int = Field(serialization_alias="assignedUsers")
-    last_heartbeat: datetime | None = Field(serialization_alias="lastHeartbeat")
+    assigned_users: int = Field(alias="assignedUsers")
+    last_heartbeat: datetime | None = Field(alias="lastHeartbeat")
+    # Why it failed, when it did.
+    detail: str | None = None
 
 
 class RunResponse(BaseModel):
-    model_config = ConfigDict(serialize_by_alias=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     id: uuid.UUID
-    project_id: uuid.UUID = Field(serialization_alias="projectId")
-    performance_test_id: uuid.UUID = Field(serialization_alias="performanceTestId")
-    run_number: int = Field(serialization_alias="runNumber")
+    project_id: uuid.UUID = Field(alias="projectId")
+    performance_test_id: uuid.UUID = Field(alias="performanceTestId")
+    run_number: int = Field(alias="runNumber")
     status: RunStatus
-    trigger_source: str = Field(serialization_alias="triggerSource")
+    trigger_source: str = Field(alias="triggerSource")
     degraded: bool
-    started_at: datetime | None = Field(serialization_alias="startedAt")
-    ended_at: datetime | None = Field(serialization_alias="endedAt")
-    created_at: datetime = Field(serialization_alias="createdAt")
-    configuration_snapshot: dict[str, Any] = Field(serialization_alias="configurationSnapshot")
+    started_at: datetime | None = Field(alias="startedAt")
+    ended_at: datetime | None = Field(alias="endedAt")
+    created_at: datetime = Field(alias="createdAt")
+    configuration_snapshot: dict[str, Any] = Field(alias="configurationSnapshot")
     summary: dict[str, Any] | None = None
     # The run's overall verdict -- PASS, WARNING, or FAIL -- decided at
     # completion from merged data and the rules the run pinned. One word,
     # because this is what a list of runs filters on; the per-rule breakdown
     # is in `summary.sla`.
-    sla_result: str | None = Field(default=None, serialization_alias="slaResult")
+    sla_result: str | None = Field(default=None, alias="slaResult")
 
 
 class RunStatusResponse(BaseModel):
     """Deliberately small: this is the endpoint a client polls."""
 
-    model_config = ConfigDict(serialize_by_alias=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     id: uuid.UUID
     status: RunStatus
     degraded: bool
-    started_at: datetime | None = Field(serialization_alias="startedAt")
-    ended_at: datetime | None = Field(serialization_alias="endedAt")
+    started_at: datetime | None = Field(alias="startedAt")
+    ended_at: datetime | None = Field(alias="endedAt")
     generators: list[GeneratorView]

@@ -11,6 +11,7 @@ import base64
 import binascii
 import hashlib
 import os
+import uuid
 from functools import lru_cache
 from typing import Protocol
 
@@ -28,9 +29,15 @@ class SecretError(Exception):
 
 
 class KeyProvider(Protocol):
-    def encrypt(self, plaintext: bytes) -> tuple[bytes, str]: ...
+    def encrypt(self, plaintext: bytes, context: bytes = b"") -> tuple[bytes, str]: ...
 
-    def decrypt(self, ciphertext: bytes, key_ref: str) -> bytes: ...
+    def decrypt(self, ciphertext: bytes, key_ref: str, context: bytes = b"") -> bytes: ...
+
+
+def credential_context(organization_id: uuid.UUID, name: str) -> bytes:
+    """What a ciphertext is bound to. Moved to another organisation's row, or
+    renamed, it no longer decrypts."""
+    return f"credential:{organization_id}:{name}".encode()
 
 
 def _load(encoded_key: str, name: str) -> bytes:
@@ -74,14 +81,18 @@ class LocalKeyProvider:
         reveals nothing that would help open it."""
         return "local:" + hashlib.sha256(b"plimsoll-key-ref" + key).hexdigest()[:16]
 
-    def encrypt(self, plaintext: bytes) -> tuple[bytes, str]:
+    def encrypt(self, plaintext: bytes, context: bytes = b"") -> tuple[bytes, str]:
         nonce = os.urandom(NONCE_BYTES)
         cipher = self._ciphers[self._current_ref]
-        return nonce + cipher.encrypt(nonce, plaintext, None), self._current_ref
+        reference = self._current_ref + (self.BOUND if context else "")
+        return nonce + cipher.encrypt(nonce, plaintext, context or None), reference
 
     PREFIX = "local:"
+    # Marks a row sealed to its context, so that a row written before there was
+    # one still opens and one written after cannot pretend to be it.
+    BOUND = ":bound"
 
-    def decrypt(self, ciphertext: bytes, key_ref: str) -> bytes:
+    def decrypt(self, ciphertext: bytes, key_ref: str, context: bytes = b"") -> bytes:
         if not key_ref.startswith(self.PREFIX):
             # A row encrypted by a backend this deployment does not have. Said
             # plainly rather than attempted: an authentication failure would
@@ -91,7 +102,8 @@ class LocalKeyProvider:
 
         nonce, body = ciphertext[:NONCE_BYTES], ciphertext[NONCE_BYTES:]
 
-        named = self._ciphers.get(key_ref)
+        associated = (context or None) if key_ref.endswith(self.BOUND) else None
+        named = self._ciphers.get(key_ref.removesuffix(self.BOUND))
         # An unrecognised local reference is tried against every configured
         # key. That covers rows written before references identified a key,
         # and it is safe because GCM authenticates: a key that does not belong
@@ -100,7 +112,7 @@ class LocalKeyProvider:
 
         for cipher in candidates:
             try:
-                return bytes(cipher.decrypt(nonce, body, None))
+                return bytes(cipher.decrypt(nonce, body, associated))
             except InvalidTag:
                 # Wrong key. Trying the next is safe because GCM authenticates:
                 # a key that does not belong raises rather than returning

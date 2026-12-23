@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
 
 from plimsoll_api import storage
 from plimsoll_api.db.session import session_for_org
@@ -30,9 +32,13 @@ from plimsoll_contracts.agent import (
     Registered,
     StateReport,
 )
-from plimsoll_contracts.runs import RunStatus
+from plimsoll_contracts.runs import GeneratorStatus, RunStatus
 
 router = APIRouter()
+
+MAX_REASON = 2000
+
+logger = logging.getLogger(__name__)
 
 COMMAND_FOR_STATUS = {
     RunStatus.QUEUED: Command.WAIT,
@@ -59,16 +65,31 @@ def _claims(websocket: WebSocket, run_id: uuid.UUID) -> AgentClaims | None:
     return claims if claims.run_id == run_id else None
 
 
-def _command_for(status: str) -> Command:
+def _command_for(status: str, generator_status: str | None = None) -> Command:
+    if generator_status == GeneratorStatus.LOST:
+        # Given up on, and its load already written off. Alive after all, it
+        # must not go on sending traffic nobody is counting.
+        return Command.CANCEL
     return COMMAND_FOR_STATUS.get(RunStatus(status), Command.WAIT)
+
+
+def _receipt(claims: AgentClaims, sequence: int | None, index: int) -> str:
+    """Names one item of one frame from one generator, so that a frame sent
+    again after a reconnection is recognised as the same one. Built from the
+    token's claims: an agent cannot use up another's."""
+    if sequence is None:
+        return ""
+    return f"{claims.run_id}:{claims.ordinal}:{sequence}:{index}"
 
 
 async def _desired(claims: AgentClaims) -> tuple[str, Command]:
     async with session_for_org(claims.organization_id) as session:
         run = await repo.get(session, claims.run_id)
+        generators = await repo.generators_for(session, claims.run_id)
     if run is None:
         return RunStatus.CANCELLED, Command.CANCEL
-    return run.status, _command_for(run.status)
+    mine = next((g.status for g in generators if g.ordinal == claims.ordinal), None)
+    return run.status, _command_for(run.status, mine)
 
 
 @router.websocket("/api/v1/agent/runs/{run_id}")
@@ -90,9 +111,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                 # The frame's own ordinal is not read: the token says which
                 # generator this is, and the token is the only authority here.
                 async with session_for_org(claims.organization_id) as session:
-                    await repo.set_generator_status(
-                        session, claims.run_id, claims.ordinal, "REGISTERED", heartbeat=True
-                    )
+                    await repo.register_generator(session, claims.run_id, claims.ordinal)
                     run = await repo.get(session, claims.run_id)
                     generators = await repo.generators_for(session, claims.run_id)
                 if run is None:
@@ -105,11 +124,19 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                 # Decrypted here and held only as long as the frame takes to
                 # send. The agent keeps them in memory and never writes them.
                 async with session_for_org(claims.organization_id) as session:
-                    resolved = await credentials.variables(session)
+                    stored = await credentials.variables(session)
+                # Only what this plan reads. Runs created before that was recorded
+                # still get everything.
+                wanted = plan.get("variables")
+                resolved = {
+                    name: value
+                    for name, value in stored.items()
+                    if wanted is None or name in wanted
+                }
                 await websocket.send_text(
                     Registered(
                         desired_state=run.status,
-                        command=_command_for(run.status),
+                        command=_command_for(run.status, mine.status),
                         assigned_users=mine.assigned_users,
                         duration_seconds=workload["durationSeconds"],
                         ramp_up_seconds=workload["rampUpSeconds"],
@@ -140,7 +167,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
 
             elif kind == "metrics":
                 frame = MetricsFrame.model_validate(raw)
-                for window in frame.windows:
+                for index, window in enumerate(frame.windows):
                     # The run and the organisation come from the token, never
                     # from the payload: an agent is outside the trust boundary,
                     # and a tenant identifier it supplied would be an
@@ -149,26 +176,28 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         METRICS_INGESTION,
                         {
                             **window,
+                            "receipt": _receipt(claims, frame.seq, index),
                             "runId": str(claims.run_id),
                             "ordinal": str(claims.ordinal),
                             "organizationId": str(claims.organization_id),
                         },
                     )
-                await websocket.send_text(Accepted().model_dump_json())
+                await websocket.send_text(Accepted(seq=frame.seq).model_dump_json())
 
             elif kind == "errors":
                 faults = ErrorsFrame.model_validate(raw)
-                for group in faults.groups:
+                for index, group in enumerate(faults.groups):
                     await get_bus().publish(
                         METRICS_INGESTION,
                         {
                             **group,
                             "kind": ERRORS_KIND,
+                            "receipt": _receipt(claims, faults.seq, index),
                             "runId": str(claims.run_id),
                             "organizationId": str(claims.organization_id),
                         },
                     )
-                await websocket.send_text(Accepted().model_dump_json())
+                await websocket.send_text(Accepted(seq=faults.seq).model_dump_json())
 
             elif kind == "artifact_url_request":
                 request = ArtifactUrlRequest.model_validate(raw)
@@ -191,11 +220,21 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
             elif kind == "state":
                 report = StateReport.model_validate(raw)
                 async with session_for_org(claims.organization_id) as session:
-                    await repo.set_generator_status(
-                        session, claims.run_id, claims.ordinal, report.state, heartbeat=True
+                    await repo.report_from_agent(
+                        session,
+                        claims.run_id,
+                        claims.ordinal,
+                        report.state,
+                        (report.reason or "")[:MAX_REASON] or None,
                     )
-                await websocket.send_text(Accepted().model_dump_json())
+                await websocket.send_text(Accepted(seq=report.seq).model_dump_json())
 
+    except (ValidationError, ValueError):
+        # A frame this side cannot read. The agent is outside the trust
+        # boundary, so its nonsense closes its own socket and nothing else.
+        logger.warning("generator %s of run %s sent a bad frame", claims.ordinal, run_id)
+        with contextlib.suppress(RuntimeError):
+            await websocket.close(code=1008)
     except WebSocketDisconnect:
         # A disconnect is not a failure. The generator is judged by its
         # heartbeat, so silence is what marks it lost, not a closed socket.

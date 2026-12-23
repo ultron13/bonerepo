@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Protocol
 
 from fastapi import APIRouter, FastAPI
@@ -35,7 +36,8 @@ async def healthz() -> dict[str, str]:
 @router.get("/readyz", include_in_schema=False)
 async def readyz(request: Request) -> JSONResponse:
     checks: list[DependencyCheck] = getattr(request.app.state, _CHECKS_ATTR, [])
-    results = {check.name: await check.check() for check in checks}
+    outcomes = await asyncio.gather(*(check.check() for check in checks))
+    results = {check.name: ok for check, ok in zip(checks, outcomes, strict=True)}
     healthy = all(results.values())
     return JSONResponse(
         status_code=200 if healthy else 503,

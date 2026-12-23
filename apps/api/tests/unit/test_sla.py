@@ -30,6 +30,7 @@ def _summary(**overrides: object) -> RunMetricsResponse:
         total_samples=1000,
         total_errors=10,
         transactions=[TransactionSummary(**defaults)],
+        overall=TransactionSummary(**{**defaults, "transaction": "All requests"}),
     )
 
 
@@ -108,9 +109,45 @@ def test_a_rule_naming_a_transaction_with_no_data_is_skipped() -> None:
     assert "no data" in result.rules[0].detail.lower()
 
 
-def test_a_skipped_rule_does_not_make_a_run_fail() -> None:
+def test_a_rule_nothing_was_measured_against_does_not_pass_the_run() -> None:
+    """A gate that opens when it cannot see is not a gate: one typing mistake in
+    a transaction name would switch it off for good, in silence."""
     result = evaluate([_rule(entity="Nonexistent")], _summary(), degraded=False)
-    assert result.outcome is Verdict.PASS
+    assert result.outcome is Verdict.FAIL
+
+    softer = _rule(entity="Nonexistent", severity=SlaSeverity.WARNING)
+    assert evaluate([softer], _summary(), degraded=False).outcome is Verdict.WARNING
+
+
+def test_a_run_wide_percentile_is_judged() -> None:
+    """The demo ships with exactly this rule, and it used to pass at any speed."""
+    slow = _summary(p95=9000)
+    result = evaluate([_rule(entity=None, threshold=800.0)], slow, degraded=False)
+    assert result.outcome is Verdict.FAIL
+    assert result.rules[0].actual == 9000
+
+
+@pytest.mark.parametrize(
+    ("metric", "threshold", "unit", "outcome"),
+    [
+        (SlaMetric.P95, 2, "s", Verdict.PASS),
+        (SlaMetric.P95, 1.5, "s", Verdict.FAIL),
+        (SlaMetric.P95, 2000, "ms", Verdict.PASS),
+        (SlaMetric.ERROR_RATE, 2, "%", Verdict.PASS),
+        (SlaMetric.ERROR_RATE, 0.5, "%", Verdict.FAIL),
+        (SlaMetric.ERROR_RATE, 2, "furlongs", Verdict.FAIL),
+    ],
+)
+def test_the_unit_changes_the_answer(
+    metric: SlaMetric, threshold: float, unit: str, outcome: Verdict
+) -> None:
+    rule = _rule(metric=metric, threshold=threshold, unit=unit)
+    assert evaluate([rule], _summary(), degraded=False).outcome is outcome
+
+
+def test_a_run_that_measured_nothing_fails_even_with_no_rules() -> None:
+    empty = RunMetricsResponse(run_id=RUN_ID, total_samples=0, total_errors=0, transactions=[])
+    assert evaluate([], empty, degraded=False).outcome is Verdict.FAIL
 
 
 def test_a_disabled_rule_is_not_evaluated() -> None:

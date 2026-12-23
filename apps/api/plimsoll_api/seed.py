@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.security.passwords import hash_password
-from plimsoll_api.security.secrets import get_key_provider
+from plimsoll_api.security.secrets import credential_context, get_key_provider
 
 DEMO_SLUG = "demo"
 DEMO_ORG_ID = uuid.uuid5(uuid.NAMESPACE_DNS, "demo.plimsoll.dev")
@@ -55,7 +55,11 @@ DEMO_TEST_ID = uuid.uuid5(DEMO_ORG_ID, "demo-checkout-test")
 
 
 async def seed() -> None:
-    engine = create_async_engine(get_settings().migration_database_url)
+    settings = get_settings()
+    if not settings.is_development:
+        # The demo accounts have a password anyone can read in this file.
+        raise SystemExit("The demo seed only runs with PLIMSOLL_ENVIRONMENT=development.")
+    engine = create_async_engine(settings.migration_database_url)
     async with engine.begin() as connection:
         await connection.execute(
             sa.text("SELECT set_config('app.current_org_id', :org, true)"),
@@ -113,7 +117,9 @@ async def seed() -> None:
             ("API_HOST", DEMO_API_HOST),
             ("API_TOKEN", DEMO_API_TOKEN),
         ):
-            ciphertext, key_ref = get_key_provider().encrypt(secret.encode())
+            ciphertext, key_ref = get_key_provider().encrypt(
+                secret.encode(), credential_context(DEMO_ORG_ID, name)
+            )
             await connection.execute(
                 sa.text(
                     "INSERT INTO credentials "

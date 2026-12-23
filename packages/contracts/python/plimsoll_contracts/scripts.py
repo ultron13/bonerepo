@@ -1,12 +1,36 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 ALLOWED_SCHEMES = ("http://", "https://", "ssh://", "git@")
+# What `git check-ref-format` allows, narrowed to characters a branch, tag, or
+# SHA really uses. A leading "-" would be read by git as an option.
+REF_PATTERN = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9._/@+-]+$")
+
+
+def _relative_plan_path(value: str) -> str:
+    if value.startswith(("/", "-")) or ".." in value.split("/") or "\\" in value:
+        raise ValueError("a plan path is relative to the repository root")
+    if any(ord(character) < 32 for character in value):
+        raise ValueError("a plan path cannot contain control characters")
+    return value
+
+
+def _well_formed_ref(value: str) -> str:
+    if not REF_PATTERN.match(value):
+        raise ValueError("a ref must be a branch, tag, or commit name")
+    return value
+
+
+PlanPath = Annotated[str, Field(min_length=1, max_length=1024), AfterValidator(_relative_plan_path)]
+GitRef = Annotated[str, Field(min_length=1, max_length=255), AfterValidator(_well_formed_ref)]
 
 
 class ScriptRepoCreate(BaseModel):
@@ -14,8 +38,8 @@ class ScriptRepoCreate(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     repo_url: str = Field(min_length=1, alias="repoUrl")
-    plan_path: str = Field(min_length=1, alias="planPath")
-    default_ref: str = Field(default="main", max_length=255, alias="defaultRef")
+    plan_path: PlanPath = Field(alias="planPath")
+    default_ref: GitRef = Field(default="main", alias="defaultRef")
     credential_id: uuid.UUID | None = Field(default=None, alias="credentialId")
 
     @field_validator("repo_url")
@@ -26,13 +50,12 @@ class ScriptRepoCreate(BaseModel):
                 "a repository URL must be http, https, or ssh; "
                 "the control plane does not fetch local paths"
             )
-        return value
-
-    @field_validator("plan_path")
-    @classmethod
-    def _inside_the_repository(cls, value: str) -> str:
-        if value.startswith("/") or ".." in value.split("/"):
-            raise ValueError("a plan path is relative to the repository root")
+        if any(character.isspace() or ord(character) < 32 for character in value):
+            raise ValueError("a repository URL cannot contain whitespace")
+        if "://" in value and urlsplit(value).password is not None:
+            raise ValueError(
+                "a repository URL cannot carry a password; store it as a credential instead"
+            )
         return value
 
 
@@ -40,8 +63,8 @@ class ScriptRepoUpdate(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
-    plan_path: str | None = Field(default=None, min_length=1, alias="planPath")
-    default_ref: str | None = Field(default=None, max_length=255, alias="defaultRef")
+    plan_path: PlanPath | None = Field(default=None, alias="planPath")
+    default_ref: GitRef | None = Field(default=None, alias="defaultRef")
     credential_id: uuid.UUID | None = Field(default=None, alias="credentialId")
 
 
@@ -109,7 +132,7 @@ class VerifyReport(BaseModel):
 
 class ScriptVersionCreate(BaseModel):
     # Absent means the repository's default_ref.
-    ref: str | None = Field(default=None, max_length=255)
+    ref: GitRef | None = None
 
 
 class ScriptVersionResponse(BaseModel):

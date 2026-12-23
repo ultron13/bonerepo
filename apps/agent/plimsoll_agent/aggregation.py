@@ -24,6 +24,7 @@ class _Bucket:
     minimum: int = 0
     maximum: int = 0
     total: int = 0
+    controller: bool = False
 
 
 class Folder:
@@ -43,7 +44,7 @@ class Folder:
         key = (window_of(sample.at), sample.label)
         bucket = self._buckets.get(key)
         if bucket is None:
-            bucket = self._buckets[key] = _Bucket()
+            bucket = self._buckets[key] = _Bucket(controller=sample.controller)
         # An error still took time. Excluding it would flatter the result by
         # dropping exactly the slow requests that caused the failure.
         bucket.sketch.record_value(max(sample.elapsed, 1))
@@ -81,6 +82,7 @@ class Folder:
                     maximum=bucket.maximum,
                     total=bucket.total,
                     sketch=encode_sketch(bucket.sketch),
+                    controller=bucket.controller,
                 )
             )
         return drained

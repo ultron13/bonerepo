@@ -11,6 +11,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+# One number, because the two sides have to agree on it. After this long without
+# contact the control plane gives the generator up, and the generator -- which
+# can no longer be told to stop -- stops.
+CONTROL_LOST_SECONDS = 60
+
 
 class AgentState(StrEnum):
     STARTING = "STARTING"
@@ -37,6 +42,7 @@ class Register(BaseModel):
 
 class StateReport(BaseModel):
     type: Literal["state"] = "state"
+    seq: int | None = None
     state: AgentState
     reason: str | None = None
 
@@ -80,6 +86,9 @@ class CommandFrame(BaseModel):
 
 class Accepted(BaseModel):
     type: Literal["accepted"] = "accepted"
+    # Echoes the frame's own number, so the sender knows which one arrived and
+    # can send the rest again after a reconnection.
+    seq: int | None = None
 
 
 class MetricsFrame(BaseModel):
@@ -91,6 +100,7 @@ class MetricsFrame(BaseModel):
     """
 
     type: Literal["metrics"] = "metrics"
+    seq: int | None = None
     windows: list[dict[str, str]]
 
 
@@ -98,6 +108,7 @@ class ErrorsFrame(BaseModel):
     """Failures already grouped by the generator that saw them."""
 
     type: Literal["errors"] = "errors"
+    seq: int | None = None
     groups: list[dict[str, str]]
 
 

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import RedirectResponse
 
 from plimsoll_api import storage
-from plimsoll_api.allocation import CapacityError, allocate
+from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
@@ -16,7 +17,16 @@ from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.permissions import Permission, requires
-from plimsoll_api.services import performance_tests, pools, preflight, results, target_policy
+from plimsoll_api.security.throttle import refuse_if_over_rate
+from plimsoll_api.security.tokens import AccessClaims
+from plimsoll_api.services import (
+    idempotency,
+    performance_tests,
+    pools,
+    preflight,
+    results,
+    target_policy,
+)
 from plimsoll_api.services import runs as service
 from plimsoll_contracts.agent import Command
 from plimsoll_contracts.errors import ErrorCode
@@ -26,6 +36,17 @@ from plimsoll_contracts.results import ErrorGroup, RunErrorsResponse, RunMetrics
 from plimsoll_contracts.runs import GeneratorView, RunResponse, RunStatusResponse
 
 router = APIRouter(tags=["runs"])
+
+
+def _listed(row: Any) -> RunResponse:
+    """Without the per-transaction results, which belong to one run's page and
+    would make a page of two hundred runs enormous."""
+    response = _response(row)
+    if response.summary:
+        response.summary = {
+            key: value for key, value in response.summary.items() if key != results.KEPT_RESULTS
+        }
+    return response
 
 
 def _response(row: Any) -> RunResponse:
@@ -52,12 +73,30 @@ def _response(row: Any) -> RunResponse:
     status_code=201,
     dependencies=[Depends(requires(Permission.TEST_EXECUTE))],
 )
-async def start_run(test_id: uuid.UUID, principal: CurrentPrincipal) -> RunResponse:
+async def start_run(
+    test_id: uuid.UUID,
+    principal: CurrentPrincipal,
+    idempotency_key: Annotated[str | None, Header(min_length=1, max_length=255)] = None,
+) -> RunResponse:
     """Preflight runs first and refuses the whole run, listing every failure.
 
     No session is held while it talks to Git, so this endpoint opens three short
     transactions rather than one long one.
     """
+    await refuse_if_over_rate(
+        "runs", str(principal.organization_id), get_settings().runs_per_minute
+    )
+    return await idempotency.once(
+        principal.organization_id,
+        idempotency_key,
+        "POST /tests/{id}/runs",
+        str(test_id),
+        RunResponse,
+        lambda: _start(test_id, principal),
+    )
+
+
+async def _start(test_id: uuid.UUID, principal: AccessClaims) -> RunResponse:
     async with session_for_org(principal.organization_id) as session:
         inputs = await preflight.gather(session, test_id)
         document = await performance_tests.require(session, test_id)
@@ -74,26 +113,17 @@ async def start_run(test_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespo
             {"checks": [check.model_dump(mode="json") for check in assessment.report.checks]},
         )
 
-    try:
-        allocation = allocate(
-            total_users=workload.virtual_users,
-            max_generators=pool.max_generators,
-            max_vus_per_generator=pool.max_vus_per_generator,
-        )
-    except CapacityError as exc:
-        raise PlimsollError(ErrorCode.INSUFFICIENT_CAPACITY, str(exc)) from exc
-
-    snapshot = service.build_snapshot(
-        inputs,
-        assessment,
-        workload=workload,
-        allocation=allocation,
-        target_policy_version=policy.version if policy is not None else 0,
-        sla_rules=sla_rules,
-        pool=pool,
-    )
-
     async with session_for_org(principal.organization_id) as session:
+        allocation = await pools.claim(session, workload.generator_pool_id, workload.virtual_users)
+        snapshot = service.build_snapshot(
+            inputs,
+            assessment,
+            workload=workload,
+            allocation=allocation,
+            target_policy_version=policy.version if policy is not None else 0,
+            sla_rules=sla_rules,
+            pool=pool,
+        )
         row = await service.create(session, principal, test_id, snapshot)
 
     # After the commit: a transaction is never held open across a network call.
@@ -126,7 +156,7 @@ async def list_recent_runs(
 ) -> Page[RunResponse]:
     """What a person wants on landing: the newest runs, wherever they came from."""
     rows = await repo.list_page_for_org(session, limit=limit + 1, after=position_from(cursor))
-    return page_of(rows, limit, _response)
+    return page_of(rows, limit, _listed)
 
 
 @router.get(
@@ -143,7 +173,7 @@ async def list_runs(
     rows = await repo.list_page_for_project(
         session, project_id, limit=limit + 1, after=position_from(cursor)
     )
-    return page_of(rows, limit, _response)
+    return page_of(rows, limit, _listed)
 
 
 @router.get(
@@ -175,6 +205,7 @@ async def get_run_status(run_id: uuid.UUID, session: TenantSession) -> RunStatus
                 status=generator.status,
                 assigned_users=generator.assigned_users,
                 last_heartbeat=generator.last_heartbeat,
+                detail=generator.detail,
             )
             for generator in generators
         ],
@@ -216,7 +247,12 @@ async def list_artifacts(run_id: uuid.UUID, session: TenantSession) -> dict[str,
     # require() first: the object store knows nothing about tenancy, so the
     # authorisation has to happen against the run row.
     await service.require(session, run_id)
-    return {"items": storage.list_prefix(f"runs/{run_id}/generators/")}
+    return {
+        "items": [
+            {**item, "generator": int(item["key"].split("/")[-2])}
+            for item in await asyncio.to_thread(storage.list_prefix, f"runs/{run_id}/generators/")
+        ]
+    }
 
 
 @router.get(
@@ -224,13 +260,22 @@ async def list_artifacts(run_id: uuid.UUID, session: TenantSession) -> dict[str,
     dependencies=[Depends(requires(Permission.TEST_READ))],
 )
 async def download_artifact(
-    run_id: uuid.UUID, name: str, session: TenantSession
+    run_id: uuid.UUID,
+    name: str,
+    session: TenantSession,
+    generator: Annotated[int, Query(ge=0)] = 0,
 ) -> RedirectResponse:
+    """Every generator uploads files of the same names, so `generator` says
+    whose. The first one's is the default."""
     await service.require(session, run_id)
     # Listing rather than constructing the key is deliberate: the response can
     # only ever name an object that already exists under this run's prefix.
     matches = [
-        item for item in storage.list_prefix(f"runs/{run_id}/generators/") if item["name"] == name
+        item
+        for item in await asyncio.to_thread(
+            storage.list_prefix, f"runs/{run_id}/generators/{generator}/"
+        )
+        if item["name"] == name
     ]
     if not matches:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such artifact.")

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
@@ -22,3 +24,9 @@ def needs_rehash(stored_hash: str) -> bool:
         return _hasher.check_needs_rehash(stored_hash)
     except (InvalidHashError, ValueError):
         return True
+
+
+async def verify_password_async(stored_hash: str, password: str) -> bool:
+    """Argon2 is slow on purpose. On the event loop every other request would
+    wait for it, so a handful of sign-ins a second would stop the API."""
+    return await asyncio.to_thread(verify_password, stored_hash, password)

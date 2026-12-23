@@ -93,6 +93,7 @@ class SketchWindow:
     maximum: int
     total: int
     sketch: str
+    controller: bool = False
 
     def as_message(self) -> dict[str, str]:
         return {
@@ -106,6 +107,7 @@ class SketchWindow:
             "max": str(self.maximum),
             "total": str(self.total),
             "sketch": self.sketch,
+            "controller": "1" if self.controller else "",
         }
 
     @classmethod
@@ -121,4 +123,5 @@ class SketchWindow:
             maximum=int(payload["max"]),
             total=int(payload["total"]),
             sketch=payload["sketch"],
+            controller=bool(payload.get("controller")),
         )

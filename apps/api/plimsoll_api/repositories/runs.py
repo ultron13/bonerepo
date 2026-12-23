@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 _COLUMNS = (
     "id, project_id, performance_test_id, run_number, status, trigger_source, "
     "started_at, ended_at, initiated_by, configuration_snapshot, summary, "
-    "sla_result, degraded, created_at "
+    "sla_result, degraded, created_at, status_changed_at "
 )
 _SELECT = "SELECT " + _COLUMNS
 _RETURNING = "RETURNING " + _COLUMNS
@@ -154,7 +154,7 @@ async def transition(
     return (
         await session.execute(
             sa.text(
-                "UPDATE test_runs SET status = :to"  # noqa: S608
+                "UPDATE test_runs SET status = :to, status_changed_at = now()"  # noqa: S608
                 + (", started_at = COALESCE(started_at, now())" if started else "")
                 + (", ended_at = now()" if ended else "")
                 + " WHERE id = :id AND status = ANY(:expected) "
@@ -214,7 +214,7 @@ async def generators_for(session: AsyncSession, run_id: uuid.UUID) -> list[sa.Ro
             await session.execute(
                 sa.text(
                     "SELECT id, ordinal, external_ref, assigned_users, status, "
-                    "       last_heartbeat, started_at, ended_at "
+                    "       last_heartbeat, started_at, ended_at, detail "
                     "FROM run_generators WHERE run_id = :run ORDER BY ordinal"
                 ),
                 {"run": run_id},
@@ -271,6 +271,94 @@ async def set_generator_status(
     )
 
 
+async def report_from_agent(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    ordinal: int,
+    status: str,
+    detail: str | None = None,
+) -> bool:
+    """What the generator says about itself, which cannot raise the dead.
+
+    A generator given up on has been counted as lost capacity. If it turns out
+    to be alive it is told to stop, not quietly counted back in.
+    """
+    row = (
+        await session.execute(
+            sa.text(
+                "UPDATE run_generators SET status = :status, last_heartbeat = now(), "
+                "  detail = COALESCE(:detail, detail) "
+                "WHERE run_id = :run AND ordinal = :ordinal "
+                "  AND status NOT IN ('COMPLETED', 'FAILED', 'LOST') RETURNING id"
+            ),
+            {"run": run_id, "ordinal": ordinal, "status": status, "detail": detail},
+        )
+    ).first()
+    return row is not None
+
+
+async def register_generator(session: AsyncSession, run_id: uuid.UUID, ordinal: int) -> None:
+    """An agent registers again whenever its connection does. That says it is
+    alive; it does not take a running generator back to the beginning."""
+    await session.execute(
+        sa.text(
+            "UPDATE run_generators SET last_heartbeat = now(), "
+            "  status = CASE WHEN status IN ('PENDING', 'PROVISIONED') "
+            "                THEN 'REGISTERED' ELSE status END "
+            "WHERE run_id = :run AND ordinal = :ordinal"
+        ),
+        {"run": run_id, "ordinal": ordinal},
+    )
+
+
+async def conclude(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    *,
+    expected: list[str],
+    to: str,
+    summary: dict[str, Any],
+    sla_result: str | None = None,
+    degraded: bool = False,
+) -> sa.Row[Any] | None:
+    """The ending and what it means, in one statement.
+
+    A pipeline polls the status and reads the verdict the moment the run is
+    over. Written separately there is a moment when a finished run has no
+    verdict, and a worker that dies in it leaves the run that way for good.
+    """
+    return (
+        await session.execute(
+            sa.text(
+                "UPDATE test_runs SET status = :to, status_changed_at = now(), "  # noqa: S608
+                "  ended_at = now(), sla_result = :sla, degraded = degraded OR :degraded, "
+                "  summary = COALESCE(summary, '{}'::jsonb) || CAST(:summary AS jsonb) "
+                "WHERE id = :id AND status = ANY(:expected) " + _RETURNING
+            ),
+            {
+                "id": run_id,
+                "to": to,
+                "expected": expected,
+                "sla": sla_result,
+                "degraded": degraded,
+                "summary": json.dumps(summary),
+            },
+        )
+    ).first()
+
+
+async def unfinished(session: AsyncSession) -> list[sa.Row[Any]]:
+    """Across every organisation, through a function that returns two
+    identifiers and nothing else."""
+    return list(
+        (
+            await session.execute(
+                sa.text("SELECT run_id, organization_id FROM maintenance_unfinished_runs()")
+            )
+        ).all()
+    )
+
+
 async def touch_heartbeat(session: AsyncSession, run_id: uuid.UUID, ordinal: int) -> None:
     await session.execute(
         sa.text(
@@ -295,25 +383,4 @@ async def record_bundle_digest(session: AsyncSession, run_id: uuid.UUID, digest:
             "WHERE id = :id"
         ),
         {"id": run_id, "digest": digest},
-    )
-
-
-async def record_sla_result(
-    session: AsyncSession, run_id: uuid.UUID, outcome: str, detail: dict[str, Any]
-) -> None:
-    """The verdict in two places, because they answer different questions.
-
-    `sla_result` is one word, as the data model types it: it is what a list of
-    runs filters and sorts on. The per-rule breakdown goes into `summary`
-    beside the rest of what the run reports, because it is read with the run
-    rather than across runs.
-    """
-    await session.execute(
-        sa.text(
-            "UPDATE test_runs "
-            "SET sla_result = :outcome, "
-            "    summary = COALESCE(summary, '{}'::jsonb) || CAST(:detail AS jsonb) "
-            "WHERE id = :id"
-        ),
-        {"id": run_id, "outcome": outcome, "detail": json.dumps({"sla": detail})},
     )

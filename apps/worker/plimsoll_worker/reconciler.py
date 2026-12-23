@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum, auto
 
+from plimsoll_contracts.agent import CONTROL_LOST_SECONDS
 from plimsoll_contracts.runs import (
     TERMINAL_GENERATOR_STATUSES,
     TERMINAL_RUN_STATUSES,
@@ -19,7 +20,18 @@ from plimsoll_contracts.runs import (
     RunStatus,
 )
 
-HEARTBEAT_TIMEOUT = timedelta(seconds=35)
+# Long enough for an API restart to pass unnoticed: agents reconnect, and a
+# deployment in the middle of a run must not fail the run. An agent that cannot
+# reach the control plane for as long as this stops its own load.
+HEARTBEAT_TIMEOUT = timedelta(seconds=CONTROL_LOST_SECONDS)
+
+# How long a run may stay in each state before it is stuck rather than slow.
+ALLOCATING_LIMIT = timedelta(minutes=10)
+STARTING_LIMIT = timedelta(minutes=5)
+STOPPING_LIMIT = timedelta(minutes=5)
+# Past its duration. The agent ends the load on time by itself; this covers
+# the upload that follows, and the agent that did not.
+OVERRUN_GRACE = timedelta(seconds=90)
 
 # What counts as ready to start: at the line, or already past it.
 STARTED_OR_READY = frozenset({GeneratorStatus.READY, GeneratorStatus.RUNNING})
@@ -30,6 +42,7 @@ class Decision(Enum):
     START = auto()
     MARK_LOST = auto()
     CONTINUE_DEGRADED = auto()
+    STOP_OVERRUN = auto()
     FAIL = auto()
     FINISH = auto()
     WAIT = auto()
@@ -53,6 +66,9 @@ class RunView:
     duration_seconds: int
     started_at: datetime | None = None
     max_capacity_loss_percent: int = 10
+    degraded: bool = False
+    # When the run entered its present status.
+    since: datetime | None = None
 
 
 def is_silent(generator: GeneratorRow, now: datetime) -> bool:
@@ -66,7 +82,7 @@ def is_silent(generator: GeneratorRow, now: datetime) -> bool:
     )
 
 
-def _lost_fraction(view: RunView) -> float:
+def lost_fraction(view: RunView) -> float:
     planned = sum(generator.assigned_users for generator in view.generators)
     if planned == 0:
         return 1.0
@@ -78,6 +94,26 @@ def _lost_fraction(view: RunView) -> float:
     return lost / planned
 
 
+def _stuck_for(view: RunView, limit: timedelta) -> bool:
+    return view.since is not None and view.now - view.since > limit
+
+
+def failure_reason(view: RunView, details: list[str]) -> str:
+    """Said to the person whose run it was, so it names what to look at."""
+    if details:
+        return "; ".join(sorted(set(details)))
+    lost = lost_fraction(view)
+    if lost > 0:
+        return (
+            f"The run lost {lost:.0%} of its virtual users, and its limit is "
+            f"{view.max_capacity_loss_percent}%."
+        )
+    if view.status == RunStatus.STARTING:
+        waiting = sum(g.status not in STARTED_OR_READY for g in view.generators)
+        return f"{waiting} generator(s) did not become ready in time."
+    return "The generators could not be created in time."
+
+
 def decide(view: RunView) -> Decision:
     if view.status in TERMINAL_RUN_STATUSES:
         return Decision.DONE
@@ -85,37 +121,47 @@ def decide(view: RunView) -> Decision:
     if view.status == RunStatus.QUEUED:
         return Decision.PROVISION
 
-    # A run that reached ALLOCATING and still has an ordinal without a
-    # container was abandoned part-way through provisioning -- a worker that
-    # died between creating containers and recording them, or before creating
-    # them at all. Nothing else moves an ALLOCATING run on, so waiting would
-    # leave it there for the life of the deployment while any containers it did
-    # make ran unattended. Provisioning is safe to re-enter: an ordinal that
-    # already has one is skipped, and one whose container exists but was never
-    # recorded is adopted rather than made twice.
-    if view.status == RunStatus.ALLOCATING and any(
-        generator.external_ref is None for generator in view.generators
-    ):
-        return Decision.PROVISION
+    if view.status == RunStatus.ALLOCATING:
+        if _stuck_for(view, ALLOCATING_LIMIT):
+            return Decision.FAIL
+        # A run that reached ALLOCATING and still has an ordinal without a
+        # container was abandoned part-way through provisioning. Nothing else
+        # moves it on. Provisioning is safe to re-enter: an ordinal that
+        # already has one is skipped, and one whose container exists but was
+        # never recorded is adopted rather than made twice.
+        if any(generator.external_ref is None for generator in view.generators):
+            return Decision.PROVISION
 
     if any(is_silent(generator, view.now) for generator in view.generators):
         return Decision.MARK_LOST
 
-    lost = _lost_fraction(view)
-    if lost > 0:
-        # Capacity loss is judged as a percentage of planned virtual users, so
-        # the same absolute loss means different things to different runs.
-        if lost * 100 >= view.max_capacity_loss_percent:
-            return Decision.FAIL
-        if view.status == RunStatus.RUNNING:
-            return Decision.CONTINUE_DEGRADED
+    # Capacity loss is judged as a percentage of planned virtual users, so the
+    # same absolute loss means different things to different runs.
+    lost = lost_fraction(view)
+    if lost > 0 and lost * 100 >= view.max_capacity_loss_percent:
+        return Decision.FAIL
 
     live = [
         generator
         for generator in view.generators
         if generator.status not in TERMINAL_GENERATOR_STATUSES
     ]
+    # Before the degraded check, and it has to be: a run that lost a little and
+    # whose survivors have all finished is finished, not still degrading.
     if not live:
+        return Decision.FINISH
+
+    if lost > 0 and not view.degraded and view.status == RunStatus.RUNNING:
+        return Decision.CONTINUE_DEGRADED
+
+    if view.status == RunStatus.RUNNING and view.started_at is not None:
+        allowed = timedelta(seconds=view.duration_seconds) + OVERRUN_GRACE
+        if view.now - view.started_at > allowed:
+            return Decision.STOP_OVERRUN
+
+    # The load is over and what it measured is in; a generator that will not
+    # leave does not get to keep the run open.
+    if view.status == RunStatus.STOPPING and _stuck_for(view, STOPPING_LIMIT):
         return Decision.FINISH
 
     # Ready or beyond. A generator that is already RUNNING got its start from
@@ -127,5 +173,10 @@ def decide(view: RunView) -> Decision:
         generator.status in STARTED_OR_READY for generator in live
     ):
         return Decision.START
+
+    # Includes a generator that never said anything at all: it has no
+    # heartbeat to go quiet, so silence alone would never catch it.
+    if view.status == RunStatus.STARTING and _stuck_for(view, STARTING_LIMIT):
+        return Decision.FAIL
 
     return Decision.WAIT

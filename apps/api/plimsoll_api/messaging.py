@@ -10,6 +10,7 @@ contract consumers are written against.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -95,7 +96,14 @@ class MessageBus(Protocol):
 
 class RedisStreamBus:
     def __init__(self, url: str | None = None) -> None:
-        self._client = redis.from_url(url or get_settings().redis_url, decode_responses=True)
+        self._client = redis.from_url(
+            url or get_settings().redis_url,
+            decode_responses=True,
+            # No read timeout: a blocking read and a quiet subscription are both
+            # meant to wait. A connection that has died is found by the check.
+            socket_connect_timeout=5,
+            health_check_interval=30,
+        )
 
     @property
     def client(self) -> redis.Redis:
@@ -167,6 +175,43 @@ class RedisStreamBus:
             Delivery(id=message_id, stream=stream, payload=payload)
             for message_id, payload in messages
         ]
+
+    async def settle(self, stream: str, group: str, *, within: float) -> bool:
+        """Wait until the group has read and finished everything on the stream."""
+        deadline = asyncio.get_running_loop().time() + within
+        while True:
+            groups = await self._client.xinfo_groups(stream)
+            mine = next((item for item in groups if item["name"] == group), None)
+            if mine is None:
+                return True
+            # `lag` is None when the server cannot tell, after a trim for
+            # instance, and unknown is not the same as nothing.
+            if mine["pending"] == 0 and mine.get("lag") == 0:
+                return True
+            if asyncio.get_running_loop().time() >= deadline:
+                return False
+            await asyncio.sleep(0.25)
+
+    async def lease(self, key: str, holder: str, seconds: int) -> bool:
+        """Take or renew. False when somebody else holds it."""
+        taken = await self._client.eval(
+            "local held = redis.call('GET', KEYS[1]) "
+            "if held and held ~= ARGV[1] then return 0 end "
+            "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) return 1",
+            1,
+            key,
+            holder,
+            str(seconds),
+        )
+        return bool(taken)
+
+    async def release(self, key: str, holder: str) -> None:
+        await self._client.eval(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]) end return 1",
+            1,
+            key,
+            holder,
+        )
 
     async def announce(self, channel: str, payload: dict[str, str]) -> None:
         await self._client.publish(channel, json.dumps(payload))

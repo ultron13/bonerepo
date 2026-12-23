@@ -71,3 +71,10 @@ async def purge_dead_sessions() -> int:
     async with session_for_org(None) as session:
         removed = await session.scalar(sa.text("SELECT maintenance_purge_dead_sessions()"))
     return int(removed or 0)
+
+
+async def purge_receipts() -> int:
+    """Metric receipts old enough that no message naming them can still come,
+    and idempotency keys past their promise."""
+    async with session_for_org(None) as session:
+        return int(await session.scalar(sa.text("SELECT maintenance_purge_receipts()")) or 0)

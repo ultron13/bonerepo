@@ -6,8 +6,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from plimsoll_api.config import get_settings
 from plimsoll_api.errors import register_error_handlers
 from plimsoll_api.logging import configure_logging
-from plimsoll_api.middleware import request_id_middleware
+from plimsoll_api.middleware import (
+    DOCS_PATH,
+    BodyLimitMiddleware,
+    request_id_middleware,
+    security_headers_middleware,
+)
 from plimsoll_api.observability import measure
+from plimsoll_api.security.secrets import get_key_provider
 
 
 def create_app() -> FastAPI:
@@ -17,9 +23,16 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Plimsoll",
         version=settings.version,
-        openapi_url="/api/openapi.json",
-        docs_url="/api/docs",
+        # A map of the whole surface, served where it is useful and nowhere else.
+        openapi_url="/api/openapi.json" if settings.is_development else None,
+        docs_url=DOCS_PATH if settings.is_development else None,
+        redoc_url=None,
     )
+    # A key that cannot open a credential should stop the process, rather than
+    # the first request that needs one.
+    get_key_provider()
+    app.add_middleware(BodyLimitMiddleware)
+    app.middleware("http")(security_headers_middleware(hsts=not settings.is_development))
     # The interface is a separate origin from the API on purpose: one place a
     # token lives, and no server-side copy of a credential that belongs to the
     # person holding the tab. That makes CORS load-bearing rather than
@@ -39,7 +52,8 @@ def create_app() -> FastAPI:
         # cross-site request even from an origin that is allowed here.
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["authorization", "content-type"],
+        allow_headers=["authorization", "content-type", "idempotency-key", "x-request-id"],
+        expose_headers=["x-request-id", "retry-after"],
     )
     app.middleware("http")(request_id_middleware)
     # After the request-id middleware so a slow request is countable and
@@ -94,7 +108,7 @@ def create_app() -> FastAPI:
         [
             PostgresCheck(get_engine()),
             RedisCheck(settings.redis_url),
-            ObjectStoreCheck(settings.s3_endpoint),
+            ObjectStoreCheck(),
         ],
     )
     return app

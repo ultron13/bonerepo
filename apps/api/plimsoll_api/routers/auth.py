@@ -15,7 +15,7 @@ from plimsoll_api.security.throttle import (
 )
 from plimsoll_api.security.tokens import issue_access_token
 from plimsoll_api.services.auth import AuthenticationFailed, authenticate
-from plimsoll_api.services.refresh import RefreshRejected, organization_for, rotate
+from plimsoll_api.services.refresh import RefreshRejected, organization_for, revoke, rotate
 from plimsoll_contracts.auth import LoginRequest, MeResponse, TokenResponse
 from plimsoll_contracts.errors import ErrorCode
 
@@ -74,12 +74,19 @@ async def refresh_tokens(
     if org_id is None:
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, "The refresh token is not recognised.")
 
+    # Carried out of the transaction rather than raised inside it: a replayed
+    # token revokes its family, and raising here would roll that back.
+    rejected: RefreshRejected | None = None
+    profile = None
     async with session_for_org(org_id) as session:
         try:
             new_token, user_id, rotated_org = await rotate(session, plimsoll_refresh)
         except RefreshRejected as exc:
-            raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
-        profile = await user_repo.get_profile(session, user_id)
+            rejected = exc
+        else:
+            profile = await user_repo.get_profile(session, user_id)
+    if rejected is not None:
+        raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(rejected)) from rejected
 
     if profile is None:
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, "The account no longer exists.")
@@ -90,7 +97,8 @@ async def refresh_tokens(
         # and a refresh token lives fourteen days.
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, "This account is not active.")
 
-    _set_refresh_cookie(response, new_token)
+    if new_token is not None:
+        _set_refresh_cookie(response, new_token)
     settings = get_settings()
     return TokenResponse(
         access_token=issue_access_token(user_id, rotated_org, profile.org_role),
@@ -99,7 +107,15 @@ async def refresh_tokens(
 
 
 @router.post("/logout", status_code=204)
-async def logout(response: Response) -> None:
+async def logout(response: Response, plimsoll_refresh: str | None = Cookie(default=None)) -> None:
+    """Ends the session on the server, not only in this browser: a copied cookie
+    has to stop working too. Repeating it is a no-op."""
+    if plimsoll_refresh is not None:
+        async with session_for_org(None) as session:
+            org_id = await organization_for(session, plimsoll_refresh)
+        if org_id is not None:
+            async with session_for_org(org_id) as session:
+                await revoke(session, plimsoll_refresh)
     response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
 
 

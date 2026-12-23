@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import credentials as repo
-from plimsoll_api.security.secrets import get_key_provider
+from plimsoll_api.security.secrets import credential_context, get_key_provider
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
 from plimsoll_contracts.credentials import CredentialCreate
@@ -24,7 +24,9 @@ from plimsoll_contracts.errors import ErrorCode
 
 
 async def create(session: AsyncSession, principal: AccessClaims, body: CredentialCreate) -> Any:
-    ciphertext, key_ref = get_key_provider().encrypt(body.secret.encode())
+    ciphertext, key_ref = get_key_provider().encrypt(
+        body.secret.encode(), credential_context(principal.organization_id, body.name)
+    )
     try:
         row = await repo.insert(
             session,
@@ -34,6 +36,7 @@ async def create(session: AsyncSession, principal: AccessClaims, body: Credentia
             kind=str(body.kind),
             ciphertext=ciphertext,
             key_ref=key_ref,
+            allowed_host=body.host,
         )
     except IntegrityError as exc:
         raise PlimsollError(
@@ -51,18 +54,24 @@ async def create(session: AsyncSession, principal: AccessClaims, body: Credentia
     return row
 
 
+def reveal(material: Any) -> bytes:
+    """Decrypt a row, checking it still belongs to the organisation and name it
+    was stored under."""
+    return get_key_provider().decrypt(
+        material.ciphertext,
+        material.key_ref,
+        credential_context(material.organization_id, material.name),
+    )
+
+
 async def secret_for(session: AsyncSession, credential_id: uuid.UUID) -> bytes | None:
     material = await repo.secret_material(session, credential_id)
-    if material is None:
-        return None
-    return get_key_provider().decrypt(material.ciphertext, material.key_ref)
+    return None if material is None else reveal(material)
 
 
 async def secret_named(session: AsyncSession, name: str) -> bytes | None:
     material = await repo.by_name(session, name)
-    if material is None:
-        return None
-    return get_key_provider().decrypt(material.ciphertext, material.key_ref)
+    return None if material is None else reveal(material)
 
 
 async def variables(session: AsyncSession) -> dict[str, str]:
@@ -71,11 +80,31 @@ async def variables(session: AsyncSession) -> dict[str, str]:
     A third decryption path, and the same rule holds: the plaintext stays
     server-side. Preflight reads a value only to resolve a target host.
     """
-    provider = get_key_provider()
     return {
-        row.name: provider.decrypt(row.ciphertext, row.key_ref).decode(errors="replace")
+        row.name: reveal(row).decode(errors="replace")
         for row in await repo.variable_material(session)
     }
+
+
+async def bind_to_host(session: AsyncSession, credential_id: uuid.UUID, host: str) -> None:
+    """A credential is good for one Git host.
+
+    Attaching it to a repository somewhere else would send the secret there, so
+    the first attachment settles the host and every later one must match.
+    """
+    allowed = await repo.claim_host(session, credential_id, host)
+    if allowed is None:
+        raise PlimsollError(
+            ErrorCode.VALIDATION_FAILED,
+            "No such credential, or it is not a Git credential.",
+            {"credentialId": str(credential_id)},
+        )
+    if allowed != host:
+        raise PlimsollError(
+            ErrorCode.VALIDATION_FAILED,
+            f"This credential is for {allowed} and cannot be sent to {host}.",
+            {"credentialId": str(credential_id), "allowedHost": allowed},
+        )
 
 
 async def delete(session: AsyncSession, principal: AccessClaims, credential_id: uuid.UUID) -> None:

@@ -48,10 +48,11 @@ def _pack(roots: list[tuple[Path, str]]) -> bytes:
         with tarfile.open(fileobj=compressed, mode="w") as archive:
             for root, prefix in roots:
                 for path in sorted(root.rglob("*")):
-                    if path.is_file():
-                        archive.add(
-                            path, arcname=f"{prefix}/{path.relative_to(root)}", filter=_reset
-                        )
+                    relative = path.relative_to(root)
+                    # Git's own directory is there when a plan sits at the root of
+                    # its repository, and names the remote it came from.
+                    if path.is_file() and ".git" not in relative.parts:
+                        archive.add(path, arcname=str(Path(prefix) / relative), filter=_reset)
     return buffer.getvalue()
 
 

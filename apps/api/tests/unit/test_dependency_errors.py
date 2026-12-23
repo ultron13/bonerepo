@@ -60,13 +60,15 @@ def test_an_unreachable_dependency_is_503_with_a_retry(exc: Exception, what: str
 def test_a_statement_that_was_refused_is_still_the_callers_problem() -> None:
     """IntegrityError is not a dependency being away -- it is a row that broke
     a constraint, and telling a client to come back would have it retry
-    something that will fail identically for ever."""
+    something that will fail identically for ever. Nor is it a fault here: two
+    people picked one name at the same moment."""
     exc = IntegrityError("INSERT", None, Exception("duplicate key"))
     with TestClient(_app_that_raises(exc), raise_server_exceptions=False) as client:
         response = client.get("/boom")
 
-    assert response.status_code == 500
-    assert response.json()["error"]["code"] == "INTERNAL"
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "CONFLICT"
+    assert "duplicate key" not in response.text
 
 
 def test_an_ordinary_bug_is_still_500() -> None:

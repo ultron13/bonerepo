@@ -1449,6 +1449,7 @@ name = "plimsoll-agent"
 version = "0.1.0"
 source = { editable = "apps/agent" }
 dependencies = [
+    { name = "defusedxml" },
     { name = "httpx" },
     { name = "plimsoll-contracts" },
     { name = "plimsoll-executor-sdk" },
@@ -1457,6 +1458,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "defusedxml", specifier = ">=0.7" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "plimsoll-contracts", editable = "packages/contracts/python" },
     { name = "plimsoll-executor-sdk", editable = "packages/executor-sdk" },
@@ -1513,6 +1515,7 @@ name = "plimsoll-contracts"
 version = "0.1.0"
 source = { editable = "packages/contracts/python" }
 dependencies = [
+    { name = "defusedxml" },
     { name = "email-validator" },
     { name = "hdrhistogram" },
     { name = "pydantic" },
@@ -1520,6 +1523,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "defusedxml", specifier = ">=0.7" },
     { name = "email-validator", specifier = ">=2.1" },
     { name = "hdrhistogram", specifier = ">=0.10" },
     { name = "pydantic", specifier = ">=2.7" },

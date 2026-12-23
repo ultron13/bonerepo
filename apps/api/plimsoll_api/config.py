@@ -1,16 +1,45 @@
 from __future__ import annotations
 
+import base64
+import binascii
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEVELOPMENT = "development"
+MIN_JWT_SECRET_BYTES = 32
+CREDENTIAL_KEY_BYTES = 32
+# Published in this repository, and so known to everyone. A deployment that
+# starts with one of these has no secret at all.
+PUBLISHED_VALUES = {
+    "development-only-secret-change-me",
+    "change-me-to-at-least-32-bytes-of-entropy",
+    "ZGV2ZWxvcG1lbnQtb25seS1rZXktMzItYnl0ZXMhISE=",
+    "development-only-instance-token",
+    "plimsoll_dev_secret",
+}
+
+
+def _split(value: str) -> list[str]:
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _is_key(value: str) -> bool:
+    try:
+        return len(base64.urlsafe_b64decode(value)) == CREDENTIAL_KEY_BYTES
+    except (binascii.Error, ValueError):
+        return False
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PLIMSOLL_", extra="ignore")
 
     database_url: str
-    # Migrations and the seed connect as the owner; the runtime never does.
-    migration_database_url: str
+    # Migrations and the seed connect as the owner; the runtime never does. A
+    # deployment gives this to the migration job alone: its role can switch
+    # row-level security off, so a serving process has no business holding it.
+    migration_database_url: str = ""
     redis_url: str
     s3_endpoint: str
     jwt_secret: str
@@ -101,12 +130,57 @@ class Settings(BaseSettings):
     # a fresh address per attempt and walk through the throttle.
     trust_proxy_headers: bool = False
 
+    # Every authenticated caller, and the one operation that starts traffic.
+    requests_per_minute: int = 1200
+    runs_per_minute: int = 30
+
+    # Git hosts that may be plain http or resolve to a private address. An
+    # in-house Git server goes here; every other repository must be public, or
+    # "verify my repository" becomes a way to explore this network.
+    git_allowed_hosts: str = ""
+
     access_token_ttl_seconds: int = 900
     refresh_token_ttl_seconds: int = 1_209_600
-    environment: str = "development"
+    # A refresh token presented again within this many seconds of being replaced
+    # is a second tab, not a thief.
+    refresh_reuse_grace_seconds: int = 10
+    # Production unless told otherwise: forgetting a variable must not be what
+    # turns the safeguards off.
+    environment: str = "production"
     log_level: str = "INFO"
     version: str = "0.1.0"
     git_sha: str = "unknown"
+
+    @property
+    def is_development(self) -> bool:
+        return self.environment == DEVELOPMENT
+
+    @property
+    def git_allowed_host_set(self) -> set[str]:
+        return {host.lower() for host in _split(self.git_allowed_hosts)}
+
+    @model_validator(mode="after")
+    def _safe_outside_development(self) -> Settings:
+        """Refuse to start rather than start insecure."""
+        if self.is_development:
+            return self
+        problems = []
+        if len(self.jwt_secret.encode()) < MIN_JWT_SECRET_BYTES:
+            problems.append(f"PLIMSOLL_JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes")
+        for name in ("jwt_secret", "credential_key", "instance_token", "s3_secret_key"):
+            if getattr(self, name) in PUBLISHED_VALUES:
+                problems.append(
+                    f"PLIMSOLL_{name.upper()} is a sample value published in the repository"
+                )
+        if not _is_key(self.credential_key):
+            problems.append("PLIMSOLL_CREDENTIAL_KEY must be 32 bytes, base64url")
+        if not all(_is_key(key) for key in _split(self.credential_keys_retired)):
+            problems.append("PLIMSOLL_CREDENTIAL_KEYS_RETIRED must each be 32 bytes, base64url")
+        if "*" in self.cors_origins:
+            problems.append("PLIMSOLL_CORS_ORIGINS must list origins, never a wildcard")
+        if problems:
+            raise ValueError("; ".join(problems))
+        return self
 
 
 @lru_cache

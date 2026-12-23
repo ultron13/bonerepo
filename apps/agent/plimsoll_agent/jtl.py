@@ -10,6 +10,9 @@ from dataclasses import dataclass
 # JMeter's default CSV columns, read by name rather than position: the column
 # set is configurable, and a positional read would silently mis-parse a plan
 # that configured it differently.
+# What JMeter's Transaction Controller writes as its own message. There is no
+# column that says a row is one, and this text is not translated.
+CONTROLLER_MESSAGE = "Number of samples in transaction"
 REQUIRED = ("timeStamp", "elapsed", "label", "success")
 
 
@@ -21,6 +24,7 @@ class Sample:
     success: bool
     response_code: str
     message: str
+    controller: bool = False
 
 
 class JtlReader:
@@ -43,6 +47,15 @@ class JtlReader:
         if not newline:
             self._remainder = buffer
             return
+        # A message may contain a line break, inside quotes. An odd number of
+        # quotes means the read ended inside one, so step back to the last
+        # line break that is really the end of a row.
+        while complete.count('"') % 2:
+            complete, newline, tail = complete.rpartition("\n")
+            if not newline:
+                self._remainder = buffer
+                return
+            self._remainder = f"{tail}\n{self._remainder}"
         for row in csv.reader(io.StringIO(complete)):
             if not row:
                 continue
@@ -66,6 +79,7 @@ class JtlReader:
                     success=record["success"] == "true",
                     response_code=record.get("responseCode", ""),
                     message=record.get("responseMessage", ""),
+                    controller=record.get("responseMessage", "").startswith(CONTROLLER_MESSAGE),
                 )
             except ValueError:
                 # A torn or malformed row. The JTL in object storage remains

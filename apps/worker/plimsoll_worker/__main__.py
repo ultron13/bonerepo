@@ -14,10 +14,12 @@ import signal
 import socket
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.exc import OperationalError
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
@@ -50,11 +52,12 @@ from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.tokens import issue_agent_token
 from plimsoll_api.services import results as results_service
 from plimsoll_api.services import script_repos
-from plimsoll_api.services.sla import evaluate
+from plimsoll_api.services.sla import RuleOutcome, SlaResult, evaluate
 from plimsoll_api.storage import ensure_bucket, presign_get
 from plimsoll_contracts.agent import Command
 from plimsoll_contracts.metrics import percentile
 from plimsoll_contracts.performance_tests import SlaRuleSpec
+from plimsoll_contracts.results import RunMetricsResponse
 from plimsoll_contracts.runs import GeneratorStatus, RunStatus
 from plimsoll_worker.bundle import BundleRef, stage
 from plimsoll_worker.events import (
@@ -63,9 +66,21 @@ from plimsoll_worker.events import (
     RUN_SLA_BREACHED,
     announce_run,
 )
-from plimsoll_worker.maintenance import purge_dead_sessions, reap_abandoned_generators
-from plimsoll_worker.metrics import merge_batch, write
-from plimsoll_worker.reconciler import Decision, GeneratorRow, RunView, decide, is_silent
+from plimsoll_worker.maintenance import (
+    purge_dead_sessions,
+    purge_receipts,
+    reap_abandoned_generators,
+)
+from plimsoll_worker.metrics import MergedWindow, merge_batch, unseen, windows_in, write
+from plimsoll_worker.reconciler import (
+    Decision,
+    GeneratorRow,
+    RunView,
+    decide,
+    failure_reason,
+    is_silent,
+    lost_fraction,
+)
 from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec
 from plimsoll_worker.runtime.docker import DockerRuntime
 from plimsoll_worker.runtime.kubernetes import KubernetesRuntime
@@ -94,13 +109,23 @@ SERVE_PORT = int(os.environ.get("PLIMSOLL_WORKER_PORT", "9100"))
 # How much longer than the run an agent's credential stays valid. It covers
 # provisioning, the ramp, and the wind-down; it is not a licence to outlive the
 # run by any margin that matters.
-GRACE_SECONDS = 120
+GRACE_SECONDS = 900
 RECLAIM_AFTER = timedelta(seconds=60)
-# The last window a generator sends is already on the ingestion stream by the
-# time it reports COMPLETED, but the metrics loop may not have consumed it. A
-# verdict computed a moment too early would judge the run on all but its final
-# seconds, so completion waits for the stream to catch up.
-METRICS_SETTLE_SECONDS = 6
+# Every sample a generator sends is on the ingestion stream before it reports
+# that it has finished, but the metrics loop may not have read it yet. The
+# verdict waits until the stream is empty, or for this long on a busy one.
+METRICS_SETTLE_SECONDS = 30
+# Runs reconciled at once. One slow Git host delays its own run and no other.
+CONCURRENT_RUNS = 16
+# Only the worker holding a run's lease acts on it. It is renewed while the work
+# goes on and lapses by itself if the worker dies.
+LEASE_SECONDS = 30
+# How often to ask the database what is unfinished, rather than trust that
+# every run's message arrived.
+SWEEP_SECONDS = 60
+# Judging is tried again on the next tick. After this many failures the run is
+# closed with a verdict that says so, instead of never closing.
+JUDGING_ATTEMPTS = 5
 NETWORK = os.environ.get("PLIMSOLL_GENERATOR_NETWORK", "plimsoll_default")
 INTERNAL_API_URL = os.environ.get("PLIMSOLL_INTERNAL_API_URL", "http://api:8000")
 
@@ -130,6 +155,7 @@ class Orchestrator:
     def __init__(self) -> None:
         self._runtimes: dict[str, Any] = {}
         self._bus = get_bus()
+        self._judging_failures: dict[uuid.UUID, int] = {}
 
     def runtime(self, name: str) -> Any:
         """Built once each and kept: a client carries a connection pool, and
@@ -185,6 +211,8 @@ class Orchestrator:
             duration_seconds=int(workload["durationSeconds"]),
             started_at=run.started_at,
             max_capacity_loss_percent=int(workload.get("maxCapacityLossPercent", 10)),
+            degraded=bool(run.degraded),
+            since=run.status_changed_at,
         )
         decision = decide(view)
         WORKER_DECISIONS.labels(decision=decision.name).inc()
@@ -211,12 +239,14 @@ class Orchestrator:
         elif decision is Decision.CONTINUE_DEGRADED:
             async with session_for_org(org_id) as session:
                 await repo.mark_degraded(session, run.id)
+        elif decision is Decision.STOP_OVERRUN:
+            await self._stop_overrun(run.id, org_id)
         elif decision is Decision.FAIL:
-            await self._finish(run, org_id, RunStatus.FAILED)
+            details = [row.detail for row in generators if row.detail]
+            await self._fail(run, org_id, failure_reason(view, details))
             return True
         elif decision is Decision.FINISH:
-            await self._finish(run, org_id, RunStatus.COMPLETED)
-            return True
+            return await self._complete(run, org_id, view)
         return False
 
     async def _provision(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> None:
@@ -251,7 +281,7 @@ class Orchestrator:
             # nothing to execute.
             bundle = await self._stage(run, org_id)
         except Exception:
-            await self._finish(run, org_id, RunStatus.FAILED)
+            await self._fail(run, org_id, "The plan could not be fetched from its repository.")
             raise
         bundle_url = presign_get(bundle.key, seconds=ttl)
 
@@ -288,7 +318,7 @@ class Orchestrator:
         except Exception:
             # provision is all-or-nothing, so there is nothing to reap here --
             # only a run to fail, loudly rather than by stalling in ALLOCATING.
-            await self._finish(run, org_id, RunStatus.FAILED)
+            await self._fail(run, org_id, "The generators could not be created.")
             raise
 
         async with session_for_org(org_id) as session:
@@ -400,6 +430,17 @@ class Orchestrator:
         # same command, so a lost publish costs one interval rather than the run.
         await self._bus.announce(run_channel(run_id), {"command": command.value})
 
+    async def _stop_overrun(self, run_id: uuid.UUID, org_id: uuid.UUID) -> None:
+        """Past its duration and still going. Invariant 5 applies to us too: the
+        transition is conditional, so asking twice stops it once."""
+        async with session_for_org(org_id) as session:
+            moved = await repo.transition(
+                session, run_id, expected=[RunStatus.RUNNING], to=RunStatus.STOPPING
+            )
+        if moved is not None:
+            logger.warning("run %s passed its duration; stopping it", run_id)
+            await self._bus.announce(run_channel(run_id), {"command": Command.STOP.value})
+
     async def _mark_lost(self, run_id: uuid.UUID, org_id: uuid.UUID, view: RunView) -> None:
         async with session_for_org(org_id) as session:
             for generator in view.generators:
@@ -429,7 +470,9 @@ class Orchestrator:
         await (await self._runtime_for(run, org_id)).teardown(handles)
         return handles
 
-    async def _evaluate_sla(self, run: sa.Row[Any], org_id: uuid.UUID) -> None:
+    async def _judge(
+        self, run: sa.Row[Any], org_id: uuid.UUID, *, degraded: bool
+    ) -> tuple[SlaResult, RunMetricsResponse]:
         """Judge the run once, against merged data, from the rules it pinned.
 
         The snapshot's rules rather than the test's: a rule edited after the
@@ -440,33 +483,60 @@ class Orchestrator:
             for rule in run.configuration_snapshot.get("slaRules", [])
         ]
         async with session_for_org(org_id) as session:
-            summary = await results_service.for_run(session, run.id)
-            fresh = await repo.get(session, run.id)
-        result = evaluate(rules, summary, degraded=bool(fresh.degraded) if fresh else False)
+            measured = await results_service.for_run(session, run.id)
+        return evaluate(rules, measured, degraded=degraded), measured
+
+    async def _complete(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> bool:
+        """End the run and say what it meant, together.
+
+        Returns whether it is over: a verdict that could not be reached is
+        tried again on the next tick, because everything it needs is stored.
+        """
+        handles = await self._reap(run, org_id)
+        await self._bus.settle(METRICS_INGESTION, METRICS_GROUP, within=METRICS_SETTLE_SECONDS)
+        degraded = bool(run.degraded) or lost_fraction(view) > 0
+        summary: dict[str, Any] = {
+            "generators": len(handles),
+            "outcome": str(RunStatus.COMPLETED),
+        }
+        try:
+            verdict, measured = await self._judge(run, org_id, degraded=degraded)
+        except Exception:
+            attempts = self._judging_failures.get(run.id, 0) + 1
+            self._judging_failures[run.id] = attempts
+            logger.exception("judging run %s failed (attempt %d)", run.id, attempts)
+            if attempts < JUDGING_ATTEMPTS:
+                return False
+            outcome, detail = "FAIL", "The results could not be evaluated."
+            summary["sla"] = {"detail": detail, "rules": []}
+        else:
+            outcome, detail = verdict.outcome.name, verdict.detail
+            summary["sla"] = {"detail": detail, "rules": [_rule(item) for item in verdict.rules]}
+            summary[results_service.KEPT_RESULTS] = measured.model_dump(mode="json", by_alias=True)
+        self._judging_failures.pop(run.id, None)
+
         async with session_for_org(org_id) as session:
-            await repo.record_sla_result(
+            moved = await repo.conclude(
                 session,
                 run.id,
-                result.outcome.name,
-                {
-                    "detail": result.detail,
-                    "rules": [
-                        {
-                            "name": item.name,
-                            "metric": item.metric,
-                            "entity": item.entity,
-                            "operator": item.operator,
-                            "threshold": item.threshold,
-                            "actual": item.actual,
-                            "verdict": item.verdict.name,
-                            "detail": item.detail,
-                        }
-                        for item in result.rules
-                    ],
-                },
+                expected=LIVE_RUN_STATUSES,
+                to=RunStatus.COMPLETED,
+                summary=summary,
+                sla_result=outcome,
+                degraded=degraded,
             )
-
-        if result.outcome.name == "FAIL":
+        if moved is None:
+            # Cancelled in the meantime. That ending stands, and has already
+            # been announced by whoever decided it.
+            return True
+        await announce_run(
+            org_id=org_id,
+            run_id=run.id,
+            project_id=run.project_id,
+            event=RUN_COMPLETED,
+            detail={"status": str(RunStatus.COMPLETED), "slaResult": outcome},
+        )
+        if outcome == "FAIL":
             # A separate event, because a breach is the thing a pipeline gates
             # on and a completion is not. A run can complete and still fail its
             # thresholds -- that is the whole point of having them.
@@ -475,42 +545,75 @@ class Orchestrator:
                 run_id=run.id,
                 project_id=run.project_id,
                 event=RUN_SLA_BREACHED,
-                detail={"detail": result.detail},
+                detail={"detail": detail},
             )
+        return True
 
-    async def _finish(self, run: sa.Row[Any], org_id: uuid.UUID, status: RunStatus) -> None:
+    async def _fail(self, run: sa.Row[Any], org_id: uuid.UUID, reason: str) -> None:
         handles = await self._reap(run, org_id)
-
         async with session_for_org(org_id) as session:
-            await repo.transition(
-                session, run.id, expected=LIVE_RUN_STATUSES, to=status, ended=True
-            )
-            await repo.set_summary(
+            moved = await repo.conclude(
                 session,
                 run.id,
-                {"generators": len(handles), "outcome": str(status)},
+                expected=LIVE_RUN_STATUSES,
+                to=RunStatus.FAILED,
+                summary={
+                    "generators": len(handles),
+                    "outcome": str(RunStatus.FAILED),
+                    "reason": reason,
+                },
+            )
+        if moved is not None:
+            await announce_run(
+                org_id=org_id,
+                run_id=run.id,
+                project_id=run.project_id,
+                event=RUN_FAILED,
+                detail={"status": str(RunStatus.FAILED), "reason": reason},
             )
 
-        # Before the SLA verdict, which takes a settling pause: a pipeline
-        # waiting to know the run is over should not wait on the judging too.
-        await announce_run(
-            org_id=org_id,
-            run_id=run.id,
-            project_id=run.project_id,
-            event=RUN_COMPLETED if status is RunStatus.COMPLETED else RUN_FAILED,
-            detail={"status": str(status)},
-        )
 
-        if status is RunStatus.COMPLETED:
-            # Only a run that finished has a result worth judging; a failed or
-            # cancelled one has nothing to compare a threshold against.
-            await asyncio.sleep(METRICS_SETTLE_SECONDS)
-            try:
-                await self._evaluate_sla(run, org_id)
-            except Exception:
-                # A verdict is reporting, not execution. Losing it must not
-                # unfinish a run that already completed.
-                logger.exception("evaluating SLA rules for run %s failed", run.id)
+def _rule(item: RuleOutcome) -> dict[str, Any]:
+    return {
+        "name": item.name,
+        "metric": item.metric,
+        "entity": item.entity,
+        "operator": item.operator,
+        "threshold": item.threshold,
+        "actual": item.actual,
+        "verdict": item.verdict.name,
+        "detail": item.detail,
+    }
+
+
+@dataclass
+class _Tracked:
+    org_id: uuid.UUID
+    # None for a run found by the sweep rather than announced. More than one
+    # when the same message was delivered again.
+    deliveries: list[Delivery]
+
+
+async def _with_lease(
+    bus: RedisStreamBus, run_id: uuid.UUID, consumer: str, work: Callable[[], Awaitable[bool]]
+) -> bool:
+    """Do the work only if no other worker is doing it. False means not finished,
+    which is also the answer when somebody else has it."""
+    key = f"plimsoll:run:{run_id}:lease"
+    if not await bus.lease(key, consumer, LEASE_SECONDS):
+        return False
+
+    async def renew() -> None:
+        while True:
+            await asyncio.sleep(LEASE_SECONDS / 3)
+            await bus.lease(key, consumer, LEASE_SECONDS)
+
+    renewing = asyncio.create_task(renew())
+    try:
+        return await work()
+    finally:
+        renewing.cancel()
+        await bus.release(key, consumer)
 
 
 async def _reconcile_forever(
@@ -522,40 +625,74 @@ async def _reconcile_forever(
     to whoever is alive -- which is the whole reason the decision is computed
     from the database rather than remembered.
     """
-    tracked: dict[uuid.UUID, tuple[uuid.UUID, Delivery]] = {}
+    tracked: dict[uuid.UUID, _Tracked] = {}
+    working: dict[uuid.UUID, asyncio.Task[None]] = {}
+    slots = asyncio.Semaphore(CONCURRENT_RUNS)
+    next_sweep = 0.0
 
-    while not stopping.is_set():
-        deliveries = await bus.read(RUNS_EXECUTION, WORKER_GROUP, consumer, count=10, block_ms=1000)
-        deliveries += await bus.reclaim_stale(
-            RUNS_EXECUTION, WORKER_GROUP, consumer, idle=RECLAIM_AFTER
-        )
-        for delivery in deliveries:
-            run_id = uuid.UUID(delivery.payload["runId"])
-            org_id = uuid.UUID(delivery.payload["organizationId"])
-            tracked[run_id] = (org_id, delivery)
-
-        for run_id, (org_id, delivery) in list(tracked.items()):
+    async def advance(run_id: uuid.UUID, entry: _Tracked) -> None:
+        async with slots:
             try:
-                finished = await orchestrator.reconcile(run_id, org_id)
+                finished = await _with_lease(
+                    bus,
+                    run_id,
+                    consumer,
+                    lambda: orchestrator.reconcile(run_id, entry.org_id),
+                )
             except Exception:
                 # One run's failure is not every run's. The message stays
                 # unacknowledged, so the next tick tries again from the
                 # database rather than from whatever this attempt left behind.
                 WORKER_FAILURES.labels(stage="reconcile").inc()
                 logger.exception("reconciling run %s failed", run_id)
-                continue
+                return
             if finished:
-                await bus.acknowledge(RUNS_EXECUTION, WORKER_GROUP, delivery)
-                del tracked[run_id]
+                for delivery in entry.deliveries:
+                    await bus.acknowledge(RUNS_EXECUTION, WORKER_GROUP, delivery)
+                tracked.pop(run_id, None)
 
-        # Recorded after the pass, not before: the number an alert is built
-        # on has to mean "work completed", not "work attempted".
-        mark_tick()
+    try:
+        while not stopping.is_set():
+            deliveries = await bus.read(
+                RUNS_EXECUTION, WORKER_GROUP, consumer, count=10, block_ms=1000
+            )
+            deliveries += await bus.reclaim_stale(
+                RUNS_EXECUTION, WORKER_GROUP, consumer, idle=RECLAIM_AFTER
+            )
+            for delivery in deliveries:
+                run_id = uuid.UUID(delivery.payload["runId"])
+                org_id = uuid.UUID(delivery.payload["organizationId"])
+                entry = tracked.setdefault(run_id, _Tracked(org_id, []))
+                if all(known.id != delivery.id for known in entry.deliveries):
+                    entry.deliveries.append(delivery)
 
-        # A tick is never abandoned half-done: the sleep is what gets cut
-        # short, so a reconciliation in flight always finishes.
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stopping.wait(), timeout=TICK_SECONDS)
+            now = asyncio.get_running_loop().time()
+            if now >= next_sweep:
+                next_sweep = now + SWEEP_SECONDS
+                async with session_for_org(None) as session:
+                    unfinished = await repo.unfinished(session)
+                for row in unfinished:
+                    if row.run_id not in tracked:
+                        logger.info("run %s was not on the queue; picking it up", row.run_id)
+                        tracked[row.run_id] = _Tracked(row.organization_id, [])
+
+            for run_id, entry in list(tracked.items()):
+                current = working.get(run_id)
+                if current is None or current.done():
+                    working[run_id] = asyncio.create_task(advance(run_id, entry))
+            for run_id in [key for key, task in working.items() if task.done()]:
+                del working[run_id]
+
+            # Recorded after the pass, not before: the number an alert is built
+            # on has to mean "work completed", not "work attempted".
+            mark_tick()
+
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stopping.wait(), timeout=TICK_SECONDS)
+    finally:
+        # A tick is never abandoned half-done if there is time to finish it.
+        if working:
+            await asyncio.wait(working.values(), timeout=SHUTDOWN_GRACE_SECONDS - 5)
 
     logger.info(
         "reconciler stopped; %d run(s) left unacknowledged for the next worker", len(tracked)
@@ -656,6 +793,7 @@ async def _maintain(orchestrator: Orchestrator, stopping: asyncio.Event) -> None
             removed = await purge_dead_sessions()
             if removed:
                 logger.info("cleared %d finished sign-in session(s)", removed)
+            await purge_receipts()
         except Exception:
             logger.exception("clearing finished sessions failed")
         # Every runtime, not only the ones already built. Clients are created
@@ -695,6 +833,7 @@ async def _ingest_metrics(bus: RedisStreamBus, consumer: str, stopping: asyncio.
     run that generated load and lost a window is degraded reporting, not a
     failed test.
     """
+    next_reclaim = 0.0
     while not stopping.is_set():
         deliveries = await bus.read(
             METRICS_INGESTION,
@@ -703,54 +842,69 @@ async def _ingest_metrics(bus: RedisStreamBus, consumer: str, stopping: asyncio.
             count=METRICS_BATCH,
             block_ms=METRICS_BLOCK_MS,
         )
-        if not deliveries:
-            continue
-        payloads = [delivery.payload for delivery in deliveries]
-        windows = [item for item in payloads if item.get("kind") != ERRORS_KIND]
-        faults = [item for item in payloads if item.get("kind") == ERRORS_KIND]
+        now = asyncio.get_running_loop().time()
+        if now >= next_reclaim:
+            # What a worker that died had read and not written.
+            next_reclaim = now + RECLAIM_AFTER.total_seconds()
+            deliveries += await bus.reclaim_stale(
+                METRICS_INGESTION, METRICS_GROUP, consumer, idle=RECLAIM_AFTER
+            )
+        if deliveries:
+            await _write_batch(bus, deliveries)
 
+
+async def _write_batch(bus: RedisStreamBus, deliveries: list[Delivery]) -> None:
+    by_org: dict[uuid.UUID, list[Delivery]] = {}
+    for delivery in deliveries:
         try:
-            rows = merge_batch(windows)
-            by_org: dict[uuid.UUID, list[Any]] = {}
-            for row in rows:
-                by_org.setdefault(row.organization_id, []).append(row)
-            for org_id, owned in by_org.items():
-                async with session_for_org(org_id) as session:
-                    stored = await write(session, owned)
-                for row in stored:
-                    # Announced after the write, so a subscriber never sees a
-                    # window the database does not yet have. The derived values
-                    # come off this window's own merged sketch -- a percentile
-                    # is computed here, never carried here.
-                    await bus.announce(
-                        live_channel(row.run_id),
-                        {
-                            "type": "metric",
-                            "runId": str(row.run_id),
-                            "transaction": row.transaction,
-                            "windowStart": row.window_start,
-                            "count": str(row.count),
-                            "errorCount": str(row.error_count),
-                            "p50": str(percentile(row.sketch, 50)),
-                            "p95": str(percentile(row.sketch, 95)),
-                            "p99": str(percentile(row.sketch, 99)),
-                        },
-                    )
-            METRIC_WINDOWS.inc(len(rows))
+            by_org.setdefault(uuid.UUID(delivery.payload["organizationId"]), []).append(delivery)
+        except (KeyError, ValueError):
+            await bus.acknowledge(METRICS_INGESTION, METRICS_GROUP, delivery)
+
+    # One organisation's unreadable window is that organisation's lost window.
+    for org_id, owned in by_org.items():
+        try:
+            async with session_for_org(org_id) as session:
+                fresh = await unseen(session, org_id, owned)
+                stored = await write(session, merge_batch(windows_in(fresh)))
+                for group in (item for item in fresh if item.get("kind") == ERRORS_KIND):
+                    await errors_repo.upsert(session, org_id, uuid.UUID(group["runId"]), group)
+        except (OperationalError, OSError):
+            # The database is away, which is not the message's fault. Left
+            # unacknowledged, it comes back when the database does.
+            WORKER_FAILURES.labels(stage="metrics").inc()
+            logger.exception("writing metrics failed; the batch will be retried")
+            continue
         except Exception:
             WORKER_FAILURES.labels(stage="metrics").inc()
-            logger.exception("writing %d metric windows failed", len(windows))
-
-        try:
-            for group in faults:
-                org_id = uuid.UUID(group["organizationId"])
-                async with session_for_org(org_id) as session:
-                    await errors_repo.upsert(session, org_id, uuid.UUID(group["runId"]), group)
-        except Exception:
-            WORKER_FAILURES.labels(stage="errors").inc()
-            logger.exception("writing %d error groups failed", len(faults))
-        for delivery in deliveries:
+            logger.exception("%d metric message(s) could not be written", len(owned))
+        else:
+            METRIC_WINDOWS.inc(len(stored))
+            for row in stored:
+                await _announce_window(bus, row)
+        for delivery in owned:
             await bus.acknowledge(METRICS_INGESTION, METRICS_GROUP, delivery)
+
+
+async def _announce_window(bus: RedisStreamBus, row: MergedWindow) -> None:
+    """After the write, so a subscriber never sees a window the database does
+    not yet have. The derived values come off this window's own merged sketch --
+    a percentile is computed here, never carried here."""
+    await bus.announce(
+        live_channel(row.run_id),
+        {
+            "type": "metric",
+            "runId": str(row.run_id),
+            "transaction": row.transaction,
+            "windowStart": row.window_start,
+            "count": str(row.count),
+            "errorCount": str(row.error_count),
+            "p50": str(percentile(row.sketch, 50)),
+            "p95": str(percentile(row.sketch, 95)),
+            "p99": str(percentile(row.sketch, 99)),
+            "controller": "1" if row.controller else "",
+        },
+    )
 
 
 def _stop(stopping: asyncio.Event, received: signal.Signals) -> Callable[[], None]:

@@ -13,11 +13,22 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 SUPPORTED_VERSION = 1
+MAX_MANIFEST_BYTES = 64 * 1024
 SHARED = "shared"
 
 
 class ManifestError(Exception):
     """The manifest is malformed, unsupported, or breaks a contract rule."""
+
+
+class _Loader(yaml.SafeLoader):
+    """Refuses aliases. A few hundred bytes of nested ones describe gigabytes,
+    and a manifest has no use for them."""
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        if self.check_event(yaml.events.AliasEvent):  # type: ignore[no-untyped-call]
+            raise ManifestError("The manifest uses a YAML alias, which is not supported.")
+        return super().compose_node(parent, index)
 
 
 class ManifestData(BaseModel):
@@ -68,16 +79,21 @@ def _readable(exc: ValidationError) -> str:
 
 def parse_manifest(text: str) -> Manifest:
     try:
-        document = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        raise ManifestError(f"The manifest is not valid YAML: {exc}") from exc
+        if len(text) > MAX_MANIFEST_BYTES:
+            raise ManifestError("The manifest is larger than 64 KiB.")
+        document = yaml.load(text, Loader=_Loader)  # noqa: S506 - a SafeLoader subclass
+    except (yaml.YAMLError, RecursionError) as exc:
+        # The position, never the text: the parser's own message quotes the file.
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        raise ManifestError(f"The manifest is not valid YAML{where}.") from exc
 
     if not isinstance(document, dict):
         raise ManifestError("The manifest must be a mapping.")
     if document.get("version") != SUPPORTED_VERSION:
         raise ManifestError(
-            f"Manifest schema version {document.get('version')!r} is not supported; "
-            f"this Plimsoll understands version {SUPPORTED_VERSION}."
+            f"This Plimsoll understands manifest schema version {SUPPORTED_VERSION}; "
+            "the manifest declares something else."
         )
 
     payload = dict(document)

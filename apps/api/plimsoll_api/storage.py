@@ -54,13 +54,20 @@ def _build(endpoint: str) -> Any:
     client = boto3.client(
         "s3",
         endpoint_url=endpoint,
-        aws_access_key_id=settings.s3_access_key,
-        aws_secret_access_key=settings.s3_secret_key,
+        # Left empty, boto3 finds the instance or pod identity instead.
+        aws_access_key_id=settings.s3_access_key or None,
+        aws_secret_access_key=settings.s3_secret_key or None,
         region_name=settings.s3_region,
         # Path addressing: MinIO does not serve virtual-host buckets by default,
         # and a signature computed for the wrong style fails at use rather than
         # at signing, which is a miserable thing to debug.
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            connect_timeout=5,
+            read_timeout=60,
+            retries={"max_attempts": 3},
+        ),
     )
     client.meta.events.register("before-sign.s3.PutBucketLifecycleConfiguration", _add_content_md5)
     return client
@@ -93,6 +100,17 @@ def artifact_key(run_id: uuid.UUID, ordinal: int, name: str) -> str:
     if not SAFE_NAME.match(name):
         raise ValueError(f"{name!r} is not a valid artifact name.")
     return f"runs/{run_id}/generators/{ordinal}/{name}"
+
+
+def check_bucket() -> None:
+    """Raises unless the store answers for the bucket. Creates it if it is
+    missing: a store with no bucket is a deployment on its first morning."""
+    try:
+        _client().head_bucket(Bucket=get_settings().s3_bucket)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in {"404", "NoSuchBucket"}:
+            raise
+        ensure_bucket()
 
 
 def ensure_bucket() -> None:
@@ -189,7 +207,12 @@ def get_bytes(key: str) -> bytes:
 
 
 def list_prefix(prefix: str) -> list[dict[str, Any]]:
-    response = _client().list_objects_v2(Bucket=get_settings().s3_bucket, Prefix=prefix)
+    # Paged by the store at a thousand keys: a wide run has more than that.
+    pages = (
+        _client()
+        .get_paginator("list_objects_v2")
+        .paginate(Bucket=get_settings().s3_bucket, Prefix=prefix)
+    )
     return [
         {
             "key": item["Key"],
@@ -197,5 +220,6 @@ def list_prefix(prefix: str) -> list[dict[str, Any]]:
             "size": item["Size"],
             "lastModified": item["LastModified"],
         }
-        for item in response.get("Contents", [])
+        for page in pages
+        for item in page.get("Contents", [])
     ]

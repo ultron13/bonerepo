@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+from plimsoll_contracts.scripts import GitRef
 
 
 class SlaMetric(StrEnum):
@@ -27,6 +31,27 @@ class SlaOperator(StrEnum):
 class SlaSeverity(StrEnum):
     ERROR = "ERROR"
     WARNING = "WARNING"
+
+
+LATENCY_METRICS = frozenset(
+    {SlaMetric.P50, SlaMetric.P90, SlaMetric.P95, SlaMetric.P99, SlaMetric.AVG}
+)
+# What a threshold is multiplied by to be compared with what is measured:
+# milliseconds, a ratio, and requests a second. The key "" is no unit at all.
+LATENCY_UNITS = {"": 1.0, "ms": 1.0, "s": 1000.0}
+RATIO_UNITS = {"": 1.0, "ratio": 1.0, "%": 0.01, "percent": 0.01}
+RATE_UNITS = {"": 1.0, "rps": 1.0, "tps": 1.0, "req/s": 1.0, "/s": 1.0, "rpm": 1 / 60}
+
+
+def unit_factor(metric: SlaMetric, unit: str | None) -> float | None:
+    """None when the unit does not measure the metric."""
+    if metric in LATENCY_METRICS:
+        units = LATENCY_UNITS
+    elif metric is SlaMetric.ERROR_RATE:
+        units = RATIO_UNITS
+    else:
+        units = RATE_UNITS
+    return units.get((unit or "").strip().lower())
 
 
 class WorkloadSpec(BaseModel):
@@ -65,8 +90,8 @@ class TestPlanSpec(BaseModel):
 
     script_repo_id: uuid.UUID = Field(alias="scriptRepoId", serialization_alias="scriptRepoId")
     # NULL means the repository's default ref; a SHA pins exactly.
-    pinned_ref: str | None = Field(
-        default=None, max_length=255, alias="pinnedRef", serialization_alias="pinnedRef"
+    pinned_ref: GitRef | None = Field(
+        default=None, alias="pinnedRef", serialization_alias="pinnedRef"
     )
     virtual_users: int = Field(
         default=1, ge=1, alias="virtualUsers", serialization_alias="virtualUsers"
@@ -82,12 +107,36 @@ class SlaRuleSpec(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     metric: SlaMetric
     # A transaction name, or null for the run as a whole.
-    entity: str | None = None
+    entity: str | None = Field(default=None, max_length=255)
     operator: SlaOperator
     threshold: float
     unit: str | None = Field(default=None, max_length=50)
     severity: SlaSeverity = SlaSeverity.ERROR
     enabled: bool = True
+
+
+def _measurable(rules: list[SlaRuleSpec] | None) -> list[SlaRuleSpec] | None:
+    """Checked where a rule is written, not where it is read: a stored rule must
+    stay readable, but a new one must mean something.
+
+    "error_rate < 1" is refused because it is true of every run there has ever
+    been. Whoever wrote it meant one per cent.
+    """
+    for rule in rules or []:
+        if unit_factor(rule.metric, rule.unit) is None:
+            raise ValueError(f"rule {rule.name!r}: {rule.unit!r} is not a unit of {rule.metric}")
+        if not math.isfinite(rule.threshold) or rule.threshold < 0:
+            raise ValueError(f"rule {rule.name!r}: the threshold must be a positive number")
+        ratio = rule.threshold * (unit_factor(rule.metric, rule.unit) or 1)
+        if rule.metric is SlaMetric.ERROR_RATE and ratio >= 1:
+            raise ValueError(
+                f"rule {rule.name!r}: an error rate is a ratio from 0 to 1; for a percentage "
+                "set the unit to '%'"
+            )
+    return rules
+
+
+SlaRules = Annotated[list[SlaRuleSpec], AfterValidator(_measurable)]
 
 
 class TestCreate(BaseModel):
@@ -97,7 +146,7 @@ class TestCreate(BaseModel):
     description: str | None = None
     configuration: WorkloadSpec
     plans: list[TestPlanSpec] = Field(min_length=1)
-    sla_rules: list[SlaRuleSpec] = Field(default_factory=list, alias="slaRules")
+    sla_rules: SlaRules = Field(default_factory=list, alias="slaRules")
     tags: list[str] = Field(default_factory=list)
 
 
@@ -111,7 +160,7 @@ class TestUpdate(BaseModel):
     description: str | None = None
     configuration: WorkloadSpec | None = None
     plans: list[TestPlanSpec] | None = Field(default=None, min_length=1)
-    sla_rules: list[SlaRuleSpec] | None = Field(default=None, alias="slaRules")
+    sla_rules: SlaRules | None = Field(default=None, alias="slaRules")
     tags: list[str] | None = None
 
 

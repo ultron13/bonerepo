@@ -1,0 +1,152 @@
+"""Whether a plan may send traffic where it says it will.
+
+Decided twice -- by the control plane when a run is requested, and by the agent
+where the traffic leaves -- from this one implementation. Two copies of a
+security rule are one copy and one bug.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from plimsoll_contracts.jmx import PROPERTY, VARIABLE, PlanSummary
+
+# A variable may be defined in terms of another; this stops a cycle.
+MAX_EXPANSIONS = 5
+
+HOSTNAME = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$")
+
+# Blocked from generator containers regardless of allowlist, so an entry that
+# would permit one is refused at write time rather than surprising a run.
+BLOCKED_NETWORKS = [
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("::/127"),
+    # IPv4 written as IPv6, which would otherwise step around the lines above.
+    ipaddress.ip_network("::ffff:0:0/96"),
+    ipaddress.ip_network("fe80::/10"),
+    # The AWS metadata service over IPv6.
+    ipaddress.ip_network("fd00:ec2::/32"),
+]
+BLOCKED_NAMES = {"localhost", "metadata.google.internal", "metadata"}
+
+
+def is_cidr(value: str) -> bool:
+    if "/" not in value:
+        return False
+    try:
+        ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
+def is_address(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
+def is_plain_hostname(host: str) -> bool:
+    last = host.rsplit(".", 1)[-1]
+    numeric = last.isdigit() or last.startswith("0x")
+    return bool(HOSTNAME.match(host)) and not numeric
+
+
+def is_blocked(host: str) -> bool:
+    """Loopback, link-local, and metadata hosts, whatever the allowlist says: a
+    suffix rule such as ".internal" must not reach one by covering it."""
+    if host in BLOCKED_NAMES or host.endswith(".localhost"):
+        return True
+    return is_address(host) and any(
+        ipaddress.ip_address(host) in network for network in BLOCKED_NETWORKS
+    )
+
+
+def matches_allowlist(host: str, entries: list[str]) -> bool:
+    """Matched on the host as written in the plan.
+
+    No DNS resolution here: resolving at admission would open exactly the
+    repoint window the agent's second check exists to close.
+    """
+    candidate = host.strip().lower().removeprefix("[").removesuffix("]").removesuffix(".")
+    if not candidate or is_blocked(candidate):
+        return False
+    # Anything but a plain name or address -- "evil.com/x.example.com", or
+    # "127.1", which resolvers accept as loopback -- means something different
+    # to whatever connects than it does here.
+    if not is_address(candidate) and not is_plain_hostname(candidate):
+        return False
+
+    for entry in entries:
+        rule = entry.strip().lower()
+        if is_cidr(rule):
+            if is_address(candidate) and ipaddress.ip_address(candidate) in ipaddress.ip_network(
+                rule, strict=False
+            ):
+                return True
+        elif rule.startswith("."):
+            suffix = rule.removeprefix(".")
+            if candidate == suffix or candidate.endswith(f".{suffix}"):
+                return True
+        elif candidate == rule:
+            return True
+    return False
+
+
+def resolve_host(host: str, summary: PlanSummary, stored: Mapping[str, str]) -> str | None:
+    """The host JMeter will connect to, or None when only the run will know.
+
+    None is a refusal: a host nobody can name cannot be checked.
+    """
+
+    def variable(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name in summary.runtime:
+            return match.group(0)
+        return summary.defined.get(name, stored.get(name, match.group(0)))
+
+    def prop(match: re.Match[str]) -> str:
+        return stored.get(match.group(1)) or (match.group(2) or "").strip() or match.group(0)
+
+    resolved = host.strip()
+    for _ in range(MAX_EXPANSIONS):
+        if "${" not in resolved:
+            return resolved
+        resolved = PROPERTY.sub(prop, VARIABLE.sub(variable, resolved))
+    return None if "${" in resolved else resolved
+
+
+@dataclass(frozen=True)
+class Judgement:
+    allowed: list[str] = field(default_factory=list)
+    rejected: list[str] = field(default_factory=list)
+    unresolved: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        """Naming nothing is not permission: there is no permit-all state."""
+        return bool(self.allowed) and not self.rejected and not self.unresolved
+
+
+def judge(summary: PlanSummary, stored: Mapping[str, str], allowlist: list[str]) -> Judgement:
+    allowed: set[str] = set()
+    rejected: set[str] = set()
+    unresolved: set[str] = set()
+    for target in summary.targets:
+        resolved = resolve_host(target.host, summary, stored)
+        if resolved is None:
+            unresolved.add(target.host)
+        elif matches_allowlist(resolved, allowlist):
+            allowed.add(resolved)
+        else:
+            rejected.add(
+                resolved if resolved == target.host else f"{resolved} (from {target.host})"
+            )
+    return Judgement(sorted(allowed), sorted(rejected), sorted(unresolved))

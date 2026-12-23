@@ -20,8 +20,10 @@ attacker a denial of service wearing a security badge.
 from __future__ import annotations
 
 import hashlib
+import time
 
 from fastapi import Request
+from redis.exceptions import RedisError
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.errors import PlimsollError
@@ -50,7 +52,9 @@ def client_address(request: Request) -> str:
     if get_settings().trust_proxy_headers:
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            # The last entry is the one our own proxy appended. Everything
+            # before it arrived from the client, who can write what they like.
+            return forwarded.rsplit(",", 1)[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -100,3 +104,27 @@ async def record_success(identifier: str) -> None:
     at other accounts says nothing about the guessing.
     """
     await get_bus().client.delete(_identifier_key(identifier))
+
+
+async def refuse_if_over_rate(bucket: str, subject: str, limit: int) -> None:
+    """At most `limit` calls a minute for one caller.
+
+    Lets the call through when Redis is away: the API already reports itself
+    not ready, and refusing everyone would turn a blip into an outage.
+    """
+    minute = int(time.time()) // 60
+    key = f"rate:{bucket}:{subject}:{minute}"
+    try:
+        async with get_bus().client.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, 120)
+            count = int((await pipe.execute())[0])
+    except (RedisError, OSError):
+        return
+    if count > limit:
+        wait = 60 - int(time.time()) % 60
+        raise PlimsollError(
+            ErrorCode.RATE_LIMITED,
+            f"More than {limit} requests in a minute. Try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )

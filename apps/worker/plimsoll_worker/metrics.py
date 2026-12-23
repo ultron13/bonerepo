@@ -9,6 +9,7 @@ dropping it is the merge.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,6 +18,7 @@ import sqlalchemy as sa
 from hdrh.histogram import HdrHistogram
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.messaging import ERRORS_KIND, Delivery
 from plimsoll_contracts.metrics import (
     MetricKind,
     decode_sketch,
@@ -24,6 +26,8 @@ from plimsoll_contracts.metrics import (
     new_sketch,
     to_bytes,
 )
+
+logger = logging.getLogger(__name__)
 
 METRIC_NAME = "transaction.duration"
 ENTITY_TYPE = "transaction"
@@ -41,6 +45,7 @@ class MergedWindow:
     maximum: int
     total: int
     sketch: HdrHistogram
+    controller: bool = False
 
 
 def merge_batch(messages: list[dict[str, str]]) -> list[MergedWindow]:
@@ -61,6 +66,7 @@ def merge_batch(messages: list[dict[str, str]]) -> list[MergedWindow]:
                 maximum=0,
                 total=0,
                 sketch=new_sketch(),
+                controller=bool(message.get("controller")),
             )
         row.sketch.add(decode_sketch(message["sketch"]))
         row.count += int(message["count"])
@@ -69,6 +75,46 @@ def merge_batch(messages: list[dict[str, str]]) -> list[MergedWindow]:
         row.minimum = min(row.minimum, int(message["min"]))
         row.maximum = max(row.maximum, int(message["max"]))
     return list(merged.values())
+
+
+def windows_in(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The metric windows, without any that cannot be read. One bad message
+    must not take the rest of its batch with it."""
+    readable = []
+    for message in messages:
+        if message.get("kind") == ERRORS_KIND:
+            continue
+        try:
+            merge_batch([message])
+        except Exception:
+            logger.warning("dropping an unreadable metric window for run %s", message.get("runId"))
+            continue
+        readable.append(message)
+    return readable
+
+
+async def unseen(
+    session: AsyncSession, org_id: uuid.UUID, deliveries: list[Delivery]
+) -> list[dict[str, str]]:
+    """The messages not merged before, claiming them in the same step.
+
+    A frame can arrive twice -- resent by an agent that lost its connection
+    before the acknowledgement, or read again after a worker died -- and the
+    receipt is the same both times.
+    """
+    fresh = []
+    for delivery in deliveries:
+        receipt = delivery.payload.get("receipt") or f"delivery:{delivery.id}"
+        claimed = await session.scalar(
+            sa.text(
+                "INSERT INTO metric_receipts (receipt, organization_id) VALUES (:receipt, :org) "
+                "ON CONFLICT (receipt) DO NOTHING RETURNING receipt"
+            ),
+            {"receipt": receipt[:255], "org": org_id},
+        )
+        if claimed is not None:
+            fresh.append(delivery.payload)
+    return fresh
 
 
 async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedWindow]:
@@ -80,10 +126,8 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
     inside the same transaction. Replacing would discard the other generator's
     samples; appending is what the unique index now forbids.
 
-    Merging a redelivered batch does over-count, and the alternative -- keying
-    on the delivery -- costs a second table. The window this leaves open is a
-    worker dying between the write and the acknowledgement, and the reporting
-    error it produces is bounded by one batch.
+    Because merging adds, the caller passes only what `unseen` returned, in this
+    same transaction.
 
     Returns what is now stored for each key, not what arrived. A window can be
     written more than once -- samples belonging to it may be read after it was
@@ -125,6 +169,7 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
                 "min": minimum,
                 "max": maximum,
                 "total": total,
+                "controller": row.controller,
             }
         )
         parameters = {
@@ -153,6 +198,7 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
                 maximum=maximum,
                 total=total,
                 sketch=merged,
+                controller=row.controller,
             )
         )
         if existing is None:

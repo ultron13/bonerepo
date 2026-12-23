@@ -6,12 +6,11 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.errors import PlimsollError
-from plimsoll_api.git.client import GitAccess
+from plimsoll_api.git.client import GitAccess, repository_host
 from plimsoll_api.repositories import credentials as credentials_repo
 from plimsoll_api.repositories import script_repos as repo
-from plimsoll_api.security.secrets import get_key_provider
 from plimsoll_api.security.tokens import AccessClaims
-from plimsoll_api.services import audit
+from plimsoll_api.services import audit, credentials
 from plimsoll_api.services import projects as projects_service
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.scripts import ScriptRepoCreate, ScriptRepoUpdate
@@ -29,12 +28,7 @@ async def create(
     # repository is written against an identifier the caller cannot see.
     await projects_service.require(session, project_id)
     if body.credential_id is not None:
-        if await credentials_repo.get(session, body.credential_id) is None:
-            raise PlimsollError(
-                ErrorCode.VALIDATION_FAILED,
-                "No such credential.",
-                {"credentialId": str(body.credential_id)},
-            )
+        await credentials.bind_to_host(session, body.credential_id, repository_host(body.repo_url))
 
     row = await repo.insert(
         session,
@@ -80,8 +74,9 @@ async def update(
     if not changes:
         return current
     if changes.get("credential_id") is not None:
-        if await credentials_repo.get(session, changes["credential_id"]) is None:
-            raise PlimsollError(ErrorCode.VALIDATION_FAILED, "No such credential.")
+        await credentials.bind_to_host(
+            session, changes["credential_id"], repository_host(current.repo_url)
+        )
 
     row = await repo.update(session, repo_id, changes)
     await audit.record(
@@ -121,8 +116,16 @@ async def access_for(session: AsyncSession, row: Any) -> GitAccess:
         raise PlimsollError(
             ErrorCode.VALIDATION_FAILED, "The repository's credential no longer exists."
         )
+    host = repository_host(row.repo_url)
+    if material.allowed_host is None:
+        await credentials.bind_to_host(session, row.credential_id, host)
+    elif material.allowed_host != host:
+        raise PlimsollError(
+            ErrorCode.VALIDATION_FAILED,
+            f"The repository's credential is for {material.allowed_host}, not {host}.",
+        )
     return GitAccess(
         url=row.repo_url,
         kind=material.kind,
-        secret=get_key_provider().decrypt(material.ciphertext, material.key_ref),
+        secret=credentials.reveal(material),
     )

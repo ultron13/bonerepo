@@ -16,6 +16,7 @@ from plimsoll_contracts.performance_tests import (
     SlaOperator,
     SlaRuleSpec,
     SlaSeverity,
+    unit_factor,
 )
 from plimsoll_contracts.results import RunMetricsResponse, TransactionSummary
 
@@ -69,30 +70,14 @@ def _from_transaction(metric: SlaMetric, item: TransactionSummary) -> float | No
     }.get(metric)
 
 
-def _run_level(metric: SlaMetric, summary: RunMetricsResponse) -> float | None:
-    """Whole-run values, weighted by what actually happened.
-
-    An error rate is total errors over total samples, never the mean of each
-    transaction's rate: transactions do not carry equal weight, and averaging
-    rates would let a rare transaction outvote a common one.
-    """
-    if metric is SlaMetric.ERROR_RATE:
-        if not summary.total_samples:
-            return None
-        return summary.total_errors / summary.total_samples
-    if metric is SlaMetric.THROUGHPUT:
-        return sum(item.throughput for item in summary.transactions) or None
-    # A run-wide percentile would need the run's merged sketch rather than a
-    # summary, so a percentile rule has to name the transaction it means.
-    return None
-
-
 def _actual(rule: SlaRuleSpec, summary: RunMetricsResponse) -> tuple[float | None, str]:
     if rule.entity is None:
-        value = _run_level(rule.metric, summary)
-        if value is None:
-            return None, f"No run-level data for {rule.metric}; name a transaction."
-        return value, ""
+        # The whole run, from every request's merged distribution -- never from
+        # each transaction's own figure, which would let a rare one outvote a
+        # common one.
+        if summary.overall is None:
+            return None, "The run recorded no samples."
+        return _from_transaction(rule.metric, summary.overall), ""
 
     match = next((item for item in summary.transactions if item.transaction == rule.entity), None)
     if match is None:
@@ -103,16 +88,28 @@ def _actual(rule: SlaRuleSpec, summary: RunMetricsResponse) -> tuple[float | Non
     return value, ""
 
 
+def _broken(rule: SlaRuleSpec) -> Verdict:
+    return Verdict.WARNING if rule.severity is SlaSeverity.WARNING else Verdict.FAIL
+
+
 def evaluate(rules: list[SlaRuleSpec], summary: RunMetricsResponse, *, degraded: bool) -> SlaResult:
     outcomes: list[RuleOutcome] = []
+    unmeasured = Verdict.PASS
     for rule in rules:
         if not rule.enabled:
             continue
 
         actual, reason = _actual(rule, summary)
+        factor = unit_factor(rule.metric, rule.unit)
+        threshold = rule.threshold * (factor or 1.0)
+        if factor is None:
+            actual, reason = None, f"{rule.unit!r} is not a unit of {rule.metric}."
         if actual is None:
-            # Absent is not satisfied. Reporting a pass would say the threshold
-            # held when nothing was ever measured against it.
+            # Absent is not satisfied. A gate that opens when it cannot see is
+            # not a gate, so a rule nothing was measured against counts as
+            # broken, at its own severity. SKIPPED is kept on the rule itself
+            # to say why.
+            unmeasured = max(unmeasured, _broken(rule))
             outcomes.append(
                 RuleOutcome(
                     name=rule.name,
@@ -127,12 +124,8 @@ def evaluate(rules: list[SlaRuleSpec], summary: RunMetricsResponse, *, degraded:
             )
             continue
 
-        held = _COMPARISONS[rule.operator](actual, rule.threshold)
-        verdict = (
-            Verdict.PASS
-            if held
-            else (Verdict.WARNING if rule.severity is SlaSeverity.WARNING else Verdict.FAIL)
-        )
+        held = _COMPARISONS[rule.operator](actual, threshold)
+        verdict = Verdict.PASS if held else _broken(rule)
         outcomes.append(
             RuleOutcome(
                 name=rule.name,
@@ -142,16 +135,19 @@ def evaluate(rules: list[SlaRuleSpec], summary: RunMetricsResponse, *, degraded:
                 threshold=rule.threshold,
                 actual=actual,
                 verdict=verdict,
-                detail=("" if held else f"{actual} is not {rule.operator} {rule.threshold}"),
+                detail=("" if held else f"{actual:g} is not {rule.operator} {threshold:g}"),
             )
         )
 
-    outcome = max((item.verdict for item in outcomes), default=Verdict.PASS)
-    # SKIPPED is worse than PASS for ordering the list, but it is not itself a
-    # failing run: nothing was measured, so nothing was violated.
-    if outcome is Verdict.SKIPPED:
-        outcome = Verdict.PASS
+    judged = [item.verdict for item in outcomes if item.verdict is not Verdict.SKIPPED]
+    outcome = max([unmeasured, *judged])
     detail = ""
+
+    if not summary.total_samples:
+        # Whatever the rules say, a run that sent nothing proved nothing.
+        return SlaResult(
+            outcome=Verdict.FAIL, detail="The run recorded no samples.", rules=outcomes
+        )
 
     if degraded:
         # The run generated less load than planned, so its numbers describe a

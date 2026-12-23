@@ -6,10 +6,12 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import api_keys as api_keys_repo
 from plimsoll_api.security.api_keys import fingerprint, looks_like_a_key
+from plimsoll_api.security.throttle import refuse_if_over_rate
 from plimsoll_api.security.tokens import AccessClaims, TokenError, decode_access_token
 from plimsoll_contracts.errors import ErrorCode
 
@@ -64,7 +66,15 @@ async def _principal_for_key(presented: str) -> AccessClaims:
     )
 
 
-CurrentPrincipal = Annotated[AccessClaims, Depends(current_principal)]
+async def rate_limited_principal(
+    principal: Annotated[AccessClaims, Depends(current_principal)],
+) -> AccessClaims:
+    subject = principal.user_id or principal.api_key_id
+    await refuse_if_over_rate("api", str(subject), get_settings().requests_per_minute)
+    return principal
+
+
+CurrentPrincipal = Annotated[AccessClaims, Depends(rate_limited_principal)]
 
 
 async def tenant_session(principal: CurrentPrincipal) -> AsyncIterator[AsyncSession]:

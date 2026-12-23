@@ -12,7 +12,7 @@ from pathlib import Path
 
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.git.client import GitAccess, GitError, fetch_plan, resolve_ref
-from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan
+from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan_file
 from plimsoll_api.plans.manifest import Manifest, ManifestError, parse_manifest
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.scripts import (
@@ -81,6 +81,18 @@ def _unresolved_targets(summary: PlanSummary, plan_path: str) -> list[Finding]:
         )
         for target in summary.targets
         if "${" in target.host
+    ]
+
+
+def _risky_elements(summary: PlanSummary, plan_path: str) -> list[Finding]:
+    return [
+        _warning(
+            "RISKY_ELEMENT",
+            f"{element.testclass} {element.name!r} {element.reason}. The target policy "
+            "cannot check what it reaches; only generator isolation contains it.",
+            plan_path,
+        )
+        for element in summary.risky
     ]
 
 
@@ -157,11 +169,25 @@ async def run(access: GitAccess, plan_path: str, ref: str) -> VerifyReport:
                 )
             else:
                 try:
-                    summary = parse_plan(plan_file.read_text(errors="replace"))
+                    summary = parse_plan_file(plan_file, root)
                 except PlanParseError as exc:
                     findings.append(_error("PLAN_UNPARSEABLE", str(exc), plan_path))
                 else:
                     findings.extend(_unresolved_targets(summary, plan_path))
+                    findings.extend(_risky_elements(summary, plan_path))
+                    findings.extend(
+                        _error("WORKLOAD_NOT_WIRED", problem, plan_path)
+                        for problem in summary.workload_problems
+                    )
+                    if not summary.reads_duration:
+                        findings.append(
+                            _warning(
+                                "DURATION_NOT_WIRED",
+                                "The plan does not read ${__P(duration)}. The run is stopped at "
+                                "its duration anyway, rather than winding down by itself.",
+                                plan_path,
+                            )
+                        )
 
                 manifest_file = _find_manifest(root, plan_path)
                 # A manifest is optional: a repository needing nothing beyond
