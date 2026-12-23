@@ -12,6 +12,7 @@ members = [
     "plimsoll",
     "plimsoll-agent",
     "plimsoll-api",
+    "plimsoll-cli",
     "plimsoll-contracts",
     "plimsoll-executor-sdk",
     "plimsoll-worker",
@@ -1490,6 +1491,7 @@ dev = [
     { name = "httpx" },
     { name = "mypy" },
     { name = "plimsoll-agent" },
+    { name = "plimsoll-cli" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1514,6 +1516,7 @@ dev = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "mypy", specifier = ">=1.10" },
     { name = "plimsoll-agent", editable = "apps/agent" },
+    { name = "plimsoll-cli", editable = "packages/cli" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.1" },
     { name = "pytest", specifier = ">=8.2" },
     { name = "pytest-asyncio", specifier = ">=0.23" },
@@ -1590,6 +1593,17 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
+
+[[package]]
+name = "plimsoll-cli"
+version = "0.1.0"
+source = { editable = "packages/cli" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.27" }]
 
 [[package]]
 name = "plimsoll-contracts"

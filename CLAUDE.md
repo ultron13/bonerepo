@@ -25,6 +25,7 @@ apps/
 packages/
   contracts/      Pydantic models + generated TypeScript types
   executor-sdk/   Executor plugin interface
+  cli/            `plimsoll`, the command pipelines run
 images/
   generator/      Container image: JMeter + agent
   demo-target/    Sample system under test for the seeded demo

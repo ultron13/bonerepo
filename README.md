@@ -186,7 +186,8 @@ curl -s -H "$AUTH" "http://localhost:8000/api/v1/runs/$RUN" \
 ```
 
 The `Idempotency-Key` is what a pipeline sends so that a retried step does not
-start a second load test.
+start a second load test. In a pipeline, use [the `plimsoll` command](docs/cli.md)
+rather than `curl`: it starts the run, waits, and exits with the result.
 
 If preflight fails, no run is created: the answer is `422 TEST_NOT_RUNNABLE`
 carrying every failing check, the same list `validate` returns.
@@ -285,6 +286,7 @@ curl -sX POST -H "$AUTH" \
 | [API](docs/architecture/06-api.md) | REST and WebSocket surface |
 | [Script repositories](docs/architecture/07-script-repos.md) | The contract for the repo holding your `.jmx` plans |
 | [Decision records](docs/adr/) | Why things are the way they are |
+| [Pipelines](docs/cli.md) | The `plimsoll` command and its exit codes |
 | [Roadmap](docs/roadmap.md) | Scope per release |
 
 ## Contributing

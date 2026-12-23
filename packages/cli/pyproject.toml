@@ -1,0 +1,21 @@
+[project]
+name = "plimsoll-cli"
+version = "0.1.0"
+description = "Start a Plimsoll load test from a pipeline and gate on the result."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+# One dependency. This is installed on somebody's build machine on every build,
+# so it does not bring the server's packages with it: it reads the JSON the API
+# documents, and a test holds it to the contract.
+dependencies = ["httpx>=0.27"]
+
+[project.scripts]
+plimsoll = "plimsoll_cli.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["plimsoll_cli"]

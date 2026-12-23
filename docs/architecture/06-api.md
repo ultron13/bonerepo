@@ -388,15 +388,13 @@ pinned commit as check runs — see [script repositories](07-script-repos.md).
 ## CLI
 
 ```bash
-plimsoll login
-plimsoll test run <test>        # honours --wait and exits non-zero on SLA failure
-plimsoll run status <run>
+plimsoll test run <test> --wait   # exits with the result
 plimsoll run wait <run>
-plimsoll report download <run>
 ```
 
 The CLI is an API client with no special privileges. `plimsoll test run --wait`
-is the single command a pipeline needs.
+is the single command a pipeline needs; [the guide](../cli.md) has the exit codes.
+`login`, `run status` and `report download` are planned.
 
 ## Rate limits
 
