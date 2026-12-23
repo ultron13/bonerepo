@@ -1,0 +1,205 @@
+# Publishes the images, and only ever for a version tag on main:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# A pull request that touches any of this rehearses it instead: the same build,
+# scan and publish script, against a registry that lives as long as the job.
+#
+# Nothing that builds holds the permission to publish. Building runs code from
+# several hundred dependencies; publishing runs none of it.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release.sh
+      - infrastructure/docker/*.Dockerfile
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Ready to release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Which version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(sed -n 's/^version: *//p' infrastructure/kubernetes/plimsoll/Chart.yaml)"
+          fi
+          ./scripts/release.sh check "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A tag can be put on any commit. Only one that is on main, and that main's
+      # own checks passed, is worth giving a version to.
+      - name: The commit is on main and its checks passed
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_SHA is not on main"; exit 1; }
+          for workflow in ci.yml security.yml; do
+            passed="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
+              -f head_sha="$GITHUB_SHA" -f branch=main -f event=push -f status=success --jq .total_count)"
+            [ "$passed" -gt 0 ] \
+              || { echo "::error::$workflow has not passed on main for $GITHUB_SHA"; exit 1; }
+          done
+
+  build:
+    name: Build and scan
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        component: [api, web, generator]
+    env:
+      IMAGE: ghcr.io/ultron13/plimsoll-${{ matrix.component }}:${{ needs.gate.outputs.version }}
+      COMPONENT: ${{ matrix.component }}
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: ./scripts/release.sh build "$VERSION" "$COMPONENT"
+
+      - name: Scan
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Bill of materials
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          format: cyclonedx
+          output: ${{ matrix.component }}.cdx.json
+
+      - name: Keep exactly what was scanned
+        run: docker save -o "$COMPONENT.tar" "$IMAGE"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-${{ matrix.component }}
+          path: |
+            ${{ matrix.component }}.tar
+            ${{ matrix.component }}.cdx.json
+          if-no-files-found: error
+          retention-days: 3
+
+  rehearse:
+    name: Rehearse publishing
+    if: github.event_name != 'push'
+    needs: [gate, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      registry:
+        image: registry:3.0.0
+        ports: ["5000:5000"]
+    env:
+      REGISTRY: localhost:5000/rehearsal
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Publish to a registry that is about to disappear
+        run: |
+          export COSIGN_PASSWORD="$(openssl rand -hex 16)" COSIGN_KEY="$RUNNER_TEMP/cosign.key"
+          (cd "$RUNNER_TEMP" && cosign generate-key-pair)
+          ./scripts/release.sh publish "$VERSION" release
+          echo "== Again, as after a release that stopped half way"
+          ./scripts/release.sh publish "$VERSION" release
+
+      - name: A published version cannot be replaced
+        run: |
+          docker pull -q "$REGISTRY/plimsoll-web:$VERSION"
+          before="$(docker image inspect -f '{{.Id}}' "$REGISTRY/plimsoll-web:$VERSION")"
+          printf 'FROM %s\nLABEL changed=yes\n' "$REGISTRY/plimsoll-web:$VERSION" \
+            | docker build -q --provenance=false -t "ghcr.io/ultron13/plimsoll-web:$VERSION" -
+          mkdir changed && cp release/* changed/
+          docker save -o changed/web.tar "ghcr.io/ultron13/plimsoll-web:$VERSION"
+          if ./scripts/release.sh publish "$VERSION" changed 2> refusal; then
+            echo "::error::A different image replaced a published version"; exit 1
+          fi
+          cat refusal
+          grep -q "is already published" refusal
+          docker pull -q "$REGISTRY/plimsoll-web:$VERSION"
+          [ "$(docker image inspect -f '{{.Id}}' "$REGISTRY/plimsoll-web:$VERSION")" = "$before" ]
+
+  publish:
+    name: Publish
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [gate, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Give this environment a required reviewer in the repository's settings and
+    # every release waits here for a person.
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      # Signing without a key: the signature names this workflow and this tag.
+      id-token: write
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+
+      - name: Push, sign, attest, verify
+        run: ./scripts/release.sh publish "$VERSION" release

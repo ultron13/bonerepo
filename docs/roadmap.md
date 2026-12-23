@@ -46,7 +46,7 @@ a test, allowing targets, storing secrets, starting a run, and reading it.
 
 A Kubernetes runtime and a Helm chart exist ahead of schedule. CI completes a run
 through both on a throwaway cluster; neither has carried real traffic, and the
-images they need are not published yet. See
+images they need are [not published yet](releasing.md). See
 [the chart's README](../infrastructure/kubernetes/README.md).
 
 ### Explicitly out of v0.1

@@ -14,6 +14,15 @@ description: "Work on Docker images, compose, GitHub Actions, the Helm chart, re
 - The migration job alone holds the owner's database URL.
 - `make chart-test` installs the chart in a throwaway cluster and runs a load test through it. Run it, or let CI, before saying that a chart change works. Reading YAML is not a test.
 
+## Releasing
+
+`docs/releasing.md` is the procedure. What must stay true:
+
+- Only a version tag on a commit that passed on `main` publishes. Pushing one is publishing: do it only when the owner asked for that release.
+- The job that builds cannot publish, and the job that publishes builds nothing. It pushes the very image that was scanned.
+- A published version is never replaced, and there is no `latest`.
+- A change to any of this is rehearsed by the pull request that makes it.
+
 ## Data
 
 - `make backup` saves roles, database and objects. `make restore-drill` proves they restore, with row-level security intact. The credential key is **not** in the backup, and stored secrets are unreadable without it.
