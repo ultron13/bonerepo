@@ -27,7 +27,7 @@ WEB_E2E := docker run --rm --network host --add-host idp-fixture:127.0.0.1 -u "$
 
 test:
 	$(UV) pytest apps/api/tests/unit apps/worker/tests/unit apps/agent/tests/unit \
-	  packages/executor-sdk/tests packages/contracts/python/tests -v
+	  packages/executor-sdk/tests packages/contracts/python/tests packages/cli/tests -v
 
 lint:
 	$(UV) ruff check .

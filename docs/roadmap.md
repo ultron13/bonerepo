@@ -65,9 +65,9 @@ The release that makes the platform useful in a pipeline.
 
 First, in this order, because each makes the ones after it worth more:
 
-1. `plimsoll test run --wait`, with separate exit codes for "too slow", "could
-   not run" and "inconclusive", and JUnit XML. A pipeline must not confuse a
-   slow release with a broken test.
+1. **Built, not yet released:** [`plimsoll test run --wait`](cli.md), with
+   separate exit codes for "too slow", "could not run" and "inconclusive", and
+   JUnit XML. A pipeline must not confuse a slow release with a broken test.
 2. Stop a run by itself when the target's error rate stays high.
 3. An inconclusive verdict when the generators, not the target, were the limit.
 4. A warning when a CSV file is copied to several generators, which then all use
@@ -89,7 +89,8 @@ The full list:
   ([execution plane](architecture/02-execution-plane.md))
 - Plan static analysis in `verify`: risky JMX elements flagged, with a
   per-organisation element policy ([security](architecture/05-security.md))
-- `plimsoll` CLI: `login`, `test run --wait`, `run status`, `run wait`
+- `plimsoll` CLI: `test run --wait` and `run wait` are built; `login` and
+  `run status` are not
 - `plimsoll plan lint` — plan hygiene checks, runnable as a pre-commit hook or
   CI step in the script repository and packaged as a GitHub Action
   ([script repositories](architecture/07-script-repos.md))

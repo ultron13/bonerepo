@@ -19,6 +19,7 @@ members = [
     "apps/agent",
     "packages/contracts/python",
     "packages/executor-sdk",
+    "packages/cli",
 ]
 
 [tool.uv.sources]
@@ -27,6 +28,7 @@ plimsoll-contracts = { workspace = true }
 plimsoll-worker = { workspace = true }
 plimsoll-agent = { workspace = true }
 plimsoll-executor-sdk = { workspace = true }
+plimsoll-cli = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -34,6 +36,8 @@ dev = [
     # not one of the root's runtime dependencies. It is installed here so the
     # test run can import it; `uv sync --no-dev` leaves it out.
     "plimsoll-agent",
+    # Runs on other people's build machines, never in an image.
+    "plimsoll-cli",
     "pytest>=8.2",
     "pytest-asyncio>=0.23",
     "ruff>=0.5",
@@ -73,6 +77,7 @@ known-first-party = [
     "plimsoll_worker",
     "plimsoll_agent",
     "plimsoll_executor",
+    "plimsoll_cli",
 ]
 
 [tool.mypy]
@@ -103,6 +108,7 @@ testpaths = [
     "apps/agent/tests",
     "packages/executor-sdk/tests",
     "packages/contracts/python/tests",
+    "packages/cli/tests",
 ]
 markers = ["integration: requires the make dev stack"]
 
@@ -116,6 +122,7 @@ source = [
     "apps/agent/plimsoll_agent",
     "packages/contracts/python/plimsoll_contracts",
     "packages/executor-sdk/plimsoll_executor",
+    "packages/cli/plimsoll_cli",
 ]
 omit = [
     # Schema history. A migration runs once against a real database and is

@@ -76,6 +76,7 @@ COPY apps/api/pyproject.toml apps/api/
 COPY apps/worker/pyproject.toml apps/worker/
 COPY packages/contracts/python/pyproject.toml packages/contracts/python/
 COPY packages/executor-sdk/pyproject.toml packages/executor-sdk/
+COPY packages/cli/pyproject.toml packages/cli/
 RUN uv sync --locked --no-dev --no-install-workspace --package plimsoll-agent
 
 COPY packages/contracts/python packages/contracts/python

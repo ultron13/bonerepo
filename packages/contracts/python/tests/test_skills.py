@@ -18,6 +18,7 @@ BASES = [
     ROOT / "packages/contracts/python",
     ROOT / "packages/contracts/python/plimsoll_contracts",
     ROOT / "packages/contracts/typescript/src",
+    ROOT / "packages/cli",
     ROOT / "apps/api/tests/integration",
     ROOT / "apps/web",
 ]

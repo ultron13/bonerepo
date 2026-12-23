@@ -59,7 +59,7 @@ jobs:
       - name: Unit tests
         run: |
           uv run pytest apps/api/tests/unit apps/worker/tests/unit apps/agent/tests/unit \
-            packages/executor-sdk/tests packages/contracts/python/tests -v
+            packages/executor-sdk/tests packages/contracts/python/tests packages/cli/tests -v
 
   integration:
     name: Integration
