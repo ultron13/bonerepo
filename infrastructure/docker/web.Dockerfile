@@ -20,6 +20,12 @@ RUN npm run build
 FROM node:24-alpine AS runtime
 WORKDIR /srv
 ENV NODE_ENV=production
+# The server is one node process. The package managers the base image brings
+# are never run, and come with vulnerabilities of their own.
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+              /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+              /usr/local/bin/yarn /usr/local/bin/yarnpkg
 # The standalone output carries only the files the server actually needs.
 COPY --from=build /srv/.next/standalone ./
 COPY --from=build /srv/.next/static ./.next/static

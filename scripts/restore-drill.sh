@@ -21,33 +21,46 @@ WORKSPACE="$(mktemp -d)"
 SCRATCH="restore_drill_$(date -u +%s)"
 trap 'rm -rf "$WORKSPACE"; $COMPOSE exec -T postgres psql -U postgres -c "DROP DATABASE IF EXISTS \"$SCRATCH\";" >/dev/null 2>&1 || true' EXIT
 
+query() {
+  $COMPOSE exec -T postgres psql -U postgres -d "$1" -tAc "$2" </dev/null 2>/dev/null || echo "ERROR"
+}
+
+checks=(
+  "test_runs:SELECT count(*) FROM test_runs"
+  "metrics:SELECT count(*) FROM performance_metrics"
+  "audit:SELECT count(*) FROM audit_logs"
+  "hypertables:SELECT count(*) FROM timescaledb_information.hypertables"
+  "policies:SELECT count(*) FROM pg_policies"
+  "retention:SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention'"
+  "authfns:SELECT count(*) FROM pg_proc WHERE proname LIKE 'auth\\_%' OR proname LIKE 'maintenance\\_%'"
+  "owners:SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'plimsoll_owner'"
+  "definers:SELECT count(*) FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE p.prosecdef AND r.rolname = 'plimsoll_auth'"
+)
+
+# A live database does not hold still for a drill: a run in progress is writing
+# while the dump is read. So it is counted on both sides of the backup, and the
+# copy has to hold at least what was there before and no more than what is there
+# after. On a quiet system the two are equal and so must the copy be.
+before=()
+for check in "${checks[@]}"; do before+=("$(query plimsoll "${check#*:}")"); done
+
 ./scripts/backup.sh "$WORKSPACE/backup" >/dev/null
 ./scripts/restore.sh "$WORKSPACE/backup" --into "$SCRATCH" >/dev/null
 
-query() {
-  $COMPOSE exec -T postgres psql -U postgres -d "$1" -tAc "$2" 2>/dev/null || echo "ERROR"
-}
+is_count() { [[ "$1" =~ ^[0-9]+$ ]]; }
 
 failures=0
-for check in \
-  "test_runs:SELECT count(*) FROM test_runs" \
-  "metrics:SELECT count(*) FROM performance_metrics" \
-  "audit:SELECT count(*) FROM audit_logs" \
-  "hypertables:SELECT count(*) FROM timescaledb_information.hypertables" \
-  "policies:SELECT count(*) FROM pg_policies" \
-  "retention:SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention'" \
-  "authfns:SELECT count(*) FROM pg_proc WHERE proname LIKE 'auth\\_%' OR proname LIKE 'maintenance\\_%'" \
-  "owners:SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'plimsoll_owner'" \
-  "definers:SELECT count(*) FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE p.prosecdef AND r.rolname = 'plimsoll_auth'"
-do
-  name="${check%%:*}"
-  sql="${check#*:}"
-  live="$(query plimsoll "$sql")"
+for index in "${!checks[@]}"; do
+  name="${checks[$index]%%:*}"
+  sql="${checks[$index]#*:}"
+  low="${before[$index]}"
   copy="$(query "$SCRATCH" "$sql")"
-  if [ "$live" = "$copy" ]; then
+  high="$(query plimsoll "$sql")"
+  if is_count "$low" && is_count "$copy" && is_count "$high" \
+    && [ "$copy" -ge "$low" ] && [ "$copy" -le "$high" ]; then
     printf '  ok       %-12s %s\n' "$name" "$copy"
   else
-    printf '  MISMATCH %-12s live=%s restored=%s\n' "$name" "$live" "$copy"
+    printf '  MISMATCH %-12s before=%s restored=%s after=%s\n' "$name" "$low" "$copy" "$high"
     failures=$((failures + 1))
   fi
 done
