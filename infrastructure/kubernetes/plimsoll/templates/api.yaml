@@ -14,6 +14,9 @@ spec:
         {{- include "plimsoll.labels" . | nindent 8 }}
         app.kubernetes.io/component: api
     spec:
+      # Longer than the server is given to finish what it is answering.
+      terminationGracePeriodSeconds: 40
+      automountServiceAccountToken: false
       {{- include "plimsoll.podSecurity" . | nindent 6 }}
       containers:
         - name: api
@@ -23,6 +26,10 @@ spec:
             - { name: http, containerPort: 8000 }
           env:
             {{- include "plimsoll.env" . | nindent 12 }}
+          # Traffic keeps arriving for a moment after a pod is told to go.
+          lifecycle:
+            preStop:
+              exec: { command: ["sleep", "5"] }
           # Distinct probes on purpose. Readiness takes the pod out of the
           # service while it cannot serve; liveness restarts it. Using the
           # same check for both turns a slow dependency into a restart loop,
@@ -30,6 +37,7 @@ spec:
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5
+            timeoutSeconds: 5
           livenessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 15

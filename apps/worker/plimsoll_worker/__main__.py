@@ -580,6 +580,7 @@ def _rule(item: RuleOutcome) -> dict[str, Any]:
         "entity": item.entity,
         "operator": item.operator,
         "threshold": item.threshold,
+        "unit": item.unit,
         "actual": item.actual,
         "verdict": item.verdict.name,
         "detail": item.detail,

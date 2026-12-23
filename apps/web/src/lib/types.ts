@@ -62,6 +62,7 @@ export interface SlaRuleOutcome {
   entity: string | null;
   operator: string;
   threshold: number;
+  unit?: string | null;
   actual: number | null;
   verdict: "PASS" | "WARNING" | "FAIL" | "SKIPPED";
   detail: string;

@@ -41,6 +41,9 @@ class RuleOutcome:
     actual: float | None
     verdict: Verdict
     detail: str
+    # What the threshold was written in. `actual` stays in the measured unit --
+    # milliseconds, a ratio, or requests a second -- for whoever computes with it.
+    unit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,22 @@ def _broken(rule: SlaRuleSpec) -> Verdict:
     return Verdict.WARNING if rule.severity is SlaSeverity.WARNING else Verdict.FAIL
 
 
+WORDS = {
+    SlaOperator.LT: "under",
+    SlaOperator.LTE: "at most",
+    SlaOperator.GT: "over",
+    SlaOperator.GTE: "at least",
+}
+
+
+def _explain(rule: SlaRuleSpec, actual: float, factor: float) -> str:
+    """In the unit the rule was written in: "1.1%, and must be under 1%"."""
+    unit = (rule.unit or "").strip()
+    return (
+        f"{actual / factor:.4g}{unit}, and must be {WORDS[rule.operator]} {rule.threshold:g}{unit}"
+    )
+
+
 def evaluate(rules: list[SlaRuleSpec], summary: RunMetricsResponse, *, degraded: bool) -> SlaResult:
     outcomes: list[RuleOutcome] = []
     unmeasured = Verdict.PASS
@@ -120,6 +139,7 @@ def evaluate(rules: list[SlaRuleSpec], summary: RunMetricsResponse, *, degraded:
                     actual=None,
                     verdict=Verdict.SKIPPED,
                     detail=reason,
+                    unit=rule.unit,
                 )
             )
             continue
@@ -135,7 +155,8 @@ def evaluate(rules: list[SlaRuleSpec], summary: RunMetricsResponse, *, degraded:
                 threshold=rule.threshold,
                 actual=actual,
                 verdict=verdict,
-                detail=("" if held else f"{actual:g} is not {rule.operator} {threshold:g}"),
+                detail="" if held else _explain(rule, actual, factor or 1.0),
+                unit=rule.unit,
             )
         )
 

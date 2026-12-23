@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill
+.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test
 
 UV := uv run
 # The group that owns the Docker socket, read where it is known rather than
@@ -119,3 +119,8 @@ contracts:
 	  "mkdir -p packages/contracts/typescript/src && \
 	   npx --yes openapi-typescript@7 /host-tmp/plimsoll-openapi.json \
 	   -o packages/contracts/typescript/src/generated.ts"
+
+# The Helm chart, in a cluster made for it and deleted after. Beyond Docker it
+# needs kind, helm and kubectl.
+chart-test:
+	./infrastructure/kubernetes/test/run.sh

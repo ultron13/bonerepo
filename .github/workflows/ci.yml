@@ -104,3 +104,27 @@ jobs:
         run: |
           docker compose -f infrastructure/docker/docker-compose.yml ps -a
           docker compose -f infrastructure/docker/docker-compose.yml logs --tail 300
+
+  chart:
+    name: Chart on a cluster
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.29"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --locked
+
+      - name: Install kind
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+
+      - name: Install the chart and run a load test through it
+        run: make chart-test
