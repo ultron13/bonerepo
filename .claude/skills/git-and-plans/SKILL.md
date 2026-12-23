@@ -1,0 +1,25 @@
+---
+name: git-and-plans
+description: "Change how Plimsoll reads script repositories, resolves Git refs, parses JMeter .jmx plans or plimsoll.yaml manifests, builds bundles, or validates a test before it runs."
+---
+
+# Repositories and plans
+
+- `git/client.py` fetches; `plimsoll_contracts/jmx.py` parses; `plans/manifest.py` reads `plimsoll.yaml`; `services/preflight.py` decides whether a test can run.
+- There is **one** plan parser. Preflight and the agent must read a plan the same way, or a run passes the check and does something else.
+
+## Git
+
+- Match refs exactly: `main` must not resolve to `aaa/main`. Annotated tags peel to their commit.
+- The remote is hostile. Resolve and check the address, pin it, and bound time and size. `PLIMSOLL_GIT_ALLOWED_HOSTS` is how a private server is permitted.
+- No credentials in a URL, an error, or a process list.
+- A run pins a commit SHA. A branch moving afterwards changes nothing.
+
+## Plans
+
+- Handle: disabled elements and their children, variables from user-defined variables, CSV files and extractors, `${__P(name,default)}`, a full URL in the path field, HTTP defaults, and proxies.
+- `WORKLOAD_WIRED` fails a plan whose thread group ignores the workload, because it would run its own user count while the report claims the requested one.
+- Preflight runs every check and returns every finding, never just the first.
+- Parse XML safely, and limit its size.
+
+A parser change needs a real plan fixture in the tests, not only a fragment.

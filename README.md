@@ -18,21 +18,21 @@
 > project measures.
 
 > [!WARNING]
-> **Pre-alpha.** This repository currently contains the specification and no
-> implementation. Nothing here runs yet. See [the roadmap](docs/roadmap.md) for
-> what is being built and in what order.
+> **Pre-alpha.** The v0.1 path works end to end: a test in Git runs across
+> generator containers and comes back with merged percentiles and a verdict. It
+> has not been run in production, and nobody outside the project has reviewed
+> its security. See [the roadmap](docs/roadmap.md) for what is missing.
 
 ## What it is
 
 Load-generation engines are a solved problem — JMeter, k6, Gatling, and Locust
-are all excellent. What is still missing from the open-source world is the layer
-*above* them: the shared control plane that teams actually run a performance
-practice on.
+are all excellent. The layer *above* them gets less attention: the shared
+control plane that teams run a performance practice on.
 
 Plimsoll is that layer. It keeps your test assets in Git, provisions load
 generators as containers, streams results back in real time, evaluates them
-against SLAs, compares them against a baseline, and reports pass or fail to your
-pipeline.
+against SLAs, and reports pass or fail to your pipeline. Comparing a run against
+a baseline is [planned](docs/roadmap.md), not built.
 
 **Plimsoll does not implement a virtual-user engine.** It drives Apache JMeter,
 and the executor interface is designed so other engines can be added without
@@ -45,15 +45,16 @@ touching the control plane.
 | Test plans drift from the code they test | Plans live in Git; every run pins a commit SHA |
 | Distributed JMeter reports wrong percentiles | Merges HDR histograms instead of averaging per-node percentiles |
 | Load generators are pets that must be provisioned and babysat | Generators are ephemeral containers or Kubernetes pods, created per run |
-| "Is this release slower?" is answered by opinion | Baselines and diffed runs answer it with numbers |
 | Performance testing sits outside CI | An API-triggered run returns a pass/fail your pipeline can block on |
 
 ### The percentile problem, specifically
 
-If two load generators each report a p95 of 800 ms, the combined p95 is **not**
-800 ms — and it is not their average either. Percentiles are not linear, so no
-arithmetic on them recovers the true value. Tools that average per-node
-percentiles silently misreport the exact number most teams put in their SLA.
+One load generator reports a p95 of 200 ms and another 2,000 ms. The combined
+p95 is somewhere between the two, and nothing in those numbers says where: it
+depends on how the samples behind them are spread. Averaging gives 1,100 ms,
+which is a guess. Tools that average per-node percentiles misreport the exact
+number most teams put in their SLA, and do it worst when one generator sees
+something the others do not.
 
 Plimsoll has each agent fold raw samples into an
 [HDR histogram](http://hdrhistogram.org/), ships the mergeable sketch rather
@@ -68,7 +69,7 @@ flowchart TB
         WEB["web · Next.js"] --> API["api · FastAPI"]
         API --> PG[("PostgreSQL<br/>+ TimescaleDB")]
         API --> REDIS[("Redis Streams")]
-        API --> S3[("S3 / MinIO")]
+        API --> S3[("S3-compatible store")]
         REDIS --> WORKER["worker<br/>orchestrator · metrics · reports"]
         WORKER --> PG
     end
@@ -94,9 +95,6 @@ virtual users, and a long test can never block it.
 
 ## Quickstart
 
-> Partly functional. The control plane defines and validates tests today;
-> executing them, and the web interface at `:3000`, are still being built.
-
 ```bash
 git clone https://github.com/ultron13/bonerepo.git
 cd bonerepo
@@ -110,7 +108,18 @@ permits no runs — so there is something to run, and something it is allowed to
 hit, immediately. It also starts a small Git server holding the demo plan, so
 nothing on this path depends on reaching the internet.
 
-### Take the demo from Git to a validated test
+### Watch it in a browser
+
+<http://localhost:3000>, signed in with the seeded administrator, lists the runs
+and opens one: its status, the commit and bundle it is pinned to, windows
+arriving live while it runs, the merged percentiles, the SLA verdict per rule,
+and the failures grouped by what they are.
+
+Projects, repositories, and tests can be created there too, along with the
+allowed targets and stored secrets a test needs. The same journey over the API
+is below.
+
+### Take the demo from Git to a finished run
 
 Sign in as the seeded administrator:
 
@@ -156,13 +165,112 @@ curl -sX POST -H "$AUTH" "http://localhost:8000/api/v1/tests/$TEST/validate" | j
 The answer is a list of checks, not a single yes or no, and every one of them
 runs: the plans add up to the workload, each ref resolves, each plan parses,
 every variable it references has a stored value, every target host it reaches is
-inside the allowlist, and the pool has the capacity. To watch it refuse, point
+inside the allowlist, the plan takes its virtual users from the workload, and
+the pool has the capacity. To watch it refuse, point
 the plan's `API_HOST` variable somewhere the allowlist does not permit and
 validate again — `TARGET_ALLOWED` fails and names the host.
 
+### Start it, watch it, stop it
+
+Starting a run pins everything it needs first. The response carries a
+`configurationSnapshot` holding the resolved commit SHAs, the workload, and the
+allocation — a branch that moves mid-run cannot change what executed:
+
+```bash
+RUN=$(curl -sX POST -H "$AUTH" -H "idempotency-key: build-1234" \
+  "http://localhost:8000/api/v1/tests/$TEST/runs" | jq -r .id)
+
+curl -s -H "$AUTH" "http://localhost:8000/api/v1/runs/$RUN" \
+  | jq '{status, snapshot: .configurationSnapshot.plans[0].commitSha}'
+```
+
+The `Idempotency-Key` is what a pipeline sends so that a retried step does not
+start a second load test.
+
+If preflight fails, no run is created: the answer is `422 TEST_NOT_RUNNABLE`
+carrying every failing check, the same list `validate` returns.
+
+Poll the status endpoint to watch it move `QUEUED → ALLOCATING → STARTING →
+RUNNING`. Each generator is a real container, and `docker ps` shows them appear:
+
+```bash
+watch -n2 "curl -s -H '$AUTH' \
+  http://localhost:8000/api/v1/runs/$RUN/status | jq '{status, degraded, generators}'"
+```
+
+The seeded test runs for five minutes. Stop it early and the load winds down
+while what it measured still counts; `cancel` instead abandons the run. Both are
+idempotent — repeat either as often as you like and the answer stays `200`:
+
+```bash
+curl -sX POST -H "$AUTH" "http://localhost:8000/api/v1/runs/$RUN/stop" | jq .status
+```
+
+When the run ends its containers are removed. A generator that dies mid-run is
+never restarted and never quietly ignored: the run is failed, or marked
+`degraded`, because a result produced with less load than planned must not pass
+as a full one.
+
+### Read what it measured
+
+Percentiles are computed once, from HDR sketches merged across every generator
+— never averaged, which is the mistake this project exists to avoid:
+
+```bash
+curl -s -H "$AUTH" "http://localhost:8000/api/v1/runs/$RUN/metrics" | jq '.transactions[]'
+curl -s -H "$AUTH" "http://localhost:8000/api/v1/runs/$RUN/errors" | jq '{total, items}'
+```
+
+Failures are grouped by what they are rather than repeated: the message has its
+identifiers and numbers normalised away, so one fault seen a thousand times is
+one row with a count and one verbatim example.
+
+If the test carried SLA rules, the finished run also has a verdict — `slaResult`
+for the run, and `summary.sla.rules` for each rule with the value it actually
+measured. A rule whose transaction produced no data reports `SKIPPED` and fails
+the run: a gate that cannot see does not open.
+
+To watch it happen instead of reading it afterwards, subscribe while the run is
+in flight — the socket carries each merged window as it closes:
+
+```bash
+# websocat, or any WebSocket client. The token is the first message rather than
+# part of the address, because addresses end up in logs.
+(echo "{\"type\":\"auth\",\"token\":\"$TOKEN\"}"; cat) \
+  | websocat "ws://localhost:8000/ws/runs/$RUN"
+```
+
+### Take the results away
+
+A finished run leaves the raw JMeter results and the engine's log in object
+storage. The list names them; the download answers `302` to a short-lived
+signed URL rather than streaming a large file through the control plane:
+
+```bash
+curl -s -H "$AUTH" "http://localhost:8000/api/v1/runs/$RUN/artifacts" \
+  | jq '.items[] | {name, size}'
+
+curl -sL -H "$AUTH" \
+  "http://localhost:8000/api/v1/runs/$RUN/artifacts/results.jtl" -o results.jtl
+head -2 results.jtl
+```
+
+That JTL is ordinary JMeter output — every sample, with its timestamp, elapsed
+time, label, and result — so it opens in any tool that already reads one.
+With several generators, add `?generator=1` to choose whose.
+
 Locally, generators are Docker containers. In production the same image runs as
 Kubernetes pods. Only the launcher differs — see
-[ADR-0003](docs/adr/0003-kubernetes-native-generators.md).
+[ADR-0003](docs/adr/0003-kubernetes-native-generators.md). To check that a pool
+can actually launch one:
+
+```bash
+POOL=$(curl -s -H "$AUTH" 'http://localhost:8000/api/v1/generator-pools?limit=200' \
+  | jq -r '.items[] | select(.name=="local-docker") | .id')
+
+curl -sX POST -H "$AUTH" \
+  "http://localhost:8000/api/v1/generator-pools/$POOL/test-connection" | jq
+```
 
 ## Documentation
 

@@ -61,6 +61,7 @@ repurposed. The v0.1 catalogue:
 | `INSUFFICIENT_CAPACITY` | 422 | No generator pool can supply the requested virtual users |
 | `REPO_UNREACHABLE` | 422 | Git host or credential failure during verify or ref resolution |
 | `RATE_LIMITED` | 429 | Limit exhausted; honour `Retry-After` |
+| `DEPENDENCY_UNAVAILABLE` | 503 | A dependency is unreachable; the request was not applied. Honour `Retry-After` |
 | `INTERNAL` | 500 | Unexpected fault; `requestId` is the support handle |
 
 ## Collections
@@ -160,7 +161,7 @@ DELETE /tests/{id}
 POST   /tests/{id}/validate     # preflight without running
 POST   /tests/{id}/clone        # later slice
 POST   /tests/{id}/schedule     # later slice
-POST   /tests/{id}/runs         # start a run — later slice
+POST   /tests/{id}/runs         # start a run
 ```
 
 A test is one document. Its workload, its plans, and its SLA rules are created,
@@ -183,29 +184,60 @@ whenever the test exists — the report is the answer, not an error. It carries 
 | `PLAN_PARSES` | A plan cannot be read or parsed at that commit |
 | `VARIABLES_PRESENT` | A variable the plan references has no stored value |
 | `TARGET_ALLOWED` | A resolved target host is outside the target policy allowlist |
+| `WORKLOAD_WIRED` | A thread group ignores the workload and would run its own number of users |
 | `CAPACITY` | The pool has fewer free virtual users than the test asks for |
 
 Every check runs and every result is reported: validation that refuses to name
 the second problem until the first is fixed is what this endpoint exists to
 avoid. A check whose input never arrived reports `SKIPPED` rather than
-disappearing, so the list always carries all six codes.
+disappearing, so the list always carries every code.
 
 ### Runs
 ```http
-GET  /runs
+POST /tests/{id}/runs           # start a run
+GET  /projects/{projectId}/runs
 GET  /runs/{id}
 GET  /runs/{id}/status
-GET  /runs/{id}/metrics
-GET  /runs/{id}/transactions
-GET  /runs/{id}/errors
-GET  /runs/{id}/generators
-GET  /runs/{id}/artifacts
 POST /runs/{id}/stop
 POST /runs/{id}/cancel
+
+GET  /runs/{id}/metrics
+GET  /runs/{id}/transactions    # later slice
+GET  /runs/{id}/errors
+GET  /runs/{id}/artifacts
+GET  /runs/{id}/artifacts/{name}
+
+GET  /runs/{id}/generators      # later slice
 ```
 
+`GET /runs/{id}/artifacts` lists what a run left behind — the raw JTL and the
+JMeter log for each generator, with sizes. `GET /runs/{id}/artifacts/{name}`
+answers `302` to a short-lived presigned URL rather than streaming the bytes
+through the control plane (or `200` with `{"url"}` when asked for JSON, which is
+what a browser needs). `?generator=N` chooses one generator's copy. A JTL is large, and proxying it would tie up an API
+worker for the length of the transfer.
+
+Both need only `TEST_READ`. Authorisation is checked against the run row, never
+against the object store, which knows nothing about tenancy — and the response
+can only name an object that already exists under that run's prefix.
+
+`POST /tests/{id}/runs` runs preflight first and refuses the whole run rather
+than starting one that cannot finish. A test that is not runnable answers `422`
+with `TEST_NOT_RUNNABLE` and carries **every** failing check in
+`details.checks`, in the same shape `POST /tests/{id}/validate` returns — one
+entry per code, so a caller fixes everything in one pass rather than
+rediscovering the next problem on the next attempt.
+
+A created run is `QUEUED` and carries its `configurationSnapshot`: the resolved
+commit SHAs, the workload, the allocation, and the SLA rules. A branch that
+moves mid-run cannot change what executes.
+
+`GET /runs/{id}/status` is the endpoint to poll — deliberately small, carrying
+the run's status, whether it is `degraded`, and one row per generator.
+
 `stop` and `cancel` are idempotent — repeating them on a finished run returns
-`200` with current state, never an error and never a second side effect.
+`200` with current state, never an error and never a second side effect. Before
+`RUNNING` there is no load to wind down, so a stop is a cancel.
 
 ### Generator pools
 ```http
@@ -216,6 +248,16 @@ PATCH  /generator-pools/{id}
 DELETE /generator-pools/{id}
 POST   /generator-pools/{id}/test-connection
 ```
+
+`test-connection` reports whether the pool's runtime is reachable and its image
+present. It answers `200` with `{ok, detail}` either way: an operator fixing a
+pool wants the reason, and a diagnostic that throws tells them less.
+
+The API cannot answer this itself. The container runtime lives in the worker,
+which is the only process holding a Docker socket — giving the API one to
+answer a diagnostic would hand root-equivalent host access to the process that
+serves untrusted requests. So the API asks the worker over the message bus and
+waits briefly; if nothing replies, that is itself the answer.
 
 ### Baselines, reports, admin
 ```http
@@ -278,26 +320,48 @@ something to silently resolve.
 /ws/runs/{runId}
 ```
 
+A subscriber receives the run's status on connect, each merged metric window
+as it lands, and a further status frame when the run changes state:
+
 ```json
 {
   "type": "metric",
-  "runId": "run-2026-000123",
-  "timestamp": "2026-08-10T10:00:00Z",
-  "metric": {
-    "activeUsers": 1250,
-    "throughput": 840,
-    "p95": 720,
-    "errorRate": 0.4
-  }
+  "runId": "9167ea80-007a-4608-b0be-a692bccfcd3e",
+  "transaction": "Checkout",
+  "windowStart": "2026-08-20T12:21:30+00:00",
+  "count": "18",
+  "errorCount": "0",
+  "p50": "630",
+  "p95": "864",
+  "p99": "901"
 }
 ```
 
-Events: `run.started`, `run.running`, `metric`, `transaction.metric`,
-`generator.status`, `sla.violation`, `run.warning`, `run.failed`,
-`run.completed`. Terminal events invalidate the matching TanStack Query caches
-so the UI converges without polling.
+```json
+{ "type": "run.status", "runId": "9167ea80-…", "status": "RUNNING" }
+```
 
-Authentication happens on connect; subscriptions are authorised per run.
+The percentiles are derived at push time from that window's own merged sketch.
+Nothing on this socket carries a percentile computed somewhere else.
+
+**A window may be announced more than once, and each announcement carries the
+running total for that window rather than an increment.** Samples belonging to a
+window can be read after it was drained, so the worker merges and re-announces.
+A subscriber therefore keys on `(transaction, windowStart)` and takes the latest
+value; one that added increments would double-count, and one told increments
+would disagree with `GET /runs/{id}/metrics`.
+
+Later slices add `transaction.metric`, `generator.status`, `sla.violation`, and
+`run.warning`. Terminal events invalidate the matching TanStack Query caches so
+the UI converges without polling.
+
+Authentication happens on connect, with an ordinary access token and
+`TEST_READ` — this is a user's socket, not an agent's, and the two token
+families never mix. A browser cannot set a header on a WebSocket, so the token
+may arrive as a `token` query parameter; it is the same token, checked the same
+way. An unauthenticated socket, or one naming a run the caller cannot see, is
+refused at the handshake rather than opened and closed, so the refusal tells an
+outsider nothing about whether the run exists.
 
 ## CI integration
 

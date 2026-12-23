@@ -1,0 +1,993 @@
+"""The worker process: consume, reconcile, repeat.
+
+It ships in the API's image with a different command. One codebase (ADR-0001),
+one build, and a service that scales and fails on its own.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import signal
+import socket
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.exc import OperationalError
+
+from plimsoll_api.config import get_settings
+from plimsoll_api.db.session import session_for_org
+from plimsoll_api.logging import configure_logging
+from plimsoll_api.messaging import (
+    ERRORS_KIND,
+    METRICS_GROUP,
+    METRICS_INGESTION,
+    POOL_PROBES,
+    RUNS_EXECUTION,
+    WEBHOOK_DELIVERIES,
+    WEBHOOK_GROUP,
+    WORKER_GROUP,
+    Delivery,
+    RedisStreamBus,
+    get_bus,
+    live_channel,
+    probe_channel,
+    run_channel,
+)
+from plimsoll_api.observability import (
+    METRIC_WINDOWS,
+    WORKER_DECISIONS,
+    WORKER_FAILURES,
+    mark_tick,
+)
+from plimsoll_api.repositories import pools as pools_repo
+from plimsoll_api.repositories import run_errors as errors_repo
+from plimsoll_api.repositories import runs as repo
+from plimsoll_api.security.tokens import issue_agent_token
+from plimsoll_api.services import results as results_service
+from plimsoll_api.services import script_repos
+from plimsoll_api.services.sla import RuleOutcome, SlaResult, evaluate
+from plimsoll_api.storage import ensure_bucket, presign_get
+from plimsoll_contracts.agent import Command
+from plimsoll_contracts.metrics import percentile
+from plimsoll_contracts.performance_tests import SlaRuleSpec
+from plimsoll_contracts.results import RunMetricsResponse
+from plimsoll_contracts.runs import GeneratorStatus, RunStatus
+from plimsoll_worker.bundle import BundleRef, stage
+from plimsoll_worker.events import (
+    RUN_COMPLETED,
+    RUN_FAILED,
+    RUN_SLA_BREACHED,
+    announce_run,
+)
+from plimsoll_worker.maintenance import (
+    purge_dead_sessions,
+    purge_receipts,
+    reap_abandoned_generators,
+)
+from plimsoll_worker.metrics import MergedWindow, merge_batch, unseen, windows_in, write
+from plimsoll_worker.reconciler import (
+    Decision,
+    GeneratorRow,
+    RunView,
+    decide,
+    failure_reason,
+    is_silent,
+    lost_fraction,
+)
+from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec
+from plimsoll_worker.runtime.docker import DockerRuntime
+from plimsoll_worker.runtime.kubernetes import KubernetesRuntime
+from plimsoll_worker.serving import serve
+from plimsoll_worker.webhooks import deliver as deliver_event
+
+TICK_SECONDS = 2
+# The probe consumer's own block. The API waits five seconds for an answer, so
+# this stays well inside that and costs one idle connection between probes.
+PROBE_BLOCK_MS = 2000
+# Metrics arrive continuously during a run. A batch is merged before it is
+# written, so a wider read is fewer round trips and a better merge.
+METRICS_BLOCK_MS = 2000
+METRICS_BATCH = 500
+# Kubernetes sends SIGTERM and then kills, by default thirty seconds later. The
+# loops finish the tick they are in and stop; anything longer than this and the
+# kill arrives first, which is the case adoption exists to survive.
+SHUTDOWN_GRACE_SECONDS = 20
+# Hourly. Nothing here is urgent, and a loop that runs often costs a query.
+MAINTENANCE_INTERVAL_SECONDS = 3600
+# Short and flat: the broker is on the same private network, and the useful
+# behaviour is to be waiting when it returns rather than to have backed off.
+BROKER_RETRY_SECONDS = 5
+# Where a scraper and a liveness probe find the worker. It serves nothing else.
+SERVE_PORT = int(os.environ.get("PLIMSOLL_WORKER_PORT", "9100"))
+# How much longer than the run an agent's credential stays valid. It covers
+# provisioning, the ramp, and the wind-down; it is not a licence to outlive the
+# run by any margin that matters.
+GRACE_SECONDS = 900
+RECLAIM_AFTER = timedelta(seconds=60)
+# Every sample a generator sends is on the ingestion stream before it reports
+# that it has finished, but the metrics loop may not have read it yet. The
+# verdict waits until the stream is empty, or for this long on a busy one.
+METRICS_SETTLE_SECONDS = 30
+# Runs reconciled at once. One slow Git host delays its own run and no other.
+CONCURRENT_RUNS = 16
+# Only the worker holding a run's lease acts on it. It is renewed while the work
+# goes on and lapses by itself if the worker dies.
+LEASE_SECONDS = 30
+# How often to ask the database what is unfinished, rather than trust that
+# every run's message arrived.
+SWEEP_SECONDS = 60
+# Judging is tried again on the next tick. After this many failures the run is
+# closed with a verdict that says so, instead of never closing.
+JUDGING_ATTEMPTS = 5
+NETWORK = os.environ.get("PLIMSOLL_GENERATOR_NETWORK", "plimsoll_default")
+INTERNAL_API_URL = os.environ.get("PLIMSOLL_INTERNAL_API_URL", "http://api:8000")
+
+logger = logging.getLogger("plimsoll.worker")
+
+# The statuses a run may still be moved out of. A run that has already ended is
+# not walked backwards by a late tick.
+LIVE_RUN_STATUSES: list[str] = [
+    RunStatus.QUEUED,
+    RunStatus.ALLOCATING,
+    RunStatus.STARTING,
+    RunStatus.RUNNING,
+    RunStatus.STOPPING,
+]
+
+
+# A pool declares which one it uses. Both create the same generator image
+# from the same spec; only the launcher differs, which is what keeps `make dev`
+# honest about production.
+RUNTIMES: dict[str, Callable[[], Any]] = {
+    "docker": DockerRuntime,
+    "kubernetes": KubernetesRuntime,
+}
+
+
+class Orchestrator:
+    def __init__(self) -> None:
+        self._runtimes: dict[str, Any] = {}
+        self._bus = get_bus()
+        self._judging_failures: dict[uuid.UUID, int] = {}
+
+    def runtime(self, name: str) -> Any:
+        """Built once each and kept: a client carries a connection pool, and
+        one per run would leak sockets for as long as the worker lives."""
+        if name not in RUNTIMES:
+            raise RuntimeError(f"No runtime is implemented for {name}.")
+        if name not in self._runtimes:
+            self._runtimes[name] = RUNTIMES[name]()
+        return self._runtimes[name]
+
+    async def _runtime_for(self, run: sa.Row[Any], org_id: uuid.UUID) -> Any:
+        """The runtime the run pinned, not the one its pool names now.
+
+        A pool switched from docker to kubernetes mid-run would otherwise
+        strand the generators: teardown would look in the new runtime, find
+        nothing, and leave the old ones running against somebody's system.
+        """
+        pinned = (run.configuration_snapshot or {}).get("pool") or {}
+        if pinned.get("runtime"):
+            return self.runtime(str(pinned["runtime"]))
+        # A run created before the pool was pinned. The live pool is the only
+        # thing left to ask, which is exactly the weakness being removed.
+        async with session_for_org(org_id) as session:
+            pool = await pools_repo.get(
+                session, uuid.UUID(run.configuration_snapshot["workload"]["generatorPoolId"])
+            )
+        return self.runtime(pool.runtime if pool is not None else "docker")
+
+    async def reconcile(self, run_id: uuid.UUID, org_id: uuid.UUID) -> bool:
+        """Returns whether the run is finished with. One tick, one decision."""
+        async with session_for_org(org_id) as session:
+            run = await repo.get(session, run_id)
+            if run is None:
+                # Its transaction rolled back, or it never committed. Nothing
+                # to do, and nothing to keep.
+                return True
+            generators = await repo.generators_for(session, run_id)
+
+        workload = run.configuration_snapshot["workload"]
+        view = RunView(
+            status=run.status,
+            generators=[
+                GeneratorRow(
+                    ordinal=row.ordinal,
+                    status=row.status,
+                    assigned_users=row.assigned_users,
+                    external_ref=row.external_ref,
+                    last_heartbeat=row.last_heartbeat,
+                )
+                for row in generators
+            ],
+            now=datetime.now(UTC),
+            duration_seconds=int(workload["durationSeconds"]),
+            started_at=run.started_at,
+            max_capacity_loss_percent=int(workload.get("maxCapacityLossPercent", 10)),
+            degraded=bool(run.degraded),
+            since=run.status_changed_at,
+        )
+        decision = decide(view)
+        WORKER_DECISIONS.labels(decision=decision.name).inc()
+        logger.info(
+            "run %s is %s with %d generators: %s",
+            run_id,
+            run.status,
+            len(view.generators),
+            decision.name,
+        )
+
+        if decision is Decision.DONE:
+            # A run can be ended without the worker's help -- a cancel over
+            # HTTP does exactly that. Whoever ends it, the containers are this
+            # process's to remove, so the last tick reaps before letting go.
+            await self._reap(run, org_id)
+            return True
+        if decision is Decision.PROVISION:
+            await self._provision(run, org_id, view)
+        elif decision is Decision.START:
+            await self._command(run.id, org_id, RunStatus.RUNNING, Command.START)
+        elif decision is Decision.MARK_LOST:
+            await self._mark_lost(run.id, org_id, view)
+        elif decision is Decision.CONTINUE_DEGRADED:
+            async with session_for_org(org_id) as session:
+                await repo.mark_degraded(session, run.id)
+        elif decision is Decision.STOP_OVERRUN:
+            await self._stop_overrun(run.id, org_id)
+        elif decision is Decision.FAIL:
+            details = [row.detail for row in generators if row.detail]
+            await self._fail(run, org_id, failure_reason(view, details))
+            return True
+        elif decision is Decision.FINISH:
+            return await self._complete(run, org_id, view)
+        return False
+
+    async def _provision(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> None:
+        async with session_for_org(org_id) as session:
+            # ALLOCATING as well as QUEUED: re-entering is how a run
+            # abandoned part-way through recovers, and the conditional update
+            # still refuses a second worker running concurrently.
+            moved = await repo.transition(
+                session,
+                run.id,
+                expected=[RunStatus.QUEUED, RunStatus.ALLOCATING],
+                to=RunStatus.ALLOCATING,
+            )
+        if moved is None:
+            # Another worker took it, or it has already moved past allocation.
+            # Provisioning twice is exactly the failure at-least-once delivery
+            # invites, and this is where it is refused.
+            return
+
+        # Before anything is created: a previous attempt may have made
+        # containers and died before recording them. Adopting them makes the
+        # rows describe what exists, which is what lets them be torn down and
+        # what stops this attempt colliding with their deterministic names.
+        adopted = await self._adopt_orphans(run, org_id, view)
+
+        image, resources = await self._pool_settings(run, org_id)
+        ttl = view.duration_seconds + GRACE_SECONDS
+
+        try:
+            # Once per run, before any container exists. An unreachable
+            # repository must fail the run, not produce generators with
+            # nothing to execute.
+            bundle = await self._stage(run, org_id)
+        except Exception:
+            await self._fail(run, org_id, "The plan could not be fetched from its repository.")
+            raise
+        bundle_url = presign_get(bundle.key, seconds=ttl)
+
+        specs = [
+            GeneratorSpec(
+                run_id=run.id,
+                ordinal=generator.ordinal,
+                image=image,
+                network=NETWORK,
+                environment={
+                    "PLIMSOLL_API_URL": INTERNAL_API_URL,
+                    "PLIMSOLL_RUN_ID": str(run.id),
+                    "PLIMSOLL_ORDINAL": str(generator.ordinal),
+                    "PLIMSOLL_RUN_TOKEN": issue_agent_token(
+                        run.id, ordinal=generator.ordinal, org_id=org_id, ttl_seconds=ttl
+                    ),
+                    # A URL, not a credential: it grants this one object for
+                    # this one run's lifetime and nothing else.
+                    "PLIMSOLL_BUNDLE_URL": bundle_url,
+                    "PLIMSOLL_BUNDLE_SHA256": bundle.sha256,
+                },
+                labels={"plimsoll.run": str(run.id)},
+                memory_limit=resources.get("memoryLimit"),
+                cpu_limit=resources.get("cpuLimit"),
+            )
+            # An ordinal that already carries a container is never given a
+            # second one, so a retried provision fills only the gaps.
+            for generator in view.generators
+            if generator.external_ref is None and generator.ordinal not in adopted
+        ]
+
+        try:
+            handles = await (await self._runtime_for(run, org_id)).provision(specs)
+        except Exception:
+            # provision is all-or-nothing, so there is nothing to reap here --
+            # only a run to fail, loudly rather than by stalling in ALLOCATING.
+            await self._fail(run, org_id, "The generators could not be created.")
+            raise
+
+        async with session_for_org(org_id) as session:
+            for handle in handles:
+                await repo.attach_external_ref(session, run.id, handle.ordinal, handle.external_ref)
+            await repo.transition(
+                session, run.id, expected=[RunStatus.ALLOCATING], to=RunStatus.STARTING
+            )
+
+    async def _adopt_orphans(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> set[int]:
+        """Record containers this run already has that no row describes.
+
+        A worker that died between creating a container and writing its
+        reference left one the database never heard of: nothing reaps it, and
+        the next attempt collides with its name. Graceful shutdown does not
+        help here -- a SIGKILL, an OOM, or a lost node all produce the same
+        orphan -- so recovery reads the runtime rather than trusting that the
+        last write happened.
+
+        Returns the ordinals that were adopted.
+        """
+        known = {row.ordinal for row in view.generators if row.external_ref is not None}
+        run_id = run.id
+        existing = await (await self._runtime_for(run, org_id)).find_by_run(run_id)
+        orphans = [handle for handle in existing if handle.ordinal not in known]
+        if not orphans:
+            return set()
+
+        logger.warning(
+            "run %s has %d container(s) no row describes; adopting them",
+            run_id,
+            len(orphans),
+        )
+        async with session_for_org(org_id) as session:
+            for handle in orphans:
+                await repo.record_external_ref(session, run_id, handle.ordinal, handle.external_ref)
+        return {handle.ordinal for handle in orphans}
+
+    async def _stage(self, run: sa.Row[Any], org_id: uuid.UUID) -> BundleRef:
+        """Git access is assembled inside a transaction; the fetch happens
+        outside one -- a clone must never hold a database connection open."""
+        async with session_for_org(org_id) as session:
+            plans = []
+            for plan in run.configuration_snapshot["plans"]:
+                repo_row = await script_repos.require(session, uuid.UUID(plan["scriptRepoId"]))
+                plans.append(
+                    {
+                        "access": await script_repos.access_for(session, repo_row),
+                        "commitSha": plan["commitSha"],
+                        "planPath": plan["planPath"],
+                    }
+                )
+        reference = await stage(run.id, plans)
+        async with session_for_org(org_id) as session:
+            await repo.record_bundle_digest(session, run.id, reference.sha256)
+        return reference
+
+    async def _pool_settings(
+        self, run: sa.Row[Any], org_id: uuid.UUID
+    ) -> tuple[str, dict[str, Any]]:
+        """The image and the resources a generator from this pool gets.
+
+        Sizing belongs to the pool because it belongs with the capacity the
+        pool already declares: a pool driving 2000 virtual users per generator
+        needs a bigger heap and a bigger container than one driving 200, and
+        the two numbers have to move together.
+        """
+        snapshot = run.configuration_snapshot
+        pinned = snapshot.get("pool") or {}
+        if pinned.get("image"):
+            resources = {
+                key: pinned[key]
+                for key in ("memoryLimit", "cpuLimit")
+                if pinned.get(key) is not None
+            }
+            return str(pinned["image"]), resources
+
+        # A run created before the pool was pinned. Reading the live pool is
+        # what this replaced -- a pool edited after the run was accepted used
+        # to change what executed -- so it stays only for runs already queued
+        # when this landed.
+        async with session_for_org(org_id) as session:
+            pool = await pools_repo.get(session, uuid.UUID(snapshot["workload"]["generatorPoolId"]))
+        if pool is None:
+            raise RuntimeError(f"Run {run.id} names a generator pool that no longer exists.")
+
+        config = dict(pool.config)
+        resources = {
+            key: config[key] for key in ("memoryLimit", "cpuLimit") if config.get(key) is not None
+        }
+        return str(config["image"]), resources
+
+    async def _command(
+        self, run_id: uuid.UUID, org_id: uuid.UUID, status: RunStatus, command: Command
+    ) -> None:
+        async with session_for_org(org_id) as session:
+            moved = await repo.transition(
+                session,
+                run_id,
+                expected=[RunStatus.STARTING],
+                to=status,
+                started=status is RunStatus.RUNNING,
+            )
+        if moved is None:
+            # A stop arrived first. Announcing START now would contradict what
+            # the database already says, and the database is the truth.
+            return
+        # The announcement is a nudge; the agent's next heartbeat carries the
+        # same command, so a lost publish costs one interval rather than the run.
+        await self._bus.announce(run_channel(run_id), {"command": command.value})
+
+    async def _stop_overrun(self, run_id: uuid.UUID, org_id: uuid.UUID) -> None:
+        """Past its duration and still going. Invariant 5 applies to us too: the
+        transition is conditional, so asking twice stops it once."""
+        async with session_for_org(org_id) as session:
+            moved = await repo.transition(
+                session, run_id, expected=[RunStatus.RUNNING], to=RunStatus.STOPPING
+            )
+        if moved is not None:
+            logger.warning("run %s passed its duration; stopping it", run_id)
+            await self._bus.announce(run_channel(run_id), {"command": Command.STOP.value})
+
+    async def _mark_lost(self, run_id: uuid.UUID, org_id: uuid.UUID, view: RunView) -> None:
+        async with session_for_org(org_id) as session:
+            for generator in view.generators:
+                if is_silent(generator, view.now):
+                    await repo.set_generator_status(
+                        session, run_id, generator.ordinal, GeneratorStatus.LOST
+                    )
+
+    async def check_image(self, runtime: str, image: str) -> tuple[bool, str]:
+        ok, detail = await self.runtime(runtime).check(image)
+        return bool(ok), str(detail)
+
+    async def _reap(self, run: sa.Row[Any], org_id: uuid.UUID) -> list[GeneratorHandle]:
+        """Remove every container the run created.
+
+        Idempotent, which is what lets it run on every terminal path without
+        anyone having to work out whether it already ran: a container that is
+        already gone is the outcome this wanted.
+        """
+        async with session_for_org(org_id) as session:
+            rows = await repo.generators_for(session, run.id)
+        handles = [
+            GeneratorHandle(ordinal=row.ordinal, external_ref=row.external_ref)
+            for row in rows
+            if row.external_ref
+        ]
+        await (await self._runtime_for(run, org_id)).teardown(handles)
+        return handles
+
+    async def _judge(
+        self, run: sa.Row[Any], org_id: uuid.UUID, *, degraded: bool
+    ) -> tuple[SlaResult, RunMetricsResponse]:
+        """Judge the run once, against merged data, from the rules it pinned.
+
+        The snapshot's rules rather than the test's: a rule edited after the
+        run started describes a different test (invariant 3).
+        """
+        rules = [
+            SlaRuleSpec.model_validate(rule)
+            for rule in run.configuration_snapshot.get("slaRules", [])
+        ]
+        async with session_for_org(org_id) as session:
+            measured = await results_service.for_run(session, run.id)
+        return evaluate(rules, measured, degraded=degraded), measured
+
+    async def _complete(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> bool:
+        """End the run and say what it meant, together.
+
+        Returns whether it is over: a verdict that could not be reached is
+        tried again on the next tick, because everything it needs is stored.
+        """
+        handles = await self._reap(run, org_id)
+        await self._bus.settle(METRICS_INGESTION, METRICS_GROUP, within=METRICS_SETTLE_SECONDS)
+        degraded = bool(run.degraded) or lost_fraction(view) > 0
+        summary: dict[str, Any] = {
+            "generators": len(handles),
+            "outcome": str(RunStatus.COMPLETED),
+        }
+        try:
+            verdict, measured = await self._judge(run, org_id, degraded=degraded)
+        except Exception:
+            attempts = self._judging_failures.get(run.id, 0) + 1
+            self._judging_failures[run.id] = attempts
+            logger.exception("judging run %s failed (attempt %d)", run.id, attempts)
+            if attempts < JUDGING_ATTEMPTS:
+                return False
+            outcome, detail = "FAIL", "The results could not be evaluated."
+            summary["sla"] = {"detail": detail, "rules": []}
+        else:
+            outcome, detail = verdict.outcome.name, verdict.detail
+            summary["sla"] = {"detail": detail, "rules": [_rule(item) for item in verdict.rules]}
+            summary[results_service.KEPT_RESULTS] = measured.model_dump(mode="json", by_alias=True)
+        self._judging_failures.pop(run.id, None)
+
+        async with session_for_org(org_id) as session:
+            moved = await repo.conclude(
+                session,
+                run.id,
+                expected=LIVE_RUN_STATUSES,
+                to=RunStatus.COMPLETED,
+                summary=summary,
+                sla_result=outcome,
+                degraded=degraded,
+            )
+        if moved is None:
+            # Cancelled in the meantime. That ending stands, and has already
+            # been announced by whoever decided it.
+            return True
+        await announce_run(
+            org_id=org_id,
+            run_id=run.id,
+            project_id=run.project_id,
+            event=RUN_COMPLETED,
+            detail={"status": str(RunStatus.COMPLETED), "slaResult": outcome},
+        )
+        if outcome == "FAIL":
+            # A separate event, because a breach is the thing a pipeline gates
+            # on and a completion is not. A run can complete and still fail its
+            # thresholds -- that is the whole point of having them.
+            await announce_run(
+                org_id=org_id,
+                run_id=run.id,
+                project_id=run.project_id,
+                event=RUN_SLA_BREACHED,
+                detail={"detail": detail},
+            )
+        return True
+
+    async def _fail(self, run: sa.Row[Any], org_id: uuid.UUID, reason: str) -> None:
+        handles = await self._reap(run, org_id)
+        async with session_for_org(org_id) as session:
+            moved = await repo.conclude(
+                session,
+                run.id,
+                expected=LIVE_RUN_STATUSES,
+                to=RunStatus.FAILED,
+                summary={
+                    "generators": len(handles),
+                    "outcome": str(RunStatus.FAILED),
+                    "reason": reason,
+                },
+            )
+        if moved is not None:
+            await announce_run(
+                org_id=org_id,
+                run_id=run.id,
+                project_id=run.project_id,
+                event=RUN_FAILED,
+                detail={"status": str(RunStatus.FAILED), "reason": reason},
+            )
+
+
+def _rule(item: RuleOutcome) -> dict[str, Any]:
+    return {
+        "name": item.name,
+        "metric": item.metric,
+        "entity": item.entity,
+        "operator": item.operator,
+        "threshold": item.threshold,
+        "actual": item.actual,
+        "verdict": item.verdict.name,
+        "detail": item.detail,
+    }
+
+
+@dataclass
+class _Tracked:
+    org_id: uuid.UUID
+    # None for a run found by the sweep rather than announced. More than one
+    # when the same message was delivered again.
+    deliveries: list[Delivery]
+
+
+async def _with_lease(
+    bus: RedisStreamBus, run_id: uuid.UUID, consumer: str, work: Callable[[], Awaitable[bool]]
+) -> bool:
+    """Do the work only if no other worker is doing it. False means not finished,
+    which is also the answer when somebody else has it."""
+    key = f"plimsoll:run:{run_id}:lease"
+    if not await bus.lease(key, consumer, LEASE_SECONDS):
+        return False
+
+    async def renew() -> None:
+        while True:
+            await asyncio.sleep(LEASE_SECONDS / 3)
+            await bus.lease(key, consumer, LEASE_SECONDS)
+
+    renewing = asyncio.create_task(renew())
+    try:
+        return await work()
+    finally:
+        renewing.cancel()
+        await bus.release(key, consumer)
+
+
+async def _reconcile_forever(
+    bus: RedisStreamBus, orchestrator: Orchestrator, consumer: str, stopping: asyncio.Event
+) -> None:
+    """One run's message is acknowledged only when that run is finished with.
+
+    A worker that dies mid-run leaves it pending, and `reclaim_stale` hands it
+    to whoever is alive -- which is the whole reason the decision is computed
+    from the database rather than remembered.
+    """
+    tracked: dict[uuid.UUID, _Tracked] = {}
+    working: dict[uuid.UUID, asyncio.Task[None]] = {}
+    slots = asyncio.Semaphore(CONCURRENT_RUNS)
+    next_sweep = 0.0
+
+    async def advance(run_id: uuid.UUID, entry: _Tracked) -> None:
+        async with slots:
+            try:
+                finished = await _with_lease(
+                    bus,
+                    run_id,
+                    consumer,
+                    lambda: orchestrator.reconcile(run_id, entry.org_id),
+                )
+            except Exception:
+                # One run's failure is not every run's. The message stays
+                # unacknowledged, so the next tick tries again from the
+                # database rather than from whatever this attempt left behind.
+                WORKER_FAILURES.labels(stage="reconcile").inc()
+                logger.exception("reconciling run %s failed", run_id)
+                return
+            if finished:
+                for delivery in entry.deliveries:
+                    await bus.acknowledge(RUNS_EXECUTION, WORKER_GROUP, delivery)
+                tracked.pop(run_id, None)
+
+    try:
+        while not stopping.is_set():
+            deliveries = await bus.read(
+                RUNS_EXECUTION, WORKER_GROUP, consumer, count=10, block_ms=1000
+            )
+            deliveries += await bus.reclaim_stale(
+                RUNS_EXECUTION, WORKER_GROUP, consumer, idle=RECLAIM_AFTER
+            )
+            for delivery in deliveries:
+                run_id = uuid.UUID(delivery.payload["runId"])
+                org_id = uuid.UUID(delivery.payload["organizationId"])
+                entry = tracked.setdefault(run_id, _Tracked(org_id, []))
+                if all(known.id != delivery.id for known in entry.deliveries):
+                    entry.deliveries.append(delivery)
+
+            now = asyncio.get_running_loop().time()
+            if now >= next_sweep:
+                next_sweep = now + SWEEP_SECONDS
+                async with session_for_org(None) as session:
+                    unfinished = await repo.unfinished(session)
+                for row in unfinished:
+                    if row.run_id not in tracked:
+                        logger.info("run %s was not on the queue; picking it up", row.run_id)
+                        tracked[row.run_id] = _Tracked(row.organization_id, [])
+
+            for run_id, entry in list(tracked.items()):
+                current = working.get(run_id)
+                if current is None or current.done():
+                    working[run_id] = asyncio.create_task(advance(run_id, entry))
+            for run_id in [key for key, task in working.items() if task.done()]:
+                del working[run_id]
+
+            # Recorded after the pass, not before: the number an alert is built
+            # on has to mean "work completed", not "work attempted".
+            mark_tick()
+
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stopping.wait(), timeout=TICK_SECONDS)
+    finally:
+        # A tick is never abandoned half-done if there is time to finish it.
+        if working:
+            await asyncio.wait(working.values(), timeout=SHUTDOWN_GRACE_SECONDS - 5)
+
+    logger.info(
+        "reconciler stopped; %d run(s) left unacknowledged for the next worker", len(tracked)
+    )
+
+
+async def _serve_probes(
+    bus: RedisStreamBus, orchestrator: Orchestrator, consumer: str, stopping: asyncio.Event
+) -> None:
+    """Answer pool diagnostics on their own task.
+
+    The API blocks a request on this, so a probe must not wait behind a tick's
+    worth of reconciliation. A probe is acknowledged once answered; an
+    unanswered one is better retried than lost.
+    """
+    while not stopping.is_set():
+        deliveries = await bus.read(
+            POOL_PROBES, WORKER_GROUP, consumer, count=5, block_ms=PROBE_BLOCK_MS
+        )
+        for delivery in deliveries:
+            runtime = delivery.payload["runtime"]
+            try:
+                ok, detail = await orchestrator.check_image(runtime, delivery.payload["image"])
+            except Exception as exc:
+                logger.exception("probing a %s pool failed", runtime)
+                ok, detail = False, f"The probe itself failed: {exc}"
+            await bus.announce(
+                probe_channel(delivery.payload["probeId"]),
+                {"ok": "true" if ok else "false", "detail": detail},
+            )
+            await bus.acknowledge(POOL_PROBES, WORKER_GROUP, delivery)
+
+
+async def _deliver_webhooks(bus: RedisStreamBus, consumer: str, stopping: asyncio.Event) -> None:
+    """Send events onward, on its own task.
+
+    Somebody else's server answering at somebody else's pace, so it gets a
+    task of its own rather than a place in a queue that also carries runs.
+    Every delivery is acknowledged whatever the outcome: retries and the
+    decision to give up belong to the delivery itself, and a message left
+    unacknowledged would be redelivered on top of them.
+    """
+    while not stopping.is_set():
+        deliveries = await bus.read(
+            WEBHOOK_DELIVERIES, WEBHOOK_GROUP, consumer, count=20, block_ms=1000
+        )
+        for delivery in deliveries:
+            try:
+                await deliver_event(delivery.payload)
+            except Exception:
+                logger.exception("delivering %s failed", delivery.payload.get("event"))
+            await bus.acknowledge(WEBHOOK_DELIVERIES, WEBHOOK_GROUP, delivery)
+
+
+async def _survive_the_broker(
+    name: str, stopping: asyncio.Event, body: Callable[[], Awaitable[None]]
+) -> None:
+    """Run a loop body until asked to stop, and outlive a broker that is not there.
+
+    Every loop in this process reads from Redis, and a connection error was
+    escaping all the way out of main -- so a broker restart, a failover, or a
+    few seconds of network took the worker down and left it down. That is the
+    component that orchestrates every run: while it is gone, nothing starts,
+    nothing is reaped, and nothing is judged.
+
+    Kubernetes would restart the pod and Compose would not, but neither is the
+    point. A control plane should survive its broker blinking without needing
+    to be restarted, because the restart is what turns a blip into a gap.
+
+    Backoff is short and flat rather than exponential: this is a dependency on
+    the same private network, and the useful behaviour is to be waiting when it
+    comes back rather than to have politely backed off to a minute.
+    """
+    while not stopping.is_set():
+        try:
+            await body()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("%s failed; retrying", name)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stopping.wait(), timeout=BROKER_RETRY_SECONDS)
+
+
+async def _maintain(orchestrator: Orchestrator, stopping: asyncio.Event) -> None:
+    """Clear what nothing will read again, on a slow loop of its own.
+
+    Once an hour rather than on a schedule anybody has to install: a
+    deployment should not need a cron entry to stop a table growing for ever,
+    and an operator who never reads this file should still not find one.
+
+    Failure here is logged and the loop continues. Maintenance falling behind
+    is a table that is larger than it should be; maintenance taking the worker
+    down is every run stopping.
+    """
+    while not stopping.is_set():
+        try:
+            removed = await purge_dead_sessions()
+            if removed:
+                logger.info("cleared %d finished sign-in session(s)", removed)
+            await purge_receipts()
+        except Exception:
+            logger.exception("clearing finished sessions failed")
+        # Every runtime, not only the ones already built. Clients are created
+        # on demand, so a worker that has just started has none -- and a
+        # worker that has just started is exactly when the orphans from the
+        # one before it are lying around.
+        for name in RUNTIMES:
+            try:
+                runtime = orchestrator.runtime(name)
+            except Exception as exc:
+                # A runtime this deployment does not have. Building a Docker
+                # client on a Kubernetes-only install fails here, and that is
+                # an answer rather than a fault -- said at debug so it is
+                # findable without being hourly noise.
+                logger.debug("no %s runtime on this deployment: %s", name, exc)
+                continue
+            try:
+                reaped = await reap_abandoned_generators(runtime)
+                if reaped:
+                    logger.warning(
+                        "removed %d abandoned %s generator(s) whose run ended unwatched",
+                        reaped,
+                        name,
+                    )
+            except Exception:
+                logger.exception("reaping abandoned %s generators failed", name)
+        # Interruptible, so a shutdown does not wait out the hour.
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), timeout=MAINTENANCE_INTERVAL_SECONDS)
+
+
+async def _ingest_metrics(bus: RedisStreamBus, consumer: str, stopping: asyncio.Event) -> None:
+    """Merge sketches and write them, on its own task.
+
+    Measurement is not execution: a batch that cannot be written is
+    acknowledged as lost rather than allowed to stall reconciliation, because a
+    run that generated load and lost a window is degraded reporting, not a
+    failed test.
+    """
+    next_reclaim = 0.0
+    while not stopping.is_set():
+        deliveries = await bus.read(
+            METRICS_INGESTION,
+            METRICS_GROUP,
+            consumer,
+            count=METRICS_BATCH,
+            block_ms=METRICS_BLOCK_MS,
+        )
+        now = asyncio.get_running_loop().time()
+        if now >= next_reclaim:
+            # What a worker that died had read and not written.
+            next_reclaim = now + RECLAIM_AFTER.total_seconds()
+            deliveries += await bus.reclaim_stale(
+                METRICS_INGESTION, METRICS_GROUP, consumer, idle=RECLAIM_AFTER
+            )
+        if deliveries:
+            await _write_batch(bus, deliveries)
+
+
+async def _write_batch(bus: RedisStreamBus, deliveries: list[Delivery]) -> None:
+    by_org: dict[uuid.UUID, list[Delivery]] = {}
+    for delivery in deliveries:
+        try:
+            by_org.setdefault(uuid.UUID(delivery.payload["organizationId"]), []).append(delivery)
+        except (KeyError, ValueError):
+            await bus.acknowledge(METRICS_INGESTION, METRICS_GROUP, delivery)
+
+    # One organisation's unreadable window is that organisation's lost window.
+    for org_id, owned in by_org.items():
+        try:
+            async with session_for_org(org_id) as session:
+                fresh = await unseen(session, org_id, owned)
+                stored = await write(session, merge_batch(windows_in(fresh)))
+                for group in (item for item in fresh if item.get("kind") == ERRORS_KIND):
+                    await errors_repo.upsert(session, org_id, uuid.UUID(group["runId"]), group)
+        except (OperationalError, OSError):
+            # The database is away, which is not the message's fault. Left
+            # unacknowledged, it comes back when the database does.
+            WORKER_FAILURES.labels(stage="metrics").inc()
+            logger.exception("writing metrics failed; the batch will be retried")
+            continue
+        except Exception:
+            WORKER_FAILURES.labels(stage="metrics").inc()
+            logger.exception("%d metric message(s) could not be written", len(owned))
+        else:
+            METRIC_WINDOWS.inc(len(stored))
+            for row in stored:
+                await _announce_window(bus, row)
+        for delivery in owned:
+            await bus.acknowledge(METRICS_INGESTION, METRICS_GROUP, delivery)
+
+
+async def _announce_window(bus: RedisStreamBus, row: MergedWindow) -> None:
+    """After the write, so a subscriber never sees a window the database does
+    not yet have. The derived values come off this window's own merged sketch --
+    a percentile is computed here, never carried here."""
+    await bus.announce(
+        live_channel(row.run_id),
+        {
+            "type": "metric",
+            "runId": str(row.run_id),
+            "transaction": row.transaction,
+            "windowStart": row.window_start,
+            "count": str(row.count),
+            "errorCount": str(row.error_count),
+            "p50": str(percentile(row.sketch, 50)),
+            "p95": str(percentile(row.sketch, 95)),
+            "p99": str(percentile(row.sketch, 99)),
+            "controller": "1" if row.controller else "",
+        },
+    )
+
+
+def _stop(stopping: asyncio.Event, received: signal.Signals) -> Callable[[], None]:
+    def handler() -> None:
+        if stopping.is_set():
+            return
+        logger.info("%s received; finishing the current tick", received.name)
+        stopping.set()
+
+    return handler
+
+
+async def _drain(work: asyncio.Future[Any], stopping: asyncio.Event) -> None:
+    """Give the loops the grace period, then stop waiting.
+
+    Waiting forever would turn a graceful stop into a hang, and the kill that
+    follows is exactly the abrupt end this is trying to avoid.
+    """
+    stopping.set()
+    try:
+        await asyncio.wait_for(asyncio.shield(work), timeout=SHUTDOWN_GRACE_SECONDS)
+    except TimeoutError:
+        logger.warning("loops did not stop within %ds; exiting anyway", SHUTDOWN_GRACE_SECONDS)
+    except asyncio.CancelledError:
+        pass
+    finally:
+        work.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await work
+
+
+async def main() -> None:
+    configure_logging(get_settings().log_level)
+    # Here rather than in a migration or a setup script, so `make dev` needs no
+    # extra step and a deployment needs no manual one.
+    ensure_bucket()
+    bus = get_bus()
+    await bus.ensure_group(RUNS_EXECUTION, WORKER_GROUP)
+    await bus.ensure_group(POOL_PROBES, WORKER_GROUP)
+    await bus.ensure_group(METRICS_INGESTION, METRICS_GROUP)
+    await bus.ensure_group(WEBHOOK_DELIVERIES, WEBHOOK_GROUP)
+    orchestrator = Orchestrator()
+    consumer = f"worker-{socket.gethostname()}"
+    # SIGTERM is how an orchestrator asks a process to stop, and how a
+    # `docker stop` begins. Setting an event rather than raising lets each loop
+    # finish the tick it is in: an abandoned reconciliation is the case that
+    # leaves containers nothing has recorded.
+    stopping = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for received in (signal.SIGTERM, signal.SIGINT):
+        with contextlib.suppress(NotImplementedError):
+            loop.add_signal_handler(received, _stop(stopping, received))
+
+    # Five loops, one process: a long reconciliation must never delay a probe,
+    # a probe must never delay a run, a burst of metrics must delay neither,
+    # and a webhook endpoint taking ten seconds to answer must delay nothing
+    # at all.
+    # Each loop is wrapped so that losing the broker is a pause rather than an
+    # exit. Without this a connection error escaped to main and the worker
+    # stopped -- verified by stopping Redis, which killed it and left it dead
+    # after Redis came back.
+    work = asyncio.gather(
+        _survive_the_broker(
+            "reconciler",
+            stopping,
+            lambda: _reconcile_forever(bus, orchestrator, consumer, stopping),
+        ),
+        _survive_the_broker("maintenance", stopping, lambda: _maintain(orchestrator, stopping)),
+        _survive_the_broker(
+            "probes", stopping, lambda: _serve_probes(bus, orchestrator, consumer, stopping)
+        ),
+        _survive_the_broker("metrics", stopping, lambda: _ingest_metrics(bus, consumer, stopping)),
+        _survive_the_broker(
+            "webhooks", stopping, lambda: _deliver_webhooks(bus, consumer, stopping)
+        ),
+        serve(SERVE_PORT, stopping),
+    )
+    try:
+        await asyncio.wait_for(work, timeout=None if not stopping.is_set() else 0)
+    finally:
+        await _drain(work, stopping)
+
+
+if __name__ == "__main__":
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(main())

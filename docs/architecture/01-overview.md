@@ -64,7 +64,7 @@ flowchart TB
 
     API --> PG[("PostgreSQL + TimescaleDB<br/>metadata & time series")]
     API --> REDIS[("Redis Streams<br/>queue, live tail, locks")]
-    API --> S3[("S3 / MinIO<br/>artifacts & reports")]
+    API --> S3[("S3-compatible<br/>artifacts & reports")]
 
     REDIS --> WORKER["worker<br/>orchestrator · metrics · scheduler · reports"]
     WORKER --> PG
@@ -106,8 +106,8 @@ Not all ship at once. See [the roadmap](../roadmap.md) for what lands when.
 | Migrations | Alembic | Never hand-edit production schema |
 | Database | PostgreSQL 16 | |
 | Time series | TimescaleDB **extension** on the same instance | Not a second database — [ADR-0005](../adr/0005-redis-streams-over-rabbitmq.md) |
-| Queue & cache | Redis Streams | Behind a `MessageBus` interface |
-| Object storage | S3-compatible; MinIO locally | Artifacts and reports only |
+| Queue & cache | Redis Streams | Valkey locally. Behind a `MessageBus` interface |
+| Object storage | S3-compatible; SeaweedFS locally | Artifacts and reports only |
 | Load engine | Apache JMeter | Apache-2.0, no licence friction |
 | Agent | Python | Ships in the generator image |
 | Runtimes | Docker locally, Kubernetes in production | Identical image |
@@ -117,7 +117,7 @@ Not all ship at once. See [the roadmap](../roadmap.md) for what lands when.
 ## Local footprint
 
 `make dev` starts **six** control-plane containers — `postgres`, `redis`,
-`minio`, `api`, `worker`, `web` — plus `demo-target`, a small bundled web
+`objectstore`, `api`, `worker`, `web` — plus `demo-target`, a small bundled web
 application the seeded demo project is authorised to load test. The target
 policy has no permit-all state ([security](05-security.md)), so the demo ships
 its own system under test with a seeded allowlist entry; without it, a new

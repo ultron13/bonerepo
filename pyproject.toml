@@ -8,17 +8,32 @@ requires-python = ">=3.12"
 dependencies = [
     "plimsoll-api",
     "plimsoll-contracts",
+    "plimsoll-worker",
+    "plimsoll-executor-sdk",
 ]
 
 [tool.uv.workspace]
-members = ["apps/api", "packages/contracts/python"]
+members = [
+    "apps/api",
+    "apps/worker",
+    "apps/agent",
+    "packages/contracts/python",
+    "packages/executor-sdk",
+]
 
 [tool.uv.sources]
 plimsoll-api = { workspace = true }
 plimsoll-contracts = { workspace = true }
+plimsoll-worker = { workspace = true }
+plimsoll-agent = { workspace = true }
+plimsoll-executor-sdk = { workspace = true }
 
 [dependency-groups]
 dev = [
+    # The agent ships in the generator image, not in the API image, so it is
+    # not one of the root's runtime dependencies. It is installed here so the
+    # test run can import it; `uv sync --no-dev` leaves it out.
+    "plimsoll-agent",
     "pytest>=8.2",
     "pytest-asyncio>=0.23",
     "ruff>=0.5",
@@ -26,10 +41,15 @@ dev = [
     # Type stubs for runtime dependencies that ship none. Dev-only: they are
     # not needed to run the application, only to check it.
     "types-defusedxml>=0.7",
+    "types-boto3>=1.0",
+    "types-docker>=7.2",
     "types-pyyaml>=6.0",
     "httpx>=0.27",
     # The synchronous driver keeps the migration and isolation tests simple.
     "psycopg[binary]>=3.1",
+    # The agent-channel tests speak WebSocket as a client. 14 is where
+    # additional_headers and InvalidStatus replaced the legacy client.
+    "websockets>=14",
 ]
 
 [tool.ruff]
@@ -47,7 +67,13 @@ ignore = ["S101"]
 "**/tests/**" = ["S105", "S106"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["plimsoll_api", "plimsoll_contracts"]
+known-first-party = [
+    "plimsoll_api",
+    "plimsoll_contracts",
+    "plimsoll_worker",
+    "plimsoll_agent",
+    "plimsoll_executor",
+]
 
 [tool.mypy]
 python_version = "3.12"
@@ -60,7 +86,54 @@ plugins = ["pydantic.mypy"]
 # its test reaches it by path, so mypy needs the same directory.
 mypy_path = ["images/demo-target"]
 
+[[tool.mypy.overrides]]
+# hdrhistogram publishes no stubs and no py.typed marker, and no types- package
+# exists for it. The surface used is tiny -- record_value, encode, decode, add,
+# get_value_at_percentile, get_total_count -- and plimsoll_contracts.metrics is
+# the only module that imports it, so the untyped edge is one file wide and
+# every caller crosses it through a typed function.
+module = ["hdrh.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["apps/api/tests"]
+testpaths = [
+    "apps/api/tests",
+    "apps/worker/tests",
+    "apps/agent/tests",
+    "packages/executor-sdk/tests",
+    "packages/contracts/python/tests",
+]
 markers = ["integration: requires the make dev stack"]
+
+[tool.coverage.run]
+# Production code only. Counting the test files would measure how thoroughly
+# the tests test themselves, which is always near a hundred per cent and says
+# nothing about the system.
+source = [
+    "apps/api/plimsoll_api",
+    "apps/worker/plimsoll_worker",
+    "apps/agent/plimsoll_agent",
+    "packages/contracts/python/plimsoll_contracts",
+    "packages/executor-sdk/plimsoll_executor",
+]
+omit = [
+    # Schema history. A migration runs once against a real database and is
+    # covered by the migration test asserting head applies cleanly; importing
+    # one to raise a percentage would measure nothing.
+    "*/migrations/*",
+]
+relative_files = true
+# The API and worker run in containers during the integration suite, so their
+# coverage is recorded there and combined with the local run.
+parallel = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "\\.\\.\\.",
+    "if __name__ == .__main__.:",
+]

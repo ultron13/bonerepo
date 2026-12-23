@@ -11,7 +11,7 @@ from typing import Any
 
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.git.client import GitAccess, GitError, fetch_plan, resolve_ref
-from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan
+from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan_file
 from plimsoll_api.services.verify import plan_checksum
 from plimsoll_contracts.errors import ErrorCode
 
@@ -56,7 +56,7 @@ async def resolve_for_pin(access: GitAccess, plan_path: str, ref: str) -> PinCan
                 )
             checksum = plan_checksum(plan_file)
             try:
-                summary = parse_plan(plan_file.read_text(errors="replace"))
+                summary = parse_plan_file(plan_file, root)
             except PlanParseError as exc:
                 raise PlimsollError(
                     ErrorCode.VALIDATION_FAILED, f"The plan does not parse: {exc}"

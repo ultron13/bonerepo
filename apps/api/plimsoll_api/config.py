@@ -1,29 +1,186 @@
 from __future__ import annotations
 
+import base64
+import binascii
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEVELOPMENT = "development"
+MIN_JWT_SECRET_BYTES = 32
+CREDENTIAL_KEY_BYTES = 32
+# Published in this repository, and so known to everyone. A deployment that
+# starts with one of these has no secret at all.
+PUBLISHED_VALUES = {
+    "development-only-secret-change-me",
+    "change-me-to-at-least-32-bytes-of-entropy",
+    "ZGV2ZWxvcG1lbnQtb25seS1rZXktMzItYnl0ZXMhISE=",
+    "development-only-instance-token",
+    "plimsoll_dev_secret",
+}
+
+
+def _split(value: str) -> list[str]:
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _is_key(value: str) -> bool:
+    try:
+        return len(base64.urlsafe_b64decode(value)) == CREDENTIAL_KEY_BYTES
+    except (binascii.Error, ValueError):
+        return False
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PLIMSOLL_", extra="ignore")
 
     database_url: str
-    # Migrations and the seed connect as the owner; the runtime never does.
-    migration_database_url: str
+    # Migrations and the seed connect as the owner; the runtime never does. A
+    # deployment gives this to the migration job alone: its role can switch
+    # row-level security off, so a serving process has no business holding it.
+    migration_database_url: str = ""
     redis_url: str
     s3_endpoint: str
     jwt_secret: str
     # Encrypts the credentials table. No default: a built-in key is the same as
     # no encryption, discovered later.
     credential_key: str
+    # Keys that no longer encrypt anything but still open rows written before
+    # the last rotation. Comma-separated. A rotation adds the outgoing key
+    # here, re-encrypts, and then removes it -- without this step the rotation
+    # is a data loss rather than a rotation.
+    credential_keys_retired: str = ""
+
+    # Where this deployment is reachable from outside. Single sign-on needs
+    # both: the redirect URI is registered at the identity provider and must
+    # match to the character, and the browser has to be sent somewhere real
+    # afterwards. Deriving them from the request would let a forwarded host
+    # header choose where a sign-in lands.
+    public_api_url: str = "http://localhost:8000"
+    public_web_url: str = "http://localhost:3000"
+
+    # The issuer is the trust anchor for single sign-on: over plain HTTP
+    # anything on the path can rewrite the discovery document, and with it
+    # every endpoint and the key set tokens are checked against. Off by
+    # default, so a deployment that wants it has to say so. The development
+    # compose says so, because its provider fixture is a container on a
+    # private network with no certificate.
+    oidc_allow_insecure_issuer: bool = False
+
+    # A webhook URL is supplied by a tenant and fetched by the control plane,
+    # so by default it may only reach a public address -- otherwise it is a
+    # way to read this deployment's own network, including the metadata
+    # endpoint that hands out cloud credentials.
+    #
+    # Off by default and genuinely needed by some deployments: an on-premises
+    # SIEM is often on the same private network. Turning it on means every
+    # organisation on this instance can point a webhook at anything the
+    # control plane can reach, so it belongs on a single-tenant install and
+    # not on a shared one.
+    webhook_allow_private_addresses: bool = False
+
+    # How long raw run artifacts are kept in object storage. This is the
+    # largest thing this system produces -- a JTL from an hour-long test is
+    # hundreds of megabytes per generator -- and it is set as a lifecycle rule
+    # on the bucket rather than enforced by a job that would have to list
+    # every object to find the old ones. Zero keeps them for ever, which some
+    # deployments have to.
+    artifact_retention_days: int = 90
+
+    # Creates organisations, and nothing else. An operator's credential rather
+    # than one this product issues: bringing a tenant into being cannot be
+    # authorised from inside a tenant, because there is nobody in it yet.
+    #
+    # Empty means the route refuses outright. A default here would be a way
+    # into every deployment that never set one, and the blast radius even when
+    # set is bounded -- it can create an empty organisation and its first
+    # administrator, and it cannot read anybody's data, because row-level
+    # security does not care what created the row.
+    instance_token: str = ""
+
+    # Defaults exist so a unit test can build the application without them.
+    # The compose values are the same because this is the development store; a
+    # deployment sets all of them.
+    s3_access_key: str = "plimsoll"
+    # The development store's password, the same value compose sets. Unlike
+    # credential_key, a deployment that forgets to override this fails at
+    # connect rather than quietly running without protection.
+    s3_secret_key: str = "plimsoll_dev_secret"  # noqa: S105 - development default
+    s3_bucket: str = "plimsoll-artifacts"
+    s3_region: str = "us-east-1"
+    # Where a presigned URL is signed for when it will be used from outside the
+    # compose network -- a browser, or a test on the host. Empty means the
+    # internal endpoint serves both, which is true of a real deployment.
+    s3_public_endpoint: str = ""
+
+    # Origins the browser interface is served from. An explicit list, never a
+    # wildcard: this API is reached with a bearer token, and a permissive
+    # origin would let any page a user visits spend it.
+    cors_origins: str = "http://localhost:3000"
+
+    # Failed sign-ins only. The per-address limit does the real work; the
+    # per-account one is generous because a stranger must not be able to aim it
+    # at a colleague.
+    auth_failure_limit: int = 8
+    auth_failure_limit_per_address: int = 40
+    auth_failure_window_seconds: int = 900
+    # Whether X-Forwarded-For may be believed. Off unless a deployment says it
+    # sits behind a proxy that sets it: trusting it by default lets anyone claim
+    # a fresh address per attempt and walk through the throttle.
+    trust_proxy_headers: bool = False
+
+    # Every authenticated caller, and the one operation that starts traffic.
+    requests_per_minute: int = 1200
+    runs_per_minute: int = 30
+
+    # Git hosts that may be plain http or resolve to a private address. An
+    # in-house Git server goes here; every other repository must be public, or
+    # "verify my repository" becomes a way to explore this network.
+    git_allowed_hosts: str = ""
 
     access_token_ttl_seconds: int = 900
     refresh_token_ttl_seconds: int = 1_209_600
-    environment: str = "development"
+    # A refresh token presented again within this many seconds of being replaced
+    # is a second tab, not a thief.
+    refresh_reuse_grace_seconds: int = 10
+    # Production unless told otherwise: forgetting a variable must not be what
+    # turns the safeguards off.
+    environment: str = "production"
     log_level: str = "INFO"
     version: str = "0.1.0"
     git_sha: str = "unknown"
+
+    @property
+    def is_development(self) -> bool:
+        return self.environment == DEVELOPMENT
+
+    @property
+    def git_allowed_host_set(self) -> set[str]:
+        return {host.lower() for host in _split(self.git_allowed_hosts)}
+
+    @model_validator(mode="after")
+    def _safe_outside_development(self) -> Settings:
+        """Refuse to start rather than start insecure."""
+        if self.is_development:
+            return self
+        problems = []
+        if len(self.jwt_secret.encode()) < MIN_JWT_SECRET_BYTES:
+            problems.append(f"PLIMSOLL_JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes")
+        for name in ("jwt_secret", "credential_key", "instance_token", "s3_secret_key"):
+            if getattr(self, name) in PUBLISHED_VALUES:
+                problems.append(
+                    f"PLIMSOLL_{name.upper()} is a sample value published in the repository"
+                )
+        if not _is_key(self.credential_key):
+            problems.append("PLIMSOLL_CREDENTIAL_KEY must be 32 bytes, base64url")
+        if not all(_is_key(key) for key in _split(self.credential_keys_retired)):
+            problems.append("PLIMSOLL_CREDENTIAL_KEYS_RETIRED must each be 32 bytes, base64url")
+        if "*" in self.cors_origins:
+            problems.append("PLIMSOLL_CORS_ORIGINS must list origins, never a wildcard")
+        if problems:
+            raise ValueError("; ".join(problems))
+        return self
 
 
 @lru_cache

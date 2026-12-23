@@ -1,0 +1,34 @@
+---
+name: run-execution
+description: "Change how a run starts, executes, stops, recovers or ends: the worker reconciler, leases, generator runtimes for Docker or Kubernetes, the plimsoll-agent, its WebSocket protocol, or JMeter invocation."
+---
+
+# Changing how runs execute
+
+The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) reconciles one task per run. The agent (`apps/agent/plimsoll_agent/`) runs JMeter inside each generator.
+
+## What must stay true
+
+- **No virtual users in the API process.**
+- **Generators never restart.** A lost one is lost capacity: the run fails or is marked degraded, never quietly topped up.
+- **Every run ends.** Each non-terminal state needs a deadline. Ask what happens if this message never arrives.
+- **Status and verdict are written together.** A pipeline that polls must never see COMPLETED without a verdict.
+- **Stop and cancel are idempotent**, and say 200 when repeated.
+- **The snapshot is the input.** Execute from `configuration_snapshot`, never from the test as it is now.
+
+## Failure cases to test
+
+| Event | Expected |
+| --- | --- |
+| Worker killed mid-run | Redis lease lapses; another worker picks the run up; it completes |
+| API restarted | The agent's `Link` reconnects and resends unacknowledged frames; `seq` and `metric_receipts` stop double counting |
+| Control plane gone longer than `CONTROL_LOST_SECONDS` | The agent stops its own load: nobody can tell it to |
+| JMeter hangs | Killed at its deadline, and the run says why |
+
+`CONTROL_LOST_SECONDS` lives in `plimsoll_contracts/agent.py` because both ends must agree.
+
+## Runtimes
+
+`runtime/docker.py` and `runtime/kubernetes.py` implement `runtime/base.py`. Change both or explain why not. Containers drop every capability, set no-new-privileges, and have CPU, memory and process limits. A pod gets no service-account token. Names derive from run and ordinal, so a repeated create collides instead of doubling the load.
+
+An agent is outside the trust boundary. Take the organisation and run from its token, never from a frame, and never give it a database, Redis or object-store credential.

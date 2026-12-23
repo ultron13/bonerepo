@@ -1,0 +1,90 @@
+"""A plan does not decide when the load ends."""
+
+import asyncio
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from plimsoll_agent import execution
+from plimsoll_agent.execution import execute
+from plimsoll_executor.base import ExecutionContext, Outcome
+
+
+@pytest.fixture
+def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Stands in for JMeter: a wrapper script, like the real one, that leaves
+    its work to a child."""
+    script = tmp_path / "jmeter"
+    monkeypatch.setattr("plimsoll_executor.jmeter.JMETER_BINARY", str(script))
+    monkeypatch.setattr(execution, "DEADLINE_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(execution, "KILL_AFTER_SECONDS", 0.3)
+    return script
+
+
+def _write(script: Path, body: str) -> None:
+    script.write_text(f"#!/bin/sh\n{body}\n")
+    script.chmod(0o755)
+
+
+def _alive(pid: int) -> bool:
+    status = Path(f"/proc/{pid}/status")
+    return status.exists() and "State:\tZ" not in status.read_text()
+
+
+def _context(tmp_path: Path, duration: int = 60) -> ExecutionContext:
+    return ExecutionContext(
+        plan_path=tmp_path / "plan.jmx",
+        working_directory=tmp_path,
+        output_directory=tmp_path / "out",
+        threads=1,
+        ramp_up_seconds=0,
+        duration_seconds=duration,
+    )
+
+
+async def test_an_engine_that_finishes_is_believed(engine: Path, tmp_path: Path) -> None:
+    _write(engine, "exit 0")
+    assert await execute(_context(tmp_path), asyncio.Event()) is Outcome.COMPLETED
+    _write(engine, "exit 1")
+    assert await execute(_context(tmp_path), asyncio.Event()) is Outcome.FAILED
+
+
+async def test_a_plan_that_never_ends_is_ended(engine: Path, tmp_path: Path) -> None:
+    """It loops for ever and does not read the duration. The run still lasts as
+    long as it was asked to, and no longer."""
+    _write(engine, "while true; do sleep 0.05; done")
+    began = time.monotonic()
+    assert await execute(_context(tmp_path, duration=0), asyncio.Event()) is Outcome.COMPLETED
+    assert time.monotonic() - began < 3
+
+
+async def test_one_that_ignores_the_request_is_killed_with_its_children(
+    engine: Path, tmp_path: Path
+) -> None:
+    child = tmp_path / "child.pid"
+    _write(
+        engine,
+        "trap '' TERM\n"
+        f"(trap '' TERM; while true; do sleep 0.05; done) & echo $! > {child}\n"
+        "while true; do sleep 0.05; done",
+    )
+    stop = asyncio.Event()
+    running = asyncio.create_task(execute(_context(tmp_path), stop))
+    async with asyncio.timeout(5):
+        while not child.exists() or not child.read_text().strip():  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    stop.set()
+    assert await asyncio.wait_for(running, 5) is Outcome.COMPLETED
+    await asyncio.sleep(0.1)
+    assert not _alive(int(child.read_text()))
+
+
+async def test_results_are_flushed_as_they_happen(engine: Path, tmp_path: Path) -> None:
+    _write(engine, f'echo "$@" > {tmp_path}/arguments')
+    await execute(_context(tmp_path), asyncio.Event())
+    arguments = (tmp_path / "arguments").read_text()
+    assert "-Jjmeter.save.saveservice.autoflush=true" in arguments
+    assert "-Jjmeter.save.saveservice.output_format=csv" in arguments
+    assert os.fspath(tmp_path / "out" / "results.jtl") in arguments

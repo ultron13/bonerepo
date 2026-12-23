@@ -8,7 +8,6 @@ policy that starts open is the same thing under another name.
 from __future__ import annotations
 
 import ipaddress
-import re
 import uuid
 from typing import Any
 
@@ -20,18 +19,16 @@ from plimsoll_api.repositories import target_policy as repo
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
 from plimsoll_contracts.errors import ErrorCode
+from plimsoll_contracts.targets import (
+    BLOCKED_NAMES,
+    BLOCKED_NETWORKS,
+    is_address,
+    is_cidr,
+    is_plain_hostname,
+    matches_allowlist,
+)
 
-HOSTNAME = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$")
-
-# Blocked from generator containers regardless of allowlist, so an entry that
-# would permit one is refused at write time rather than surprising a run.
-BLOCKED_NETWORKS = [
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("169.254.0.0/16"),
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fe80::/10"),
-]
-BLOCKED_NAMES = {"localhost", "metadata.google.internal"}
+__all__ = ["current_policy", "matches_allowlist", "replace", "validate_entries"]
 
 
 def _refuse(entry: str, reason: str) -> None:
@@ -42,34 +39,16 @@ def _refuse(entry: str, reason: str) -> None:
     )
 
 
-def _is_cidr(value: str) -> bool:
-    if "/" not in value:
-        return False
-    try:
-        ipaddress.ip_network(value, strict=False)
-    except ValueError:
-        return False
-    return True
-
-
-def _is_address(value: str) -> bool:
-    try:
-        ipaddress.ip_address(value)
-    except ValueError:
-        return False
-    return True
-
-
 def validate_entries(entries: list[str]) -> None:
     for entry in entries:
         candidate = entry.strip().lower()
         if not candidate or candidate != entry.lower():
             _refuse(entry, "an entry must not be empty or padded with whitespace.")
 
-        if _is_cidr(candidate):
+        if is_cidr(candidate):
             network = ipaddress.ip_network(candidate, strict=False)
-            if network.prefixlen == 0:
-                _refuse(entry, "it permits every address.")
+            if network.prefixlen < (8 if network.version == 4 else 16):
+                _refuse(entry, "it permits too much of the address space to be a policy.")
             if any(network.overlaps(blocked) for blocked in BLOCKED_NETWORKS):
                 _refuse(entry, "it overlaps loopback or link-local addresses.")
             continue
@@ -78,41 +57,17 @@ def validate_entries(entries: list[str]) -> None:
             _refuse(entry, "it looks like a URL or path; use a hostname, suffix, or CIDR.")
 
         bare = candidate.removeprefix(".")
+        if candidate.startswith(".") and "." not in bare:
+            _refuse(entry, "it permits an entire top-level domain.")
         if bare in BLOCKED_NAMES:
             _refuse(entry, "loopback and metadata hosts are never reachable from a generator.")
-        if _is_address(bare):
+        if is_address(bare):
             address = ipaddress.ip_address(bare)
             if any(address in blocked for blocked in BLOCKED_NETWORKS):
                 _refuse(entry, "loopback and link-local addresses are never permitted.")
             continue
-        if not HOSTNAME.match(bare):
+        if not is_plain_hostname(bare):
             _refuse(entry, "it is neither a hostname, a domain suffix, nor a CIDR.")
-
-
-def matches_allowlist(host: str, entries: list[str]) -> bool:
-    """Matched on the host as written in the plan.
-
-    No DNS resolution here: resolving at admission would open exactly the
-    repoint window the agent's second check exists to close.
-    """
-    candidate = host.strip().lower()
-    if not candidate:
-        return False
-
-    for entry in entries:
-        rule = entry.strip().lower()
-        if _is_cidr(rule):
-            if _is_address(candidate) and ipaddress.ip_address(candidate) in ipaddress.ip_network(
-                rule, strict=False
-            ):
-                return True
-        elif rule.startswith("."):
-            suffix = rule.removeprefix(".")
-            if candidate == suffix or candidate.endswith(f".{suffix}"):
-                return True
-        elif candidate == rule:
-            return True
-    return False
 
 
 async def current_policy(session: AsyncSession) -> sa.Row[Any] | None:

@@ -1,9 +1,15 @@
 from __future__ import annotations
 
-import httpx
+import asyncio
+
 import redis.asyncio as aioredis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+from plimsoll_api import storage
+
+# A probe that hangs tells the orchestrator nothing.
+CHECK_SECONDS = 3
 
 
 class PostgresCheck:
@@ -14,7 +20,7 @@ class PostgresCheck:
 
     async def check(self) -> bool:
         try:
-            async with self._engine.connect() as connection:
+            async with asyncio.timeout(CHECK_SECONDS), self._engine.connect() as connection:
                 await connection.execute(text("SELECT 1"))
             return True
         except Exception:
@@ -29,24 +35,24 @@ class RedisCheck:
 
     async def check(self) -> bool:
         try:
-            client: aioredis.Redis = aioredis.from_url(self._url)
-            await client.ping()
-            await client.aclose()
+            async with aioredis.from_url(
+                self._url, socket_timeout=CHECK_SECONDS, socket_connect_timeout=CHECK_SECONDS
+            ) as client:
+                await client.ping()
             return True
         except Exception:
             return False
 
 
 class ObjectStoreCheck:
-    name = "objectstore"
+    """Asks for the bucket, which every S3-compatible store answers -- unlike a
+    vendor's own health path, which only that vendor serves."""
 
-    def __init__(self, endpoint: str) -> None:
-        self._endpoint = endpoint
+    name = "objectstore"
 
     async def check(self) -> bool:
         try:
-            async with httpx.AsyncClient(timeout=3) as client:
-                response = await client.get(f"{self._endpoint}/minio/health/live")
-            return response.status_code == 200
+            await asyncio.to_thread(storage.check_bucket)
+            return True
         except Exception:
             return False

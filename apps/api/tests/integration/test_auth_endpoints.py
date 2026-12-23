@@ -6,6 +6,7 @@ import pytest
 pytestmark = pytest.mark.integration
 
 API = os.environ.get("PLIMSOLL_TEST_API_URL", "http://localhost:8000")
+COOKIE = "plimsoll_refresh"
 ADMIN = {"email": "admin@demo.plimsoll.dev", "password": "plimsoll-demo-password"}
 
 
@@ -52,17 +53,44 @@ def test_me_returns_the_principal() -> None:
     assert body["orgRole"] == "ORG_ADMIN"
 
 
-def test_refresh_rotates_and_reuse_is_rejected() -> None:
-    with httpx.Client(base_url=API, timeout=10) as client:
-        client.post("/api/v1/auth/login", json=ADMIN)
-        first_cookie = client.cookies.get("plimsoll_refresh")
-        assert first_cookie
+def _refresh(token: str) -> httpx.Response:
+    return httpx.post(f"{API}/api/v1/auth/refresh", cookies={COOKIE: token}, timeout=10)
 
-        assert client.post("/api/v1/auth/refresh").status_code == 200
-        assert client.cookies.get("plimsoll_refresh") != first_cookie
 
-        client.cookies.set("plimsoll_refresh", first_cookie)
-        assert client.post("/api/v1/auth/refresh").status_code == 401
+def _sign_in() -> str:
+    response = httpx.post(f"{API}/api/v1/auth/login", json=ADMIN, timeout=10)
+    return response.cookies[COOKIE]
+
+
+def test_a_replayed_token_ends_the_session_it_was_stolen_from() -> None:
+    """Asked over HTTP, where it matters. The service revoked the family and the
+    request that asked it to then rolled the revocation back, so whoever stole
+    a token kept the session and only its owner was refused."""
+    first = _sign_in()
+    second = _refresh(first).cookies[COOKIE]
+    newest = _refresh(second).cookies[COOKIE]
+
+    assert _refresh(first).status_code == 401
+    assert _refresh(newest).status_code == 401
+
+
+def test_two_tabs_waking_together_both_stay_signed_in() -> None:
+    first = _sign_in()
+    winner = _refresh(first)
+    behind = _refresh(first)
+    assert winner.status_code == behind.status_code == 200
+    # The one a moment behind is told who it is, and given no second token: the
+    # browser already holds the newest.
+    assert behind.json()["accessToken"]
+    assert COOKIE not in behind.cookies
+    assert _refresh(winner.cookies[COOKIE]).status_code == 200
+
+
+def test_signing_out_ends_the_session_and_not_only_the_cookie() -> None:
+    token = _sign_in()
+    signed_out = httpx.post(f"{API}/api/v1/auth/logout", cookies={COOKIE: token}, timeout=10)
+    assert signed_out.status_code == 204
+    assert _refresh(token).status_code == 401
 
 
 def test_logout_clears_the_refresh_cookie() -> None:

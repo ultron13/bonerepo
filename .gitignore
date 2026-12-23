@@ -9,3 +9,22 @@ node_modules/
 .next/
 dist/
 .claude/settings.local.json
+
+# Ralph loop session state, not project configuration.
+.claude/ralph-loop.local.md
+
+# Screenshots from browser-driven verification.
+run-detail.png
+.playwright-mcp/
+
+# Backups are taken to a path the operator chooses, never into the tree.
+backups/
+.coverage-data/
+.coverage-html/
+.coverage
+.coverage.*
+
+# Build and test output.
+*.tsbuildinfo
+apps/web/test-results/
+apps/web/playwright-report/

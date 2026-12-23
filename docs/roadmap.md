@@ -12,31 +12,41 @@ One narrow path, complete and demonstrable.
 
 A user can:
 
-- [ ] Log in (single organisation, `ADMIN` and `VIEWER` only)
-- [ ] Create a project
-- [ ] Connect a Git repository and verify credentials
-- [ ] Verify the repository against its `plimsoll.yaml` manifest — or inferred
+- [x] Log in (single organisation, `ADMIN` and `VIEWER` only)
+- [x] Create a project
+- [x] Connect a Git repository and verify credentials
+- [x] Verify the repository against its `plimsoll.yaml` manifest — or inferred
       defaults for a bare `.jmx` repo ([script repositories](architecture/07-script-repos.md))
-- [ ] Pin a `.jmx` plan to a resolved commit SHA
-- [ ] Define a performance test — virtual users, duration, linear ramp
-- [ ] Configure SLA rules
-- [ ] Validate the test and see every failure at once, not one at a time
-- [ ] Start a run across N generator containers
-- [ ] Watch live metrics stream over WebSocket
-- [ ] Stop a run cleanly, idempotently
-- [ ] See results with **correctly merged** percentiles
-- [ ] See grouped errors with counts and samples
-- [ ] See SLA pass/fail per rule
-- [ ] Download raw run artifacts
+- [x] Pin a `.jmx` plan to a resolved commit SHA
+- [x] Define a performance test — virtual users, duration, linear ramp
+- [x] Configure SLA rules
+- [x] Validate the test and see every failure at once, not one at a time
+- [x] Start a run across N generator containers
+- [x] Watch live metrics stream over WebSocket
+- [x] Stop a run cleanly, idempotently
+- [x] See results with **correctly merged** percentiles
+- [x] See grouped errors with counts and samples
+- [x] See SLA pass/fail per rule
+- [x] Download raw run artifacts
 
 And an operator can:
 
-- [ ] Configure a target allowlist, without which no run starts
-- [ ] Create a generator pool for Docker or Kubernetes
-- [ ] Run everything with `make dev` on a machine that has only Docker
-- [ ] Read a published version support policy — which versions get fixes and
+- [x] Configure a target allowlist, without which no run starts
+- [x] Create a generator pool for Docker
+- [x] Run everything with `make dev` on a machine that has only Docker
+- [x] Read a published version support policy — which versions get fixes and
       for how long, as [SECURITY.md](../SECURITY.md) commits to for the first
       release
+
+Every item above is delivered **through the API**, demonstrated by the
+integration suite and by the `curl` journey in the [README](../README.md).
+
+The web interface covers the same journey: creating a project, a repository, and
+a test, allowing targets, storing secrets, starting a run, and reading it.
+
+A Kubernetes runtime and a Helm chart exist ahead of schedule. The runtime has
+not carried a full run on a cluster, and **the chart has known faults** listed in
+[its README](../infrastructure/kubernetes/README.md). Neither is ready to deploy.
 
 ### Explicitly out of v0.1
 
@@ -51,6 +61,19 @@ managing multiple organisations is not.
 ## v0.2 — Regression detection
 
 The release that makes the platform useful in a pipeline.
+
+First, in this order, because each makes the ones after it worth more:
+
+1. `plimsoll test run --wait`, with separate exit codes for "too slow", "could
+   not run" and "inconclusive", and JUnit XML. A pipeline must not confuse a
+   slow release with a broken test.
+2. Stop a run by itself when the target's error rate stays high.
+3. An inconclusive verdict when the generators, not the target, were the limit.
+4. A warning when a CSV file is copied to several generators, which then all use
+   the same users.
+5. Baselines and comparison, tolerant of ordinary noise between runs.
+
+The full list:
 
 - Baselines: mark a completed run as a baseline
 - Run comparison with regression highlighting
@@ -177,8 +200,7 @@ as a pilot. Grouped by the question each item answers.
 
 ## Later
 
-Cloud-hosted generators across regions · service and network virtualisation ·
-automatic bottleneck detection · AI-assisted result analysis.
+Automatic bottleneck detection · AI-assisted result analysis.
 
 AI stays an assistant. Test execution and SLA evaluation must remain
 deterministic and never depend on a model.

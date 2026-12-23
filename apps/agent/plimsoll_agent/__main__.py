@@ -1,0 +1,286 @@
+"""plimsoll-agent.
+
+Register, fetch the staged bundle, refuse a target the policy does not permit,
+run JMeter, upload what it produced, and report terminal state.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import sys
+import time
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from plimsoll_agent.aggregation import Folder
+from plimsoll_agent.bundle import BundleError, download
+from plimsoll_agent.channel import Link, RegistrationRefused
+from plimsoll_agent.errors import ErrorFolder
+from plimsoll_agent.execution import execute
+from plimsoll_agent.jtl import JtlReader
+from plimsoll_agent.plan import prepare
+from plimsoll_agent.targets import TargetRefused, refuse_blocked_addresses, refuse_disallowed
+from plimsoll_contracts.agent import AgentState, Command
+from plimsoll_contracts.jmx import PlanParseError, parse_plan_file
+from plimsoll_contracts.metrics import WINDOW_SECONDS, SketchWindow
+from plimsoll_executor.base import ExecutionContext, Outcome
+
+WORK = Path("/tmp/run")  # noqa: S108 - the container's own tmpfs, not shared
+OUTPUT = Path("/tmp/out")  # noqa: S108
+UPLOAD_ATTEMPTS = 3
+UPLOAD_CHUNK_BYTES = 1_048_576
+# Per frame, so that a plan with a great many transactions sends several
+# modest messages rather than one the other end refuses.
+FRAME_ITEMS = 50
+# A request is recorded when it ends but belongs to the window it started in.
+# Waiting this long before closing a window lets most of them land in it.
+LATE_SAMPLE_SECONDS = 2
+FOLD_FINISH_SECONDS = 60
+DRAIN_SECONDS = 60
+RESULTS_NAME = "results.jtl"
+
+logger = logging.getLogger("plimsoll.agent")
+
+
+def _files_in(directory: Path) -> list[Path]:
+    if not directory.is_dir():
+        return []
+    return sorted(path for path in directory.iterdir() if path.is_file())
+
+
+async def _chunks(path: Path) -> AsyncIterator[bytes]:
+    """Read off the loop and never whole: a JTL can be larger than the memory
+    this container was given."""
+    handle = await asyncio.to_thread(path.open, "rb")
+    try:
+        while chunk := await asyncio.to_thread(handle.read, UPLOAD_CHUNK_BYTES):
+            yield chunk
+    finally:
+        await asyncio.to_thread(handle.close)
+
+
+async def upload_artifacts(link: Link, directory: Path) -> list[str]:
+    """Returns what could not be uploaded. That is a warning, not a lost run:
+    the load happened, and refusing to record it because a log did not transfer
+    would destroy more than it protects.
+    """
+    failed: list[str] = []
+    for path in await asyncio.to_thread(_files_in, directory):
+        size = (await asyncio.to_thread(path.stat)).st_size
+        for attempt in range(UPLOAD_ATTEMPTS):
+            # A fresh link each time: they expire, and a long upload may be why.
+            url = await link.artifact_url(path.name)
+            if url is None:
+                continue
+            try:
+                async with httpx.AsyncClient(timeout=300) as client:
+                    response = await client.put(
+                        url,
+                        content=_chunks(path),
+                        # Object stores refuse a body whose length they are not
+                        # told, and a stream does not announce its own.
+                        headers={"Content-Length": str(size)},
+                    )
+                response.raise_for_status()
+                break
+            except httpx.HTTPError as exc:
+                logger.warning("uploading %s failed: %s", path.name, type(exc).__name__)
+                await asyncio.sleep(2**attempt)
+        else:
+            failed.append(path.name)
+    return failed
+
+
+def _read_more(handle: object) -> str:
+    text: str = handle.read()  # type: ignore[attr-defined]
+    return text
+
+
+async def _ship(link: Link, windows: list[SketchWindow], groups: list[dict[str, str]]) -> None:
+    for start in range(0, len(windows), FRAME_ITEMS):
+        batch = windows[start : start + FRAME_ITEMS]
+        await link.send({"type": "metrics", "windows": [item.as_message() for item in batch]})
+    for start in range(0, len(groups), FRAME_ITEMS):
+        await link.send({"type": "errors", "groups": groups[start : start + FRAME_ITEMS]})
+
+
+async def _fold_while_running(
+    link: Link,
+    folder: Folder,
+    faults: ErrorFolder,
+    results: Path,
+    finished: asyncio.Event,
+) -> None:
+    """Tail the JTL beside JMeter and ship each window as it closes.
+
+    Reading the file JMeter is writing is what makes the dashboard live; the
+    same bytes reach object storage at the end regardless, so nothing here is
+    the only copy of anything.
+    """
+    reader = JtlReader()
+    handle = None
+
+    def absorb(text: str) -> None:
+        for sample in reader.feed(text):
+            folder.record(sample)
+            faults.record(sample)
+
+    try:
+        while True:
+            last = finished.is_set()
+            if handle is None and await asyncio.to_thread(results.exists):
+                # Replaced rather than strict: a read can end inside a
+                # character JMeter has only half written.
+                handle = await asyncio.to_thread(results.open, "r", errors="replace")
+            if handle is not None:
+                # Parsing is work too. On the loop it would hold up the
+                # heartbeat of a generator that is doing exactly what it should.
+                await asyncio.to_thread(absorb, await asyncio.to_thread(_read_more, handle))
+            if last:
+                # Everything, closed or not: otherwise the end of every run
+                # would be missing from it.
+                await _ship(link, folder.drain_all(), faults.drain())
+                return
+            await _ship(link, folder.drain(time.time() - LATE_SAMPLE_SECONDS), faults.drain())
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(finished.wait(), timeout=WINDOW_SECONDS)
+    finally:
+        if handle is not None:
+            await asyncio.to_thread(handle.close)
+
+
+async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[str, str]]:
+    """Fetch the bundle and refuse anything the policy does not permit.
+
+    Both happen before a single request leaves this container.
+    """
+    await link.report(AgentState.FETCHING)
+    root = await asyncio.to_thread(
+        download,
+        str(registered["bundleUrl"]),
+        sha256=str(registered["bundleSha256"]),
+        into=WORK,
+    )
+    plan_file = root / str(registered["planPath"])
+    variables = {str(k): str(v) for k, v in registered["variables"].items()}
+
+    # Invariant 8's second gate. The hosts are read out of the plan about to be
+    # executed, not from a list something else recorded earlier.
+    try:
+        summary = await asyncio.to_thread(parse_plan_file, plan_file, root)
+    except (PlanParseError, OSError) as exc:
+        raise BundleError(f"The plan could not be read: {exc}") from exc
+    hosts = refuse_disallowed(
+        summary,
+        allowlist=[str(entry) for entry in registered["allowlist"]],
+        variables=variables,
+    )
+    await asyncio.to_thread(refuse_blocked_addresses, hosts)
+    runnable = await asyncio.to_thread(prepare, plan_file, summary.undefined)
+    return runnable, variables
+
+
+async def _generate(
+    link: Link, registered: dict[str, Any], plan_file: Path, variables: dict[str, str]
+) -> Outcome:
+    finished = asyncio.Event()
+    folding = asyncio.create_task(
+        _fold_while_running(
+            link,
+            Folder(
+                run_id=os.environ["PLIMSOLL_RUN_ID"], ordinal=int(os.environ["PLIMSOLL_ORDINAL"])
+            ),
+            ErrorFolder(),
+            OUTPUT / RESULTS_NAME,
+            finished,
+        )
+    )
+    try:
+        return await execute(
+            ExecutionContext(
+                plan_path=plan_file,
+                working_directory=plan_file.parent,
+                output_directory=OUTPUT,
+                threads=int(registered["assignedUsers"]),
+                ramp_up_seconds=int(registered["rampUpSeconds"]),
+                duration_seconds=int(registered["durationSeconds"]),
+                variables=variables,
+            ),
+            link.stop,
+        )
+    finally:
+        # The folder gets to finish: its last pass carries the window JMeter
+        # was still filling.
+        finished.set()
+        try:
+            await asyncio.wait_for(folding, timeout=FOLD_FINISH_SECONDS)
+        except Exception:
+            logger.exception("the last results could not be summarised")
+
+
+async def _conclude(link: Link, state: AgentState, reason: str | None = None) -> int:
+    """The last word has to arrive: a generator that leaves without saying it
+    has finished is indistinguishable from one that died."""
+    await link.report(state, reason)
+    if not await link.drain(within=DRAIN_SECONDS):
+        logger.error("the control plane did not acknowledge the end of this generator")
+    return 0 if state is AgentState.COMPLETED else 1
+
+
+async def run_agent() -> int:
+    async with Link(
+        os.environ["PLIMSOLL_API_URL"],
+        os.environ["PLIMSOLL_RUN_ID"],
+        os.environ["PLIMSOLL_RUN_TOKEN"],
+        int(os.environ["PLIMSOLL_ORDINAL"]),
+    ) as link:
+        try:
+            registered = await link.registration()
+        except (RegistrationRefused, TimeoutError) as exc:
+            logger.error("this generator could not register: %s", exc)
+            return 1
+
+        try:
+            plan_file, variables = await _prepare(link, registered)
+        except (BundleError, TargetRefused) as exc:
+            # Refused before any traffic is generated, and said out loud: an
+            # operator has to know which target or which digest was wrong.
+            return await _conclude(link, AgentState.FAILED, str(exc))
+
+        await link.report(AgentState.READY)
+        if await link.wait_for_command() is not Command.START:
+            return await _conclude(link, AgentState.COMPLETED, "Stopped before starting.")
+
+        await link.report(AgentState.RUNNING)
+        try:
+            outcome = await _generate(link, registered, plan_file, variables)
+        except OSError as exc:
+            return await _conclude(link, AgentState.FAILED, f"JMeter could not be started: {exc}")
+        missing = await upload_artifacts(link, OUTPUT)
+        if outcome is not Outcome.COMPLETED:
+            return await _conclude(
+                link, AgentState.FAILED, "JMeter exited with an error; see jmeter.log."
+            )
+        reason = f"Not uploaded: {', '.join(missing)}." if missing else None
+        return await _conclude(link, AgentState.COMPLETED, reason)
+
+
+def main() -> int:
+    if os.environ.get("PLIMSOLL_SLEEP_FOREVER"):
+        # A generator with no run to join, used by the runtime's own tests.
+        asyncio.run(asyncio.sleep(3600))
+        return 0
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # It logs whole addresses, and ours are signed: each is a key to one object.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    return asyncio.run(run_agent())
+
+
+if __name__ == "__main__":
+    sys.exit(main())

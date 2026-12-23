@@ -73,7 +73,10 @@ async def test_reusing_a_consumed_token_revokes_the_family(
     user_id, org_id = user
     async with session_for_org(org_id) as session:
         first = await issue_family(session, user_id, org_id)
-        second, _, _ = await rotate(session, first)
+        middle, _, _ = await rotate(session, first)
+        assert middle is not None
+        second, _, _ = await rotate(session, middle)
+        assert second is not None
 
     async with session_for_org(org_id) as session:
         with pytest.raises(RefreshRejected):
@@ -101,5 +104,7 @@ async def test_a_rotated_token_can_be_rotated_again(
     async with session_for_org(org_id) as session:
         token = await issue_family(session, user_id, org_id)
         for _ in range(3):
-            token, _, _ = await rotate(session, token)
+            rotated, _, _ = await rotate(session, token)
+            assert rotated is not None
+            token = rotated
     assert token

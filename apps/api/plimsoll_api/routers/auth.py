@@ -1,15 +1,21 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Cookie, Response
+from fastapi import APIRouter, Cookie, Request, Response
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import AnonymousSession, CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import users as user_repo
+from plimsoll_api.security.throttle import (
+    client_address,
+    record_failure,
+    record_success,
+    refuse_if_throttled,
+)
 from plimsoll_api.security.tokens import issue_access_token
 from plimsoll_api.services.auth import AuthenticationFailed, authenticate
-from plimsoll_api.services.refresh import RefreshRejected, organization_for, rotate
+from plimsoll_api.services.refresh import RefreshRejected, organization_for, revoke, rotate
 from plimsoll_contracts.auth import LoginRequest, MeResponse, TokenResponse
 from plimsoll_contracts.errors import ErrorCode
 
@@ -35,13 +41,20 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
 @router.post("/login", response_model=TokenResponse)
 async def login(
     body: LoginRequest,
+    request: Request,
     response: Response,
     session: AnonymousSession,
 ) -> TokenResponse:
+    address = client_address(request)
+    # Before the password is checked, so a throttled request does not take as
+    # long as a real one and become a way to learn which accounts exist.
+    await refuse_if_throttled(body.email, address)
     try:
         access, refresh, ttl = await authenticate(session, body.email, body.password)
     except AuthenticationFailed as exc:
+        await record_failure(body.email, address)
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
+    await record_success(body.email)
     _set_refresh_cookie(response, refresh)
     return TokenResponse(access_token=access, expires_in=ttl)
 
@@ -61,17 +74,31 @@ async def refresh_tokens(
     if org_id is None:
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, "The refresh token is not recognised.")
 
+    # Carried out of the transaction rather than raised inside it: a replayed
+    # token revokes its family, and raising here would roll that back.
+    rejected: RefreshRejected | None = None
+    profile = None
     async with session_for_org(org_id) as session:
         try:
             new_token, user_id, rotated_org = await rotate(session, plimsoll_refresh)
         except RefreshRejected as exc:
-            raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
-        profile = await user_repo.get_profile(session, user_id)
+            rejected = exc
+        else:
+            profile = await user_repo.get_profile(session, user_id)
+    if rejected is not None:
+        raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(rejected)) from rejected
 
     if profile is None:
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, "The account no longer exists.")
+    if profile.status != "ACTIVE":
+        # Deactivation revokes this user's token families, so a rotation should
+        # already have been refused. This is the second lock: a family created
+        # in the same moment as the deactivation would otherwise survive it,
+        # and a refresh token lives fourteen days.
+        raise PlimsollError(ErrorCode.UNAUTHENTICATED, "This account is not active.")
 
-    _set_refresh_cookie(response, new_token)
+    if new_token is not None:
+        _set_refresh_cookie(response, new_token)
     settings = get_settings()
     return TokenResponse(
         access_token=issue_access_token(user_id, rotated_org, profile.org_role),
@@ -80,12 +107,26 @@ async def refresh_tokens(
 
 
 @router.post("/logout", status_code=204)
-async def logout(response: Response) -> None:
+async def logout(response: Response, plimsoll_refresh: str | None = Cookie(default=None)) -> None:
+    """Ends the session on the server, not only in this browser: a copied cookie
+    has to stop working too. Repeating it is a no-op."""
+    if plimsoll_refresh is not None:
+        async with session_for_org(None) as session:
+            org_id = await organization_for(session, plimsoll_refresh)
+        if org_id is not None:
+            async with session_for_org(org_id) as session:
+                await revoke(session, plimsoll_refresh)
     response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
 
 
 @router.get("/me", response_model=MeResponse)
 async def me(principal: CurrentPrincipal, session: TenantSession) -> MeResponse:
+    if principal.user_id is None:
+        # An API key is not somebody. Inventing a profile for one would put a
+        # person's name on a pipeline's actions.
+        raise PlimsollError(
+            ErrorCode.PERMISSION_DENIED, "This endpoint describes a user, not an API key."
+        )
     profile = await user_repo.get_profile(session, principal.user_id)
     if profile is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "The account no longer exists.")

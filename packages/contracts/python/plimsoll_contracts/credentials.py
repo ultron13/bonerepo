@@ -18,7 +18,10 @@ class CredentialCreate(BaseModel):
     kind: CredentialKind
     # Write-only. No response model carries this field, and adding one would
     # break the guarantee that secrets are never returned by the API.
-    secret: str = Field(min_length=1)
+    secret: str = Field(min_length=1, max_length=65_536)
+    # The Git host this may be sent to. Optional: left out, the first repository
+    # the credential is attached to settles it.
+    host: str | None = Field(default=None, max_length=255, pattern=r"^[a-z0-9.-]+$")
 
 
 class CredentialResponse(BaseModel):

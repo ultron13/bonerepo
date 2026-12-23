@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import bind_session_to_org
 from plimsoll_api.repositories import users as user_repo
-from plimsoll_api.security.passwords import hash_password, verify_password
+from plimsoll_api.security.passwords import hash_password, verify_password_async
 from plimsoll_api.security.tokens import issue_access_token
 from plimsoll_api.services.refresh import issue_family
 
@@ -31,10 +31,10 @@ async def authenticate(session: AsyncSession, email: str, password: str) -> tupl
     """
     row = await user_repo.lookup_for_login(session, email)
     if row is None or row.password_hash is None or row.status != "ACTIVE":
-        verify_password(_DUMMY_HASH, password)
+        await verify_password_async(_DUMMY_HASH, password)
         raise AuthenticationFailed("Email or password is incorrect.")
 
-    if not verify_password(row.password_hash, password):
+    if not await verify_password_async(row.password_hash, password):
         raise AuthenticationFailed("Email or password is incorrect.")
 
     await bind_session_to_org(session, row.organization_id)

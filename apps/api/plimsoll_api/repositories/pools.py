@@ -19,6 +19,9 @@ _SELECT = (
     "SELECT id, name, runtime, config, region, max_generators, max_vus_per_generator, "
     "       supported_engines, status, created_at "
 )
+# Written as what is over rather than what is live: a status added later then
+# counts as holding capacity until someone says otherwise.
+_UNFINISHED = "AND r.status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')"
 _RETURNING = (
     "RETURNING id, name, runtime, config, region, max_generators, max_vus_per_generator, "
     "          supported_engines, status, created_at"
@@ -132,18 +135,38 @@ async def capacity(session: AsyncSession, pool_id: uuid.UUID) -> int | None:
 
 
 async def committed_users(session: AsyncSession, pool_id: uuid.UUID) -> int:
-    """Virtual users held by generators of runs that have not finished.
-
-    Returns zero until S3 creates runs, and starts telling the truth then
-    without this query changing.
-    """
+    """Virtual users held by generators of runs that have not finished."""
     value: int | None = await session.scalar(
         sa.text(
-            "SELECT COALESCE(SUM(rg.assigned_users), 0) FROM run_generators rg "
-            "JOIN test_runs r ON r.id = rg.run_id "
-            "WHERE rg.pool_id = :id "
-            "  AND r.status IN ('QUEUED', 'STARTING', 'RUNNING', 'STOPPING')"
+            "SELECT COALESCE(SUM(rg.assigned_users), 0) FROM run_generators rg "  # noqa: S608
+            "JOIN test_runs r ON r.id = rg.run_id WHERE rg.pool_id = :id " + _UNFINISHED
         ),
         {"id": pool_id},
     )
     return value or 0
+
+
+async def committed_generators(session: AsyncSession, pool_id: uuid.UUID) -> int:
+    """Generators, not users: ten users on a generator that could hold five
+    hundred still occupy all of it."""
+    value: int | None = await session.scalar(
+        sa.text(
+            "SELECT count(*) FROM run_generators rg "  # noqa: S608
+            "JOIN test_runs r ON r.id = rg.run_id WHERE rg.pool_id = :id " + _UNFINISHED
+        ),
+        {"id": pool_id},
+    )
+    return value or 0
+
+
+async def lock(session: AsyncSession, pool_id: uuid.UUID) -> sa.Row[Any] | None:
+    """Held until the run that claims the capacity is written, so two runs
+    started together cannot both be given the last generator."""
+    return (
+        await session.execute(
+            sa.text(
+                _SELECT + "FROM generator_pools WHERE id = :id AND status = 'ACTIVE' FOR UPDATE"
+            ),
+            {"id": pool_id},
+        )
+    ).first()

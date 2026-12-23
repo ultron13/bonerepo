@@ -69,22 +69,41 @@ declared by the pool, never assumed globally.
 lifecycle:
 
 1. **Register** with the control plane using its run-scoped token and ordinal.
-2. **Fetch the plan** — shallow, sparse `git clone` at the pinned commit SHA.
-   CSV data files, `.properties`, and the `plimsoll.yaml` manifest resolve by
+2. **Fetch the plan** — download the **staged bundle** the control plane built
+   for this run, from object storage, using a short-lived pre-signed URL. The
+   agent does not clone: a clone per generator would put the repository
+   credential inside every container that runs a user-supplied plan, and a
+   plan can read its own environment. The control plane clones once, where the
+   credential already lives, and ships the result.
+
+   The bundle holds the `.jmx` at the pinned commit SHA together with the CSV
+   data files, `.properties`, and the `plimsoll.yaml` manifest, which resolve by
    relative path because they sit beside the `.jmx` in the repository
    ([script repositories](07-script-repos.md)). Plugins named in the manifest
    must already be present in the generator image or the organisation's plugin
    mirror — the agent never downloads plugins from the internet at run time.
+
+   The archive is packed deterministically and its SHA-256 recorded on the run
+   alongside the commit SHAs. The agent checks the digest before unpacking, so
+   "every generator ran the same bytes" is a fact the run can state rather than
+   an assumption it relies on.
 3. **Resolve secrets** — variables injected in memory, never written to disk.
 4. **Verify the target** against the policy a second time, immediately before
-   traffic starts.
+   traffic starts. The hosts are read out of the plan the agent is holding, not
+   from a list recorded earlier: a remembered list and the plan about to run are
+   exactly the two things that drift apart, and the drift favours the attacker.
+   The check rejects and the generator exits; it never warns.
 5. **Run JMeter** headless:
    `jmeter -n -t <plan>.jmx -l results.jtl -Jthreads=<n> -Jrampup=<s> -Jduration=<s>`
    Workload parameters are passed as properties; the plan is never rewritten.
 6. **Stream measurements** — tail the JTL sample stream, fold into HDR
    histograms, ship sketches. See [the metrics pipeline](03-metrics-pipeline.md).
 7. **Heartbeat** every 10 seconds over the control channel.
-8. **Upload artifacts** — raw JTL, JMeter logs, and errors to object storage.
+8. **Upload artifacts** — raw JTL and JMeter logs to object storage, through
+   presigned `PUT` URLs the control plane signs one at a time. The key is built
+   from the agent's own token, never from the name it sends, so a generator
+   cannot write outside its own prefix. A failed upload is a warning, not a
+   lost run.
 9. **Report terminal state** and exit.
 
 Agent states: `STARTING → FETCHING → READY → RUNNING → STOPPING → COMPLETED`,
@@ -175,11 +194,8 @@ moving mid-run cannot change what executed.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DRAFT
-    DRAFT --> READY: validate
-    READY --> SCHEDULED: schedule
-    READY --> ALLOCATING: start
-    SCHEDULED --> ALLOCATING: due
+    [*] --> QUEUED
+    QUEUED --> ALLOCATING: worker claims the run
     ALLOCATING --> STARTING: generators provisioned
     STARTING --> RUNNING: all agents READY
     RUNNING --> STOPPING: stop requested
@@ -189,10 +205,24 @@ stateDiagram-v2
     STARTING --> FAILED: agents failed to start
     RUNNING --> FAILED: capacity loss over threshold
     RUNNING --> CANCELLED: cancel requested
+    QUEUED --> CANCELLED: cancel requested
+    ALLOCATING --> CANCELLED: cancel requested
+    STARTING --> CANCELLED: cancel requested
     COMPLETED --> [*]
     FAILED --> [*]
     CANCELLED --> [*]
 ```
+
+A run begins at `QUEUED`. `DRAFT`, `READY`, and `SCHEDULED` describe a
+*performance test* — a definition that is edited, validated, and scheduled —
+not a run, which exists only once someone has started one. The distinction
+matters because a run is immutable: it carries a snapshot, and nothing about it
+is edited after it is created. Scheduling produces a run when it fires; it is
+not a state a run passes through.
+
+Before `RUNNING` there is no load to wind down, so a stop is a cancel. Both
+`stop` and `cancel` are idempotent, and both answer `200` on a run that has
+already ended.
 
 ## Preflight validation
 

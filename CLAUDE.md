@@ -4,10 +4,12 @@ Plimsoll is an open-source **performance-testing control plane**. It orchestrate
 Apache JMeter across many containerised load generators, merges their results
 correctly, and gates CI/CD pipelines on SLA outcomes.
 
-> **Status: pre-alpha.** The API control plane defines and validates tests —
-> projects, credentials, pools, target policy, Git-sourced scripts, tests, and
-> preflight. Execution, metrics, and the web interface are still specification
-> only. Read `docs/architecture/01-overview.md` before writing any code.
+> **Status: pre-alpha.** The v0.1 backend is complete: the control plane
+> defines and validates tests, executes them across generator containers running
+> JMeter, merges HDR sketches to report correct percentiles, groups errors,
+> evaluates SLA rules, streams a run live over WebSocket, and hands back the raw
+> artifacts. The web interface covers the same journey. Read
+> `docs/architecture/01-overview.md` before writing any code.
 
 The full specification lives in `docs/`. This file is only the working guide —
 keep it short. Do not paste product specification into it.
@@ -37,7 +39,7 @@ docs/
 
 | Command | Does |
 | --- | --- |
-| `make dev` | Start the control plane (6 containers + demo target), migrate, seed the demo project |
+| `make dev` | Start the control plane, migrate, seed the demo project |
 | `make dev-down` | Stop and remove the local stack |
 | `make test` | Unit tests — `pytest` and `vitest` |
 | `make test-int` | Integration tests (requires `make dev`) |
@@ -49,6 +51,11 @@ docs/
 
 `make dev` must stay a single command that works on a clean machine with only
 Docker installed. Treat anything that breaks that as a release blocker.
+
+## Skills
+
+`.claude/skills/` holds one skill per kind of work here. Use the one that fits
+before starting, and update it in the same commit when a change makes it wrong.
 
 ## Conventions
 

@@ -1,0 +1,345 @@
+"""Reading a JMeter plan, once, for everyone who has to.
+
+The control plane reads a plan to decide whether it may run, and the agent
+reads it again immediately before traffic. Those two gates are only worth
+having if they agree on what a plan says, so they share this file.
+
+A .jmx is executable configuration supplied by a user: untrusted input.
+
+defusedxml refuses external entities and the billion-laughs expansion, both of
+which the stock parser resolves happily inside the API container.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from xml.etree.ElementTree import Element
+
+from defusedxml.ElementTree import ParseError, fromstring
+
+MAX_PLAN_BYTES = 5 * 1_048_576
+
+# ${NAME}, excluding ${__function(...)} which JMeter resolves itself.
+VARIABLE = re.compile(r"\$\{(?!__)([A-Za-z_][A-Za-z0-9_]*)\}")
+# ${__P(name)}, ${__P(name,default)}: how a plan reads a property, which is how
+# the agent hands it a stored value and the workload.
+PROPERTY = re.compile(r"\$\{__(?:P|property)\(\s*([^,(){}\s]+)\s*(?:,([^(){}]*))?\)\}")
+WORKLOAD_PROPERTIES = {"threads", "rampup", "duration"}
+# A function may store its result: ${__Random(1,9,ORDER_ID)} defines ORDER_ID.
+FUNCTION_ARGUMENT = re.compile(r"[,(]\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
+SCRIPT_ASSIGNMENT = re.compile(r"vars\.put(?:Object)?\(\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']")
+# An extractor named TOKEN also publishes TOKEN_1, TOKEN_g0 and TOKEN_matchNr.
+EXTRACTED_SUFFIX = re.compile(r"_(?:\d+|matchNr|g\d*|\d+_g\d*)$")
+
+DOMAIN_PROP = "HTTPSampler.domain"
+PORT_PROP = "HTTPSampler.port"
+PROTOCOL_PROP = "HTTPSampler.protocol"
+PATH_PROP = "HTTPSampler.path"
+PROXY_PROP = "HTTPSampler.proxyHost"
+
+HTTP_SAMPLERS = {"HTTPSamplerProxy", "HTTPSampler", "HTTPSampler2", "AjpSampler", "SoapSampler"}
+# Samplers that open a connection to a host named by one property.
+SERVER_PROPS = {
+    "TCPSampler": ("tcp", "TCPSampler.server"),
+    "FTPSampler": ("ftp", "FTPSampler.server"),
+    "SmtpSampler": ("smtp", "SMTPSampler.server"),
+    "LDAPSampler": ("ldap", "servername"),
+    "LDAPExtSampler": ("ldap", "servername"),
+}
+# Samplers that touch no network.
+LOCAL_SAMPLERS = {"DebugSampler", "TestAction", "FlowControlAction"}
+# Properties in which an element names a variable it will set.
+DEFINING_PROPS = {
+    "RegexExtractor.refname",
+    "BoundaryExtractor.refname",
+    "HtmlExtractor.refname",
+    "XPathExtractor.refname",
+    "XPathExtractor2.refname",
+    "JSONPostProcessor.referenceNames",
+    "JMESExtractor.referenceName",
+    "CounterConfig.name",
+    "ForeachController.returnVal",
+    "variableName",
+}
+# Elements that can run code or reach places no property names. Isolation of
+# the generator is what contains them; naming them is so a person can decide.
+RISKY_CLASSES = {
+    "SystemSampler": "runs an operating-system process",
+    "JDBCDataSource": "opens a database connection",
+    "JavaSampler": "runs a Java class from the classpath",
+    "JUnitSampler": "runs a Java class from the classpath",
+    "IncludeController": "loads another plan that was not checked",
+}
+
+
+class PlanParseError(Exception):
+    """The document is not well-formed, or resolves entities we refuse."""
+
+
+@dataclass(frozen=True)
+class PlanTarget:
+    scheme: str
+    host: str
+    port: int | None
+
+
+@dataclass(frozen=True)
+class RiskyElement:
+    name: str
+    testclass: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class PlanSummary:
+    thread_groups: list[str] = field(default_factory=list)
+    transaction_controllers: list[str] = field(default_factory=list)
+    timers: list[str] = field(default_factory=list)
+    # Names the plan expects from outside: referenced, and defined nowhere in it.
+    variables: list[str] = field(default_factory=list)
+    data_files: list[str] = field(default_factory=list)
+    targets: list[PlanTarget] = field(default_factory=list)
+    # User Defined Variables, which a target host may be written in terms of.
+    defined: dict[str, str] = field(default_factory=dict)
+    risky: list[RiskyElement] = field(default_factory=list)
+    # Names whose value only the run knows: a CSV column, an extracted token.
+    # Whatever is stored under the same name is not what the plan will use.
+    runtime: frozenset[str] = frozenset()
+    # Referenced as ${NAME} and defined nowhere, so the agent has to define it.
+    undefined: list[str] = field(default_factory=list)
+    # Reasons this plan would not generate the load it is asked for.
+    workload_problems: list[str] = field(default_factory=list)
+    reads_duration: bool = False
+
+
+def _name(element: Element) -> str:
+    return element.get("testname", "").strip()
+
+
+def _props(element: Element) -> dict[str, str]:
+    return {
+        prop.get("name", ""): (prop.text or "").strip()
+        for prop in element
+        if prop.tag in {"stringProp", "intProp", "boolProp"}
+    }
+
+
+def _port(value: str) -> int | None:
+    return int(value) if re.fullmatch(r"[0-9]{1,5}", value) else None
+
+
+def _enabled(tree: Element) -> Iterator[Element]:
+    """Test elements JMeter would run.
+
+    A .jmx pairs each element with the hashTree that follows it, so disabling
+    an element removes that whole subtree -- and only an exact "false" does.
+    """
+    skip = False
+    for child in tree:
+        if child.tag == "hashTree":
+            if not skip:
+                yield from _enabled(child)
+            skip = False
+        else:
+            skip = child.get("enabled") == "false"
+            if not skip:
+                yield child
+
+
+def _http_targets(props: dict[str, str], defaults: dict[str, str]) -> Iterator[PlanTarget]:
+    scheme = props.get(PROTOCOL_PROP) or defaults.get(PROTOCOL_PROP) or "http"
+    port = _port(props.get(PORT_PROP) or defaults.get(PORT_PROP) or "")
+    path = props.get(PATH_PROP, "")
+    if path.lower().startswith(("http://", "https://")):
+        # JMeter lets an absolute URL in the path replace the host entirely.
+        authority = path.split("://", 1)[1]
+        host = re.split(r"[/?#\\]", authority, maxsplit=1)[0].rpartition("@")[2]
+        name, separator, number = host.rpartition(":")
+        if separator and re.fullmatch(r"[0-9]{1,5}", number):
+            yield PlanTarget(path.split("://", 1)[0].lower(), name, int(number))
+        else:
+            yield PlanTarget(path.split("://", 1)[0].lower(), host, None)
+    elif path.startswith("${"):
+        # Could expand to such a URL. "/${path}" cannot, and says so.
+        yield PlanTarget(scheme, path, None)
+    if props.get(DOMAIN_PROP):
+        yield PlanTarget(scheme, props[DOMAIN_PROP], port)
+    if props.get(PROXY_PROP):
+        yield PlanTarget("http", props[PROXY_PROP], _port(props.get("HTTPSampler.proxyPort", "")))
+
+
+def _arguments(element: Element) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for argument in element.iter("elementProp"):
+        if argument.get("elementType") == "Argument":
+            props = _props(argument)
+            if props.get("Argument.name"):
+                found[props["Argument.name"]] = props.get("Argument.value", "")
+    return found
+
+
+def _workload_problems(groups: list[tuple[str, bool]]) -> list[str]:
+    """JMeter takes the number of users from the plan. A plan that does not ask
+    for ours runs its own number, and the results describe a test nobody asked
+    for -- so this is a refusal, not a hint."""
+    if not groups:
+        return ["The plan has no enabled thread group, so it would generate no load."]
+    problems = [
+        f"Thread group {name!r} does not read ${{__P(threads)}}, so it would ignore the "
+        "number of virtual users asked for."
+        for name, wired in groups
+        if not wired
+    ]
+    wired_groups = [name for name, wired in groups if wired]
+    if len(wired_groups) > 1:
+        problems.append(
+            f"{len(wired_groups)} thread groups each read ${{__P(threads)}} and would each start "
+            "every virtual user: " + ", ".join(repr(name) for name in wired_groups) + "."
+        )
+    return problems
+
+
+def _risk(testclass: str) -> str | None:
+    if testclass.startswith(("JSR223", "BeanShell", "BSF")):
+        return "runs a script"
+    checked = testclass in HTTP_SAMPLERS or testclass in SERVER_PROPS
+    if testclass.endswith("Sampler") and testclass not in RISKY_CLASSES and not checked:
+        if testclass not in LOCAL_SAMPLERS:
+            return "reaches a host the plan parser cannot identify"
+    return RISKY_CLASSES.get(testclass)
+
+
+def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = None) -> PlanSummary:
+    """`read_header` returns the first row of a data file, for a CSV Data Set
+    that takes its variable names from there rather than declaring them."""
+    try:
+        root = fromstring(text)
+    except (ParseError, ValueError, RecursionError) as exc:
+        raise PlanParseError(str(exc)) from exc
+
+    if root.tag != "jmeterTestPlan":
+        raise PlanParseError("This is XML, but not a JMeter test plan.")
+
+    thread_groups: set[str] = set()
+    main_groups: list[tuple[str, bool]] = []
+    controllers: set[str] = set()
+    timers: set[str] = set()
+    data_files: set[str] = set()
+    targets: set[PlanTarget] = set()
+    defined: dict[str, str] = {}
+    redefined: set[str] = set()
+    names: set[str] = set(FUNCTION_ARGUMENT.findall(text)) | set(SCRIPT_ASSIGNMENT.findall(text))
+    risky: set[RiskyElement] = set()
+
+    elements = list(_enabled(root))
+    # Which defaults apply to a sampler is a matter of scope. The port shown is
+    # the last one's; the hosts are all checked, whichever apply.
+    defaults: dict[str, str] = {}
+    for element in elements:
+        if element.get("testclass", element.tag) == "ConfigTestElement":
+            defaults |= {name: value for name, value in _props(element).items() if value}
+
+    for element in elements:
+        # JMeter takes the class from the tag when the attribute is absent.
+        testclass = element.get("testclass", element.tag)
+        props = _props(element)
+        for prop in DEFINING_PROPS & props.keys():
+            names.update(part.strip() for part in re.split("[;,]", props[prop]) if part.strip())
+
+        if testclass.endswith("ThreadGroup"):
+            thread_groups.add(_name(element))
+            if testclass not in {"SetupThreadGroup", "PostThreadGroup"}:
+                texts = " ".join(part.text or "" for part in element.iter())
+                wired = any(match[0] == "threads" for match in PROPERTY.findall(texts))
+                main_groups.append((_name(element) or "unnamed", wired))
+        elif testclass == "TransactionController":
+            controllers.add(_name(element))
+        elif testclass.endswith("Timer"):
+            timers.add(_name(element))
+        elif testclass == "CSVDataSet":
+            filename = props.get("filename", "")
+            if filename:
+                data_files.add(filename)
+            if props.get("variableNames"):
+                names.update(part.strip() for part in props["variableNames"].split(","))
+            elif filename and read_header is not None:
+                names.update(read_header(filename))
+        elif testclass in {"TestPlan", "Arguments"}:
+            for name, value in _arguments(element).items():
+                if defined.setdefault(name, value) != value:
+                    # Two values for one name: which wins is JMeter's to say.
+                    redefined.add(name)
+        elif testclass == "UserParameters":
+            for collection in element.iter("collectionProp"):
+                if collection.get("name") == "UserParameters.names":
+                    names.update((prop.text or "").strip() for prop in collection)
+        elif testclass == "ConfigTestElement" or testclass in HTTP_SAMPLERS:
+            # Defaults count as targets in their own right, so a sampler that
+            # names no host is covered by whichever of them applies to it.
+            targets.update(_http_targets(props, defaults))
+        elif testclass in SERVER_PROPS:
+            scheme, prop = SERVER_PROPS[testclass]
+            if props.get(prop):
+                targets.add(PlanTarget(scheme, props[prop], None))
+
+        reason = _risk(testclass)
+        if reason is not None:
+            risky.add(RiskyElement(_name(element), testclass, reason))
+
+    known = names | defined.keys()
+    properties = {name: default for name, default in PROPERTY.findall(text)}
+    # Collected from the document text rather than per element: a reference can
+    # hide in an attribute, a header value, a path, or a body, and enumerating
+    # the places it may appear is how one gets missed.
+    undefined = {
+        name
+        for name in VARIABLE.findall(text)
+        if name not in known and EXTRACTED_SUFFIX.sub("", name) not in names
+    }
+    # A property with no default has to come from somewhere too.
+    required = {
+        name
+        for name, default in properties.items()
+        if not default.strip() and name not in WORKLOAD_PROPERTIES
+    }
+    return PlanSummary(
+        thread_groups=sorted(filter(None, thread_groups)),
+        transaction_controllers=sorted(filter(None, controllers)),
+        timers=sorted(filter(None, timers)),
+        variables=sorted(undefined | required),
+        data_files=sorted(data_files),
+        targets=sorted(targets, key=lambda t: (t.host, t.port or 0, t.scheme)),
+        defined=defined,
+        risky=sorted(risky, key=lambda r: (r.testclass, r.name)),
+        runtime=frozenset(names | redefined),
+        undefined=sorted(undefined),
+        workload_problems=_workload_problems(main_groups),
+        reads_duration="duration" in properties,
+    )
+
+
+def parse_plan_file(plan_file: Path, root: Path) -> PlanSummary:
+    """Parse a plan in its checkout, reading CSV headers that sit beside it."""
+
+    def read_header(filename: str) -> list[str]:
+        candidate = (plan_file.parent / filename).resolve()
+        if not candidate.is_relative_to(root.resolve()) or not candidate.is_file():
+            return []
+        with candidate.open(errors="replace") as handle:
+            return [part.strip().strip('"') for part in handle.readline(8192).split(",")]
+
+    return parse_plan(read_plan(plan_file, root), read_header=read_header)
+
+
+def read_plan(plan_file: Path, root: Path) -> str:
+    """The repository is a stranger's: its files may be links out of it, or
+    large enough to exhaust the process that reads them."""
+    resolved = plan_file.resolve()
+    if not resolved.is_relative_to(root.resolve()):
+        raise PlanParseError("The plan is a link to somewhere outside the repository.")
+    if resolved.stat().st_size > MAX_PLAN_BYTES:
+        raise PlanParseError(f"The plan is larger than {MAX_PLAN_BYTES // 1_048_576} MiB.")
+    return resolved.read_text(errors="replace")

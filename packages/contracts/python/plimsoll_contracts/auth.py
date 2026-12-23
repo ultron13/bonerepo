@@ -5,7 +5,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=1)
+    # Bounded because hashing it is the expensive step.
+    password: str = Field(min_length=1, max_length=1024)
 
 
 class TokenResponse(BaseModel):
