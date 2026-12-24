@@ -1,6 +1,6 @@
 [project]
 name = "plimsoll-executor-sdk"
-version = "0.1.0"
+version = "0.1.1"
 requires-python = ">=3.12"
 # No dependencies at all. The seam has to be light enough that a second
 # executor is a package, not a project.

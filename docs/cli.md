@@ -54,8 +54,8 @@ uvx --from "git+https://github.com/ultron13/bonerepo@<commit>#subdirectory=packa
 ```
 
 Put a full commit SHA in place of `<commit>`, so that what runs beside your
-secrets changes only when you change it. Release 0.1.0 came before this command
-and does not contain it.
+secrets changes only when you change it. The command first came with release
+0.1.1.
 
 ## GitHub Actions
 
