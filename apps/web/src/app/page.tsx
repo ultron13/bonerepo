@@ -192,9 +192,9 @@ export default function Home() {
 
   return (
     <main className="space-y-6">
-      <div className="flex items-baseline justify-between">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
         <h1 className="text-xl font-semibold text-slate-100">Runs</h1>
-        <nav className="flex gap-4 text-sm">
+        <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {/* Hidden from a viewer because a link that answers 403 is not
               navigation. The refusal itself is the server's, not this. */}
           {me.data?.orgRole === "ORG_ADMIN" ? (
@@ -207,6 +207,9 @@ export default function Home() {
               </Link>
               <Link className="text-accent hover:underline" href="/settings/access">
                 Targets and secrets
+              </Link>
+              <Link className="text-accent hover:underline" href="/settings/api-keys">
+                API keys
               </Link>
               <Link
                 className="text-accent hover:underline"

@@ -29,8 +29,9 @@ A cancelled build exits with 128 plus the signal, as a shell command does.
 
 ## An API key
 
-An administrator creates one, over the API for now. Give it these scopes and no
-more: it can start tests, but not change what they accept.
+An administrator creates one in the web interface, under **API keys**. The "Run
+tests" access is what a pipeline needs: it can start tests, but not change what
+they accept. The same over the API:
 
 ```bash
 curl -sX POST "$PLIMSOLL_URL/api/v1/api-keys" \
@@ -38,7 +39,7 @@ curl -sX POST "$PLIMSOLL_URL/api/v1/api-keys" \
   -d '{"name":"shop pipeline","scopes":["project.read","test.read","test.execute"],"expiresInDays":365}'
 ```
 
-The `secret` in the answer is shown once. The command reads it from
+Either way the key is shown once. The command reads it from
 `PLIMSOLL_API_KEY` only, because arguments are visible to other processes and end
 up in logs. It refuses to send it over plain http to another machine unless told
 `--insecure-http`. For a private certificate authority, set `SSL_CERT_FILE`.

@@ -21,7 +21,5 @@ is why `PLIMSOLL_CORS_ORIGINS` lists origins rather than opening them.
 
 ## What is not here yet
 
-Creating projects, repositories, and tests — those are API-only for now, and the
-README quickstart shows the `curl` for them. This covers the half of the journey
-a user repeats: starting from an existing test, watching the run, reading the
-result.
+Editing a test, its SLA rules, or a generator pool, and reading the audit log.
+Those are API-only for now.

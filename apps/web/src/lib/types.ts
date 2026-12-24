@@ -226,3 +226,19 @@ export interface TargetPolicy {
   version: number;
   allowlist: string[];
 }
+
+export interface ApiKey {
+  id: string;
+  name: string;
+  /** The start of the key: enough to recognise it, too little to use. */
+  prefix: string;
+  scopes: string[];
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface ApiKeyCreated extends ApiKey {
+  /** Returned once, at creation. There is no endpoint that shows it again. */
+  secret: string;
+}

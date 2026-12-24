@@ -1,0 +1,88 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * Giving a pipeline a key, and taking it away.
+ *
+ * The secret is returned once, so the page has to put it in front of somebody
+ * at that moment. The rest is that the key handed over is the one the choices
+ * described: it runs tests, and cannot change what they accept.
+ */
+
+const ADMIN = { email: "admin@demo.plimsoll.dev", password: "plimsoll-demo-password" };
+const API = process.env.PLIMSOLL_API_URL ?? "http://localhost:8000";
+
+async function signIn(page: Page, { email, password } = ADMIN): Promise<void> {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Runs" })).toBeVisible();
+}
+
+test("a pipeline's key is shown once, does only its job, and can be revoked", async ({
+  page,
+  request,
+}) => {
+  const name = `pipeline-${Math.random().toString(36).slice(2, 8)}`;
+  await signIn(page);
+  await page.getByRole("link", { name: "API keys" }).click();
+  await expect(page.getByRole("heading", { name: "API keys" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Create key" }).click();
+  await expect(page.getByText("Give the key a name.")).toBeVisible();
+
+  await page.getByRole("textbox", { name: "Name" }).fill(name);
+  await page.getByRole("button", { name: "Create key" }).click();
+  const secret = await page.locator("p.select-all").innerText();
+  expect(secret).toMatch(/^plim_(live|test)_/);
+
+  await page.getByRole("button", { name: "I have stored it" }).click();
+  await expect(page.getByText(secret)).toHaveCount(0);
+
+  const row = page.locator("li").filter({ hasText: name });
+  await expect(row).toContainText("Run tests");
+  await expect(row).toContainText("Never used");
+  await expect(row).toContainText("Expires");
+
+  const headers = { authorization: `Bearer ${secret}` };
+  const projects = await request.get(`${API}/api/v1/projects`, { headers });
+  expect(projects.status()).toBe(200);
+  const listing = await request.get(`${API}/api/v1/api-keys`, { headers });
+  expect(listing.status()).toBe(403);
+  const policy = await request.put(`${API}/api/v1/target-policy`, {
+    headers,
+    data: { allowlist: [] },
+  });
+  expect(policy.status()).toBe(403);
+
+  await page.reload();
+  await expect(row).toContainText("Last used");
+
+  // Saying no to the question leaves the key alone.
+  page.once("dialog", (dialog) => void dialog.dismiss());
+  await row.getByRole("button", { name: `Revoke ${name}` }).click();
+  await expect(row).toBeVisible();
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await row.getByRole("button", { name: `Revoke ${name}` }).click();
+  await expect(row).toHaveCount(0);
+  const after = await request.get(`${API}/api/v1/projects`, { headers });
+  expect(after.status()).toBe(401);
+});
+
+test("somebody who is not an administrator is told so", async ({ page, request }) => {
+  const signedIn = await request.post(`${API}/api/v1/auth/login`, { data: ADMIN });
+  const { accessToken } = (await signedIn.json()) as { accessToken: string };
+  const email = `engineer-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  const invited = await request.post(`${API}/api/v1/users`, {
+    headers: { authorization: `Bearer ${accessToken}` },
+    data: { email, name: "Engineer", orgRole: "PERFORMANCE_ENGINEER" },
+  });
+  const { temporaryPassword } = (await invited.json()) as { temporaryPassword: string };
+
+  await signIn(page, { email, password: temporaryPassword });
+  await expect(page.getByRole("link", { name: "API keys" })).toHaveCount(0);
+  await page.goto("/settings/api-keys");
+  await expect(page.getByText("Only an administrator can manage API keys.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create key" })).toHaveCount(0);
+});
