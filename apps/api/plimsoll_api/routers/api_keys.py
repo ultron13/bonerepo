@@ -12,7 +12,7 @@ from plimsoll_api.config import get_settings
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import api_keys as repo
-from plimsoll_api.security.api_keys import mint
+from plimsoll_api.security.api_keys import expiring_soon, mint
 from plimsoll_api.security.permissions import Permission, held_by, requires
 from plimsoll_api.services import audit
 from plimsoll_contracts.api_keys import ApiKeyCreate, ApiKeyCreated, ApiKeyResponse
@@ -31,6 +31,7 @@ def _response(row: Any) -> ApiKeyResponse:
         last_used_at=row.last_used_at,
         expires_at=row.expires_at,
         created_at=row.created_at,
+        expiring_soon=expiring_soon(row.created_at, row.expires_at, datetime.now(UTC)),
     )
 
 
@@ -107,6 +108,23 @@ async def list_api_keys(session: TenantSession) -> Page[ApiKeyResponse]:
     """Never the secret. There is no path that returns one twice."""
     rows = await repo.list_for_org(session)
     return Page(items=[_response(row) for row in rows])
+
+
+@router.get("/current", response_model=ApiKeyResponse)
+async def current_api_key(principal: CurrentPrincipal, session: TenantSession) -> ApiKeyResponse:
+    """The key that is asking, so that a pipeline can warn before it expires.
+
+    No scope is needed: it says nothing about any other key, and whoever asks
+    already holds this one.
+    """
+    if principal.api_key_id is None:
+        raise PlimsollError(
+            ErrorCode.PERMISSION_DENIED, "This endpoint describes an API key, not a user."
+        )
+    row = await repo.get(session, principal.api_key_id)
+    if row is None:
+        raise PlimsollError(ErrorCode.NOT_FOUND, "The API key no longer exists.")
+    return _response(row)
 
 
 @router.delete(

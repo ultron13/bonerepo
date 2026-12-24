@@ -43,6 +43,21 @@ function accessOf(scopes: string[]): string {
   return known?.short ?? scopes.join(", ");
 }
 
+/** Never by colour alone: the words say which of the three it is. */
+function Expiry({ apiKey: { expiresAt, expiringSoon } }: { apiKey: ApiKey }) {
+  if (expiresAt === null) return "Does not expire";
+  const left = new Date(expiresAt).getTime() - new Date().getTime();
+  if (left <= 0) return <span className="text-fail">Expired {day(expiresAt)}</span>;
+  if (!expiringSoon) return `Expires ${day(expiresAt)}`;
+  const days = Math.floor(left / 86_400_000);
+  const when = days === 0 ? "in less than a day" : days === 1 ? "in 1 day" : `in ${days} days`;
+  return (
+    <span className="font-medium text-warn">
+      Expires soon: {when}, on {day(expiresAt)}
+    </span>
+  );
+}
+
 const day = (value: string) => new Date(value).toLocaleDateString();
 
 function Secret({ created, onDone }: { created: ApiKeyCreated; onDone: () => void }) {
@@ -151,6 +166,8 @@ function Keys() {
   }
   if (!keys.data) return <Empty>Loading…</Empty>;
   if (keys.data.items.length === 0) return <Empty>No keys yet.</Empty>;
+  // By name, because the oldest keys are at the end of the list.
+  const expiring = keys.data.items.filter((key) => key.expiringSoon);
 
   return (
     <>
@@ -159,46 +176,43 @@ function Keys() {
           {revoke.error.message}
         </p>
       ) : null}
+      {expiring.length > 0 ? (
+        <p className="mb-4 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+          About to expire: {expiring.map((key) => key.name).join(", ")}. Whatever uses it will stop
+          working. Create a new key, store it in place of the old one, then revoke the old one.
+        </p>
+      ) : null}
       <ul className="divide-y divide-line">
-        {keys.data.items.map((key) => {
-          const expired = key.expiresAt !== null && new Date(key.expiresAt) <= new Date();
-          return (
-            <li key={key.id} className="flex items-center justify-between gap-4 py-3">
-              <div className="min-w-0">
-                <p className="break-words text-sm text-slate-200">
-                  {key.name}
-                  <span className="ml-3 font-mono text-xs text-muted">{key.prefix}…</span>
-                </p>
-                <p className="mt-1 text-xs text-muted">
-                  {accessOf(key.scopes)} · Created {day(key.createdAt)} ·{" "}
-                  {key.lastUsedAt ? `Last used ${day(key.lastUsedAt)}` : "Never used"} ·{" "}
-                  {key.expiresAt === null ? (
-                    "Does not expire"
-                  ) : (
-                    <span className={expired ? "text-fail" : undefined}>
-                      {expired ? "Expired" : "Expires"} {day(key.expiresAt)}
-                    </span>
-                  )}
-                </p>
-              </div>
-              <button
-                className="shrink-0 rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
-                aria-label={`Revoke ${key.name}`}
-                disabled={revoke.isPending}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Revoke ${key.name}? Anything using it stops working at once, and it cannot be brought back.`,
-                    )
+        {keys.data.items.map((key) => (
+          <li key={key.id} className="flex items-center justify-between gap-4 py-3">
+            <div className="min-w-0">
+              <p className="break-words text-sm text-slate-200">
+                {key.name}
+                <span className="ml-3 font-mono text-xs text-muted">{key.prefix}…</span>
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                {accessOf(key.scopes)} · Created {day(key.createdAt)} ·{" "}
+                {key.lastUsedAt ? `Last used ${day(key.lastUsedAt)}` : "Never used"} ·{" "}
+                <Expiry apiKey={key} />
+              </p>
+            </div>
+            <button
+              className="shrink-0 rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+              aria-label={`Revoke ${key.name}`}
+              disabled={revoke.isPending}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Revoke ${key.name}? Anything using it stops working at once, and it cannot be brought back.`,
                   )
-                    revoke.mutate(key.id);
-                }}
-              >
-                Revoke
-              </button>
-            </li>
-          );
-        })}
+                )
+                  revoke.mutate(key.id);
+              }}
+            >
+              Revoke
+            </button>
+          </li>
+        ))}
       </ul>
     </>
   );

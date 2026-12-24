@@ -271,6 +271,7 @@ GET  /reports/{id}/download
 
 GET  /audit-logs
 GET  /api-keys
+GET  /api-keys/current
 POST /api-keys
 DELETE /api-keys/{id}
 GET  /target-policy

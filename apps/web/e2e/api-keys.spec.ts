@@ -11,6 +11,8 @@ import { expect, test, type Page } from "@playwright/test";
 const ADMIN = { email: "admin@demo.plimsoll.dev", password: "plimsoll-demo-password" };
 const API = process.env.PLIMSOLL_API_URL ?? "http://localhost:8000";
 
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
 async function signIn(page: Page, { email, password } = ADMIN): Promise<void> {
   await page.goto("/");
   await page.getByRole("textbox", { name: "Email" }).fill(email);
@@ -85,4 +87,36 @@ test("somebody who is not an administrator is told so", async ({ page, request }
   await page.goto("/settings/api-keys");
   await expect(page.getByText("Only an administrator can manage API keys.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Create key" })).toHaveCount(0);
+});
+
+test("a key about to expire is marked, and what to do is said", async ({ page }) => {
+  // Nobody can wait eleven months, so the answer is what is changed.
+  await page.route(/\/api\/v1\/api-keys$/, (route) =>
+    route.fulfill({
+      headers: {
+        "access-control-allow-origin": new URL(page.url()).origin,
+        "access-control-allow-credentials": "true",
+      },
+      json: {
+        items: [
+          { name: "Old pipeline", expiresAt: inDays(5.5), expiringSoon: true },
+          { name: "New pipeline", expiresAt: inDays(300), expiringSoon: false },
+        ].map((key) => ({
+          ...key,
+          id: key.name,
+          prefix: "plim_live_abcdef",
+          scopes: ["test.read"],
+          lastUsedAt: null,
+          createdAt: inDays(-60),
+        })),
+      },
+    }),
+  );
+  await signIn(page);
+  await page.getByRole("link", { name: "API keys" }).click();
+  await expect(page.locator("li").filter({ hasText: "Old pipeline" })).toContainText(
+    "Expires soon: in 5 days",
+  );
+  await expect(page.locator("li").filter({ hasText: "New pipeline" })).not.toContainText("soon");
+  await expect(page.getByText("About to expire: Old pipeline.")).toBeVisible();
 });

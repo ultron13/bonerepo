@@ -9,6 +9,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
 from typing import Any, NoReturn
@@ -145,6 +146,24 @@ def report(name: str, outcome: Outcome, run: dict[str, Any] | None, target: Path
     return int(outcome.code)
 
 
+def warn_if_expiring(api: Api) -> None:
+    """Never a reason to fail: an older control plane cannot say, and a build
+    is not about its key."""
+    try:
+        key = api.own_key()
+        if not key["expiringSoon"]:
+            return
+        name, expires = key["name"], datetime.fromisoformat(key["expiresAt"]).astimezone(UTC)
+    except (ApiError, Unreachable, KeyError, TypeError, ValueError):
+        return
+    days = max(0, (expires - datetime.now(UTC)).days)
+    left = {0: "in less than a day", 1: "in 1 day"}.get(days, f"in {days} days")
+    say(
+        f"WARNING: the API key {name!r} expires {left}, on {expires:%Y-%m-%d}. "
+        "This pipeline stops working then, unless an administrator replaces the key."
+    )
+
+
 def abandon(api: Api, run_id: str) -> str:
     """Stop the load. Nobody is left watching it."""
     try:
@@ -167,6 +186,7 @@ def start_and_wait(api: Api, args: argparse.Namespace) -> int:
         except Unreachable as exc:
             return report(name, Outcome(Exit.COULD_NOT_RUN, str(exc)), None, args.junit)
 
+        warn_if_expiring(api)
         try:
             run = api.start(test["id"], args.idempotency_key or str(uuid.uuid4()))
         except ApiError as exc:
@@ -205,6 +225,7 @@ def wait_for(api: Api, args: argparse.Namespace) -> int:
     """Somebody else's run: watch it, and leave it alone."""
     run_id = str(args.run)
     try:
+        warn_if_expiring(api)
         try:
             finished = follow(api, run_id, timeout=args.timeout)
         except ApiError as exc:

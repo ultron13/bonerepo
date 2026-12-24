@@ -5,11 +5,16 @@ lives in CI for ever. A key is scoped to what that pipeline does, shown once,
 and revocable without touching anyone's account.
 """
 
+import os
+import subprocess
+import sys
 import uuid
 
 import httpx
 import pytest
+import sqlalchemy as sa
 
+from plimsoll_api.db.session import session_for_org
 from tests.integration.conftest import API_URL
 
 pytestmark = pytest.mark.integration
@@ -142,3 +147,60 @@ def test_what_a_key_does_is_attributable_to_that_key(admin_client: httpx.Client)
     assert entry["apiKeyId"] == key_id, entry
     # And no person is credited for something no person did.
     assert entry["userId"] is None, entry
+
+
+def test_a_key_can_describe_itself_and_nothing_else(admin_client: httpx.Client) -> None:
+    """What lets a pipeline warn before its key runs out. The narrowest key
+    can ask, and it is told about itself only."""
+    created = _create(admin_client, scopes=["test.read"], expiresInDays=365)
+    with _as_key(str(created["secret"])) as client:
+        answer = client.get("/api/v1/api-keys/current")
+        assert answer.status_code == 200
+        described = answer.json()
+        assert client.get("/api/v1/api-keys").status_code == 403
+
+    assert described["id"] == created["id"]
+    assert described["expiresAt"] == created["expiresAt"]
+    assert described["expiringSoon"] is False
+    assert "secret" not in described
+
+
+def test_a_person_is_not_a_key(admin_client: httpx.Client) -> None:
+    assert admin_client.get("/api/v1/api-keys/current").status_code == 403
+
+
+@pytest.fixture
+async def aging_key(admin_client: httpx.Client, admin_org: uuid.UUID) -> dict[str, object]:
+    """As if it had been made most of a year ago."""
+    created = _create(admin_client, expiresInDays=365)
+    async with session_for_org(admin_org) as session:
+        await session.execute(
+            sa.text(
+                "UPDATE api_keys SET created_at = created_at - interval '350 days', "
+                "expires_at = expires_at - interval '350 days' WHERE id = :id"
+            ),
+            {"id": created["id"]},
+        )
+    return created
+
+
+def test_the_last_weeks_of_a_key_are_said_to_be_that(
+    admin_client: httpx.Client, aging_key: dict[str, object]
+) -> None:
+    listed = admin_client.get("/api/v1/api-keys").json()["items"]
+    assert next(item for item in listed if item["id"] == aging_key["id"])["expiringSoon"] is True
+    with _as_key(str(aging_key["secret"])) as client:
+        assert client.get("/api/v1/api-keys/current").json()["expiringSoon"] is True
+
+    # And the command says so. The key is no reason for its exit code: there is
+    # no such run.
+    waited = subprocess.run(  # noqa: S603 -- our own command, our own arguments
+        [sys.executable, "-m", "plimsoll_cli.main", "run", "wait", str(uuid.uuid4())],
+        env={**os.environ, "PLIMSOLL_URL": API_URL, "PLIMSOLL_API_KEY": str(aging_key["secret"])},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert "expires in 14 days" in waited.stdout, waited.stdout + waited.stderr
+    assert waited.returncode == 3

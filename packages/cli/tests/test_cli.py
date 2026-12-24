@@ -6,6 +6,7 @@ import json
 import signal
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
@@ -18,6 +19,7 @@ from plimsoll_cli import main as cli
 from plimsoll_cli.api import Api, ApiError, ConfigurationError, Unreachable, checked_url
 from plimsoll_cli.junit import render
 from plimsoll_cli.outcome import Exit, Outcome, Rule, judge
+from plimsoll_contracts.api_keys import ApiKeyResponse
 from plimsoll_contracts.errors import HTTP_STATUS_FOR_CODE, ErrorCode, ErrorEnvelope
 from plimsoll_contracts.performance_tests import SlaRuleSpec
 from plimsoll_contracts.results import RunMetricsResponse, TransactionSummary
@@ -125,9 +127,26 @@ def _plane(finished: dict[str, Any], changes: Answers | None = None) -> Plane:
             ],
             f"GET runs/{RUN_ID}": [_ok(finished)],
             f"POST runs/{RUN_ID}/cancel": [_ok(_run("STOPPING"))],
+            # What 0.1.1 says, which cannot describe a key.
+            "GET api-keys/current": [httpx.Response(405)],
             **(changes or {}),
         }
     )
+
+
+def _key(left: timedelta | None, *, soon: bool) -> httpx.Response:
+    now = datetime.now(UTC)
+    described = ApiKeyResponse(
+        id=uuid.uuid4(),
+        name="shop\npipeline",
+        prefix="plim_live_abcdef",
+        scopes=["test.read"],
+        last_used_at=None,
+        expires_at=now + left if left is not None else None,
+        created_at=now - timedelta(days=300),
+        expiring_soon=soon,
+    )
+    return _ok(described.model_dump(mode="json"))
 
 
 @pytest.fixture
@@ -335,6 +354,53 @@ def test_run_wait_gates_on_a_run_started_elsewhere(invoke: Callable[..., int]) -
     plane = _plane(_run(sla_result="FAIL", summary=_rules("FAIL")))
     assert invoke(plane, "run", "wait", RUN_ID) == 1
     assert plane.calls("POST") == 0
+
+
+@pytest.mark.parametrize(
+    ("left", "said"),
+    [
+        (timedelta(days=12, hours=1), "in 12 days"),
+        (timedelta(days=1, hours=1), "in 1 day,"),
+        (timedelta(hours=3), "in less than a day"),
+    ],
+)
+@pytest.mark.parametrize("command", [("test", "run", TEST_ID, "--wait"), ("run", "wait", RUN_ID)])
+def test_a_key_about_to_expire_is_mentioned_and_changes_nothing(
+    invoke: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    left: timedelta,
+    said: str,
+    command: tuple[str, ...],
+) -> None:
+    plane = _plane(_run(), {"GET api-keys/current": [_key(left, soon=True)]})
+    assert invoke(plane, *command) == Exit.PASSED
+    warnings = [line for line in capsys.readouterr().out.splitlines() if "WARNING" in line]
+    assert len(warnings) == 1
+    assert said in warnings[0]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _key(None, soon=False),
+        _key(timedelta(days=200), soon=False),
+        httpx.Response(405),
+        httpx.Response(503),
+        httpx.Response(200, text="<html>"),
+        _ok({"expiringSoon": True}),
+        _ok([]),
+        httpx.ConnectError("away"),
+    ],
+)
+def test_nothing_about_the_key_can_stop_or_delay_a_build(
+    invoke: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    answer: httpx.Response | Exception,
+) -> None:
+    plane = _plane(_run(), {"GET api-keys/current": [answer]})
+    assert invoke(plane, "test", "run", TEST_ID, "--wait") == Exit.PASSED
+    assert "WARNING" not in capsys.readouterr().out
+    assert plane.calls("GET /api/v1/api-keys/current") == 1
 
 
 def test_a_name_from_the_server_cannot_start_a_line_in_the_build_log(

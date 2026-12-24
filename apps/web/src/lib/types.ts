@@ -236,6 +236,8 @@ export interface ApiKey {
   lastUsedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
+  /** The server's decision, and the one the command goes by as well. */
+  expiringSoon: boolean;
 }
 
 export interface ApiKeyCreated extends ApiKey {

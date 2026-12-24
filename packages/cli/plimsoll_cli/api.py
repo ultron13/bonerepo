@@ -147,6 +147,11 @@ class Api:
             raise ConfigurationError(f"Project {key} has {problem} called {name!r}.")
         return tests[0]
 
+    def own_key(self) -> dict[str, Any]:
+        """What this key is. Asked once and briefly: nothing depends on it."""
+        mine: dict[str, Any] = self.request("GET", "api-keys/current", patience=0, timeout=5)
+        return mine
+
     def start(self, test_id: str, idempotency_key: str) -> dict[str, Any]:
         started: dict[str, Any] = self.request(
             "POST", f"tests/{test_id}/runs", headers={"Idempotency-Key": idempotency_key}
