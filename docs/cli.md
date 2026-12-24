@@ -44,6 +44,12 @@ Either way the key is shown once. The command reads it from
 up in logs. It refuses to send it over plain http to another machine unless told
 `--insecure-http`. For a private certificate authority, set `SSL_CERT_FILE`.
 
+**Before a key expires**, the command says so in the build log, without changing
+the result, and the API keys page marks it. That is in its last 30 days, or the
+last third of a shorter life. To replace one, create a new key, store it in place
+of the old one, then revoke the old one. A control plane at 0.1.1 or older cannot
+say, so there is no warning.
+
 ## Installing it
 
 It needs Python 3.12 and is not on PyPI. With [uv](https://docs.astral.sh/uv/),

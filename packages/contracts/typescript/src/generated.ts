@@ -142,6 +142,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/api-keys/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current Api Key
+         * @description The key that is asking, so that a pipeline can warn before it expires.
+         *
+         *     No scope is needed: it says nothing about any other key, and whoever asks
+         *     already holds this one.
+         */
+        get: operations["current_api_key_api_v1_api_keys_current_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/api-keys/{key_id}": {
         parameters: {
             query?: never;
@@ -956,6 +979,8 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** Expiringsoon */
+            expiringSoon: boolean;
             /** Secret */
             secret: string;
         };
@@ -981,6 +1006,8 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** Expiringsoon */
+            expiringSoon: boolean;
         };
         /** AuditEntry */
         AuditEntry: {
@@ -2238,6 +2265,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_api_key_api_v1_api_keys_current_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyResponse"];
                 };
             };
         };

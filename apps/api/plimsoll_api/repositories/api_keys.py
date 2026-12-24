@@ -85,6 +85,14 @@ async def list_for_org(session: AsyncSession) -> list[sa.Row[Any]]:
     )
 
 
+async def get(session: AsyncSession, key_id: uuid.UUID) -> sa.Row[Any] | None:
+    return (
+        await session.execute(
+            sa.text("SELECT " + _COLUMNS + "FROM api_keys WHERE id = :id"), {"id": key_id}
+        )
+    ).first()
+
+
 async def revoke(session: AsyncSession, key_id: uuid.UUID) -> bool:
     """Idempotent: revoking a revoked key is the outcome the caller wanted."""
     row = (

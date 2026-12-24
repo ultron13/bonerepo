@@ -29,6 +29,8 @@ class ApiKeyResponse(BaseModel):
     last_used_at: datetime | None = Field(serialization_alias="lastUsedAt")
     expires_at: datetime | None = Field(serialization_alias="expiresAt")
     created_at: datetime = Field(serialization_alias="createdAt")
+    # Decided here, so the web interface and the command warn on the same day.
+    expiring_soon: bool = Field(serialization_alias="expiringSoon")
 
 
 class ApiKeyCreated(ApiKeyResponse):

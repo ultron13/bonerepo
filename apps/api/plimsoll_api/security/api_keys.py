@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from datetime import datetime, timedelta
 
 # `plim_live_` for a real deployment, `plim_test_` for one that must never
 # reach production data. The prefix is part of the secret so a key found in a
@@ -25,6 +26,8 @@ TEST_PREFIX = "plim_test_"
 SECRET_BYTES = 32
 # Enough of the key to recognise it in a list, far too little to use.
 DISPLAY_PREFIX_LENGTH = 16
+# Long enough to replace a key before the pipeline using it stops.
+EXPIRY_WARNING = timedelta(days=30)
 
 
 def mint(environment: str) -> tuple[str, str, str]:
@@ -46,3 +49,16 @@ def looks_like_a_key(candidate: str) -> bool:
     answer.
     """
     return candidate.startswith((LIVE_PREFIX, TEST_PREFIX))
+
+
+def expiring_soon(created_at: datetime, expires_at: datetime | None, now: datetime) -> bool:
+    """Whether to say so. An expired key is not expiring: it has stopped.
+
+    A key made for a month would otherwise warn from its first day, and a
+    warning that is always there is one nobody reads. So it waits for the last
+    third of a short life.
+    """
+    if expires_at is None:
+        return False
+    left = expires_at - now
+    return timedelta(0) < left < min(EXPIRY_WARNING, (expires_at - created_at) / 3)
