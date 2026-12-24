@@ -33,8 +33,13 @@ check() {
   says "$chart/values.yaml image.tag" "$(sed -n 's/^  tag: *"\(.*\)"/\1/p' $chart/values.yaml)"
   says "apps/api/plimsoll_api/config.py" \
     "$(sed -n 's/^    version: str = "\(.*\)"/\1/p' apps/api/plimsoll_api/config.py)"
-  says "apps/web/package.json" "$(sed -n 's/^  "version": "\(.*\)",/\1/p' apps/web/package.json)"
+  # What each generator says it is when it registers.
+  says "apps/agent/plimsoll_agent/channel.py" \
+    "$(sed -n 's/^VERSION = "\(.*\)"/\1/p' apps/agent/plimsoll_agent/channel.py)"
   local file
+  for file in apps/web/package.json packages/contracts/typescript/package.json; do
+    says "$file" "$(sed -n 's/^  "version": "\(.*\)",/\1/p' "$file")"
+  done
   for file in $(git ls-files 'pyproject.toml' '*/pyproject.toml'); do
     says "$file" "$(sed -n 's/^version = "\(.*\)"/\1/p' "$file")"
   done

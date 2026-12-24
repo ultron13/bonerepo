@@ -47,9 +47,9 @@ chart does not yet take.
 ## Checking an image
 
 ```bash
-cosign verify ghcr.io/ultron13/plimsoll-api:0.1.0 \
+cosign verify ghcr.io/ultron13/plimsoll-api:0.1.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/ultron13/bonerepo/.github/workflows/release.yml@refs/tags/v0.1.0
+  --certificate-identity https://github.com/ultron13/bonerepo/.github/workflows/release.yml@refs/tags/v0.1.1
 ```
 
 The same with `verify-attestation --type cyclonedx` returns the bill of

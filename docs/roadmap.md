@@ -65,7 +65,7 @@ The release that makes the platform useful in a pipeline.
 
 First, in this order, because each makes the ones after it worth more:
 
-1. **Built, not yet released:** [`plimsoll test run --wait`](cli.md), with
+1. **Built, in 0.1.1:** [`plimsoll test run --wait`](cli.md), with
    separate exit codes for "too slow", "could not run" and "inconclusive", and
    JUnit XML. A pipeline must not confuse a slow release with a broken test.
 2. Stop a run by itself when the target's error rate stays high.

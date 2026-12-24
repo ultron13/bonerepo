@@ -34,7 +34,7 @@ from plimsoll_contracts.agent import (
 
 HEARTBEAT_SECONDS = 10
 RECONNECT_CEILING_SECONDS = 10
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 # Frames waiting for an acknowledgement. Bounded so that an outage cannot grow
 # the agent into the memory JMeter needs; the raw results are uploaded whole at
 # the end, so what falls off here is live detail and not the record.
