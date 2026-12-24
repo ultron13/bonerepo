@@ -1477,7 +1477,7 @@ wheels = [
 
 [[package]]
 name = "plimsoll"
-version = "0.1.1"
+version = "0.1.2"
 source = { virtual = "." }
 dependencies = [
     { name = "plimsoll-api" },
@@ -1530,7 +1530,7 @@ dev = [
 
 [[package]]
 name = "plimsoll-agent"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "apps/agent" }
 dependencies = [
     { name = "defusedxml" },
@@ -1551,7 +1551,7 @@ requires-dist = [
 
 [[package]]
 name = "plimsoll-api"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "apps/api" }
 dependencies = [
     { name = "alembic" },
@@ -1596,7 +1596,7 @@ requires-dist = [
 
 [[package]]
 name = "plimsoll-cli"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "packages/cli" }
 dependencies = [
     { name = "httpx" },
@@ -1607,7 +1607,7 @@ requires-dist = [{ name = "httpx", specifier = ">=0.27" }]
 
 [[package]]
 name = "plimsoll-contracts"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "packages/contracts/python" }
 dependencies = [
     { name = "defusedxml" },
@@ -1626,12 +1626,12 @@ requires-dist = [
 
 [[package]]
 name = "plimsoll-executor-sdk"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "packages/executor-sdk" }
 
 [[package]]
 name = "plimsoll-worker"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "apps/worker" }
 dependencies = [
     { name = "docker" },
