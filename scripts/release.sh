@@ -40,6 +40,9 @@ check() {
   for file in apps/web/package.json packages/contracts/typescript/package.json; do
     says "$file" "$(sed -n 's/^  "version": "\(.*\)",/\1/p' "$file")"
   done
+  # Twice at the top of the lock file: its own, and the root package's.
+  says "apps/web/package-lock.json" \
+    "$(sed -n '1,9s/^ *"version": "\(.*\)",/\1/p' apps/web/package-lock.json | sort -u)"
   for file in $(git ls-files 'pyproject.toml' '*/pyproject.toml'); do
     says "$file" "$(sed -n 's/^version = "\(.*\)"/\1/p' "$file")"
   done
