@@ -171,7 +171,8 @@ waiting to be found.
 
 `PATCH /tests/{id}` requires the current `version` and returns `409` on a
 concurrent edit rather than overwriting. A `plans` or `slaRules` key absent from
-the body leaves that collection alone; sending `[]` clears it.
+the body leaves that collection alone; sending `[]` clears it. The audit entry
+holds the rules as they were and as they became.
 
 `POST /tests/{id}/validate` answers whether the test will run, and returns `200`
 whenever the test exists — the report is the answer, not an error. It carries an

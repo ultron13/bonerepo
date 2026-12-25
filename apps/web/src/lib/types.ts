@@ -34,9 +34,41 @@ export interface Project {
   projectKey: string;
 }
 
+export interface SlaRule {
+  name: string;
+  metric: string;
+  /** A transaction's name, or null for the whole run. */
+  entity: string | null;
+  operator: string;
+  threshold: number;
+  unit: string | null;
+  severity: "ERROR" | "WARNING";
+  enabled: boolean;
+}
+
+export interface TestPlan {
+  scriptRepoId: string;
+  /** Null follows the repository's default branch. */
+  pinnedRef: string | null;
+  virtualUsers: number;
+  executionOrder: number;
+}
+
 export interface PerformanceTest {
   id: string;
+  projectId: string;
   name: string;
+  configuration: {
+    virtualUsers: number;
+    durationSeconds: number;
+    rampUpSeconds: number;
+    generatorPoolId: string;
+    maxCapacityLossPercent: number;
+  };
+  plans: TestPlan[];
+  slaRules: SlaRule[];
+  /** Sent back with an edit, which is refused if somebody else saved first. */
+  version: number;
 }
 
 export interface GeneratorView {

@@ -158,6 +158,20 @@ async def update(
             {"expectedVersion": body.version},
         )
 
+    metadata: dict[str, Any] = {"version": row.version}
+    fields = set(changes)
+    if body.plans is not None and body.plans != current.plans:
+        fields.add("plans")
+    if body.sla_rules is not None and body.sla_rules != current.sla_rules:
+        # In full, and not just that they changed. A looser limit makes a
+        # failing release pass, so who loosened which one has to be answerable.
+        fields.add("slaRules")
+        metadata["slaRules"] = {
+            "before": [rule.model_dump(mode="json") for rule in current.sla_rules],
+            "after": [rule.model_dump(mode="json") for rule in body.sla_rules],
+        }
+    metadata["fields"] = sorted(fields)
+
     # Absent means leave alone; an empty list means clear.
     if body.plans is not None:
         await repo.replace_plans(
@@ -174,7 +188,7 @@ async def update(
         action="test.updated",
         entity_type="performance_test",
         entity_id=test_id,
-        metadata={"fields": sorted(changes), "version": row.version},
+        metadata=metadata,
     )
     return await _document(session, row)
 

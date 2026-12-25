@@ -21,13 +21,20 @@ export class ApiError extends Error {
   }
 
   /**
-   * The failing checks, when the refusal carried any.
+   * The failing checks, or the fields that were refused, when there are any.
    *
    * Preflight reports every failure at once rather than the first, and that
    * list is the whole reason the endpoint is shaped the way it is. Showing
    * only the summary would send someone round the loop once per problem.
    */
   checks(): string[] {
+    const fields = this.details?.fields;
+    if (Array.isArray(fields)) {
+      return fields.map((item) => {
+        const { field, problem } = item as { field?: string; problem?: string };
+        return `${field}: ${problem?.replace(/^Value error, /, "")}`;
+      });
+    }
     const checks = this.details?.checks;
     if (!Array.isArray(checks)) return [];
     return checks

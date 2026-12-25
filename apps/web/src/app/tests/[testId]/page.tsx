@@ -1,0 +1,390 @@
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { use, useState } from "react";
+
+import { Form, Input, Select } from "@/components/form";
+import { Card, Empty } from "@/components/ui";
+import { api } from "@/lib/api";
+import { describe, METRICS, OPERATORS, startingAt, unitOf } from "@/lib/rules";
+import type {
+  GeneratorPool,
+  Me,
+  Page as Paged,
+  PerformanceTest,
+  ScriptRepo,
+  SlaRule,
+} from "@/lib/types";
+
+/** Numbers stay text while they are typed, or a cleared box becomes a zero. */
+type Limit = Omit<SlaRule, "threshold" | "unit" | "entity"> & {
+  key: number;
+  threshold: string;
+  unit: string;
+  entity: string;
+};
+
+let lastKey = 0;
+
+function draft(rule: SlaRule): Limit {
+  return {
+    ...rule,
+    key: ++lastKey,
+    threshold: String(rule.threshold),
+    unit: unitOf(rule),
+    entity: rule.entity ?? "",
+  };
+}
+
+function LimitRow({
+  limit,
+  onChange,
+  onRemove,
+}: {
+  limit: Limit;
+  onChange: (limit: Limit) => void;
+  onRemove: () => void;
+}) {
+  const change = (part: Partial<Limit>) => {
+    const next = { ...limit, ...part };
+    // A name nobody chose follows the numbers. Left behind, results would say
+    // "p95 under 1000ms" about a limit of 500.
+    if (!("name" in part) && limit.name === describe(limit)) next.name = describe(next);
+    onChange(next);
+  };
+  const units = METRICS.find((item) => item.value === limit.metric)?.units ?? [];
+  const offered = units.includes(limit.unit) ? units : [limit.unit, ...units];
+
+  return (
+    <li className="space-y-3 rounded border border-line p-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Select
+          label="Measure"
+          value={limit.metric}
+          onChange={(metric) => {
+            const measuredIn = METRICS.find((item) => item.value === metric)?.units ?? [];
+            // From p95 to p99 the number still means something. To an error
+            // rate it does not.
+            if (measuredIn.join() === units.join()) return change({ metric });
+            change({
+              metric,
+              unit: measuredIn[0] ?? "",
+              threshold: startingAt(metric),
+              // More throughput is better, and less of everything else.
+              operator: metric === "throughput" ? "gt" : "lt",
+            });
+          }}
+          options={METRICS}
+        />
+        <Select
+          label="Must be"
+          value={limit.operator}
+          onChange={(operator) => change({ operator })}
+          options={OPERATORS}
+        />
+        <Input
+          label="Limit"
+          type="number"
+          value={limit.threshold}
+          onChange={(threshold) => change({ threshold })}
+        />
+        <Select
+          label="Unit"
+          value={limit.unit}
+          onChange={(unit) => change({ unit })}
+          options={offered.map((unit) => ({ value: unit, label: unit }))}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          label="Transaction"
+          value={limit.entity}
+          onChange={(entity) => change({ entity })}
+          placeholder="The whole run"
+          hint="Exactly as the plan names it, or empty for the whole run."
+        />
+        <Select
+          label="When it is broken"
+          value={limit.severity}
+          onChange={(severity) => change({ severity: severity as Limit["severity"] })}
+          options={[
+            { value: "ERROR", label: "Fail the run" },
+            { value: "WARNING", label: "Warn, and do not fail a build" },
+          ]}
+        />
+      </div>
+      <Input label="Name" value={limit.name} onChange={(name) => change({ name })} />
+      <div className="flex items-center justify-between">
+        <label className="flex items-center gap-2 text-sm text-slate-300">
+          <input
+            type="checkbox"
+            checked={limit.enabled}
+            onChange={(event) => change({ enabled: event.target.checked })}
+          />
+          Checked in every run
+        </label>
+        <button
+          type="button"
+          className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+          aria-label={`Remove ${limit.name}`}
+          onClick={onRemove}
+        >
+          Remove
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function Editor({
+  test,
+  repos,
+  pools,
+}: {
+  test: PerformanceTest;
+  repos: ScriptRepo[];
+  pools: GeneratorPool[];
+}) {
+  const queries = useQueryClient();
+  // Kept with the edit and not read from the query again: a refetch must not
+  // make a stale edit look current, which is what the version is there to catch.
+  const [version, setVersion] = useState(test.version);
+  const [saved, setSaved] = useState(false);
+  const [name, setName] = useState(test.name);
+  const [duration, setDuration] = useState(String(test.configuration.durationSeconds));
+  const [ramp, setRamp] = useState(String(test.configuration.rampUpSeconds));
+  const [poolId, setPoolId] = useState(test.configuration.generatorPoolId);
+  const [plans, setPlans] = useState(
+    test.plans.map((plan) => ({
+      ...plan,
+      virtualUsers: String(plan.virtualUsers),
+      pinnedRef: plan.pinnedRef ?? "",
+    })),
+  );
+  const [limits, setLimits] = useState(() => test.slaRules.map(draft));
+
+  const users = plans.reduce((sum, plan) => sum + Number(plan.virtualUsers), 0);
+  const checked = limits.filter((limit) => limit.enabled).length;
+
+  const setPlan = (index: number, part: Partial<(typeof plans)[number]>) =>
+    setPlans(plans.map((plan, at) => (at === index ? { ...plan, ...part } : plan)));
+
+  // One that is no longer listed is still what the test uses, and is not
+  // silently swapped for whichever happens to be first.
+  const withCurrent = (options: { value: string; label: string }[], current: string) =>
+    options.some((option) => option.value === current)
+      ? options
+      : [{ value: current, label: "The current one" }, ...options];
+
+  return (
+    // Any change makes "Saved" untrue.
+    <div onChange={() => setSaved(false)}>
+      <Form
+        submit="Save"
+        onSubmit={async () => {
+          setSaved(false);
+          const names = limits.map((limit) => limit.name.trim());
+          if (names.includes("")) throw new Error("Give every limit a name.");
+          if (limits.some((limit) => limit.threshold.trim() === ""))
+            throw new Error("Give every limit a number.");
+          const twice = names.find((item, index) => names.indexOf(item) !== index);
+          if (twice) throw new Error(`Two limits are called "${twice}". Results go by name.`);
+
+          const answer = await api.patch<PerformanceTest>(`/api/v1/tests/${test.id}`, {
+            version,
+            name: name.trim(),
+            configuration: {
+              ...test.configuration,
+              virtualUsers: users,
+              durationSeconds: Number(duration),
+              rampUpSeconds: Number(ramp),
+              generatorPoolId: poolId,
+            },
+            plans: plans.map((plan) => ({
+              ...plan,
+              virtualUsers: Number(plan.virtualUsers),
+              pinnedRef: plan.pinnedRef.trim() || null,
+            })),
+            slaRules: limits.map((limit) => ({
+              name: limit.name.trim(),
+              metric: limit.metric,
+              entity: limit.entity.trim() || null,
+              operator: limit.operator,
+              threshold: Number(limit.threshold),
+              unit: limit.unit,
+              severity: limit.severity,
+              enabled: limit.enabled,
+            })),
+          });
+          queries.setQueryData(["test", test.id], answer);
+          void queries.invalidateQueries({ queryKey: ["tests", test.projectId] });
+          setVersion(answer.version);
+          setSaved(true);
+        }}
+      >
+        <Card title="Load">
+          <div className="space-y-4">
+            <Input label="Test name" value={name} onChange={setName} />
+            {plans.map((plan, index) => (
+              <div key={index} className="grid gap-3 sm:grid-cols-3">
+                <Select
+                  label={plans.length > 1 ? `Plan ${index + 1}` : "Plan"}
+                  value={plan.scriptRepoId}
+                  onChange={(scriptRepoId) => setPlan(index, { scriptRepoId })}
+                  options={withCurrent(
+                    repos.map((repo) => ({
+                      value: repo.id,
+                      label: `${repo.name} · ${repo.planPath}`,
+                    })),
+                    plan.scriptRepoId,
+                  )}
+                />
+                <Input
+                  label="Branch, tag or commit"
+                  value={plan.pinnedRef}
+                  onChange={(pinnedRef) => setPlan(index, { pinnedRef })}
+                  placeholder={
+                    repos.find((repo) => repo.id === plan.scriptRepoId)?.defaultRef ?? "main"
+                  }
+                  hint="Empty for the repository's default."
+                />
+                <Input
+                  label="Virtual users"
+                  type="number"
+                  value={plan.virtualUsers}
+                  onChange={(virtualUsers) => setPlan(index, { virtualUsers })}
+                  hint={plans.length > 1 ? `${users} in all` : undefined}
+                />
+              </div>
+            ))}
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Duration (s)"
+                type="number"
+                value={duration}
+                onChange={setDuration}
+              />
+              <Input label="Ramp-up (s)" type="number" value={ramp} onChange={setRamp} />
+            </div>
+            <Select
+              label="Generator pool"
+              value={poolId}
+              onChange={setPoolId}
+              options={withCurrent(
+                pools.map((pool) => ({
+                  value: pool.id,
+                  label: `${pool.name} · up to ${pool.capacity} users`,
+                })),
+                poolId,
+              )}
+            />
+          </div>
+        </Card>
+
+        <Card title="Limits">
+          {checked === 0 ? (
+            <p className="mb-4 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+              No limit is checked, so every run that completes will pass, however slow it was.
+            </p>
+          ) : null}
+          <ul className="space-y-3">
+            {limits.map((limit) => (
+              <LimitRow
+                key={limit.key}
+                limit={limit}
+                onChange={(next) =>
+                  setLimits(limits.map((item) => (item.key === next.key ? next : item)))
+                }
+                onRemove={() => {
+                  setSaved(false);
+                  setLimits(limits.filter((item) => item.key !== limit.key));
+                }}
+              />
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="mt-3 rounded border border-line px-3 py-2 text-sm text-slate-300 hover:border-accent disabled:opacity-50"
+            onClick={() => {
+              setSaved(false);
+              const fresh = {
+                metric: "p95",
+                entity: null,
+                operator: "lt",
+                threshold: 1000,
+                unit: "ms",
+                severity: "ERROR" as const,
+                enabled: true,
+              };
+              setLimits([...limits, draft({ ...fresh, name: describe(fresh) })]);
+            }}
+          >
+            Add a limit
+          </button>
+        </Card>
+      </Form>
+      <p role="status" className="mt-3 text-sm text-pass">
+        {saved ? "Saved. The next run uses it; runs that already started do not." : ""}
+      </p>
+    </div>
+  );
+}
+
+export default function TestPage({ params }: { params: Promise<{ testId: string }> }) {
+  const { testId } = use(params);
+
+  // Never from the cache: an edit that starts from an old copy is refused when
+  // it is saved, which is a poor time to find out.
+  const test = useQuery({
+    queryKey: ["test", testId],
+    queryFn: () => api.get<PerformanceTest>(`/api/v1/tests/${testId}`),
+    gcTime: 0,
+  });
+  const projectId = test.data?.projectId;
+  const repos = useQuery({
+    queryKey: ["repos", projectId],
+    queryFn: () => api.get<Paged<ScriptRepo>>(`/api/v1/projects/${projectId}/script-repos`),
+    enabled: projectId !== undefined,
+  });
+  const pools = useQuery({
+    queryKey: ["pools"],
+    queryFn: () => api.get<Paged<GeneratorPool>>("/api/v1/generator-pools?limit=100"),
+  });
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/v1/auth/me") });
+
+  const error = test.error ?? repos.error ?? pools.error ?? me.error;
+  const mayEdit = me.data?.orgRole === "ORG_ADMIN" || me.data?.orgRole === "PERFORMANCE_ENGINEER";
+
+  return (
+    <main className="space-y-6">
+      <div>
+        <Link
+          className="text-sm text-accent hover:underline"
+          href={projectId ? `/projects/${projectId}` : "/projects"}
+        >
+          ← Project
+        </Link>
+        <h1 className="mt-1 text-xl font-semibold text-slate-100">{test.data?.name ?? "Test"}</h1>
+      </div>
+      {test.data && repos.data && pools.data && me.data ? (
+        <>
+          {mayEdit ? null : (
+            <p className="text-sm text-muted">
+              You can see this test but not change it. An administrator or a performance engineer
+              can.
+            </p>
+          )}
+          <fieldset disabled={!mayEdit} className="min-w-0">
+            <legend className="sr-only">Load and limits</legend>
+            <Editor test={test.data} repos={repos.data.items} pools={pools.data.items} />
+          </fieldset>
+        </>
+      ) : error ? (
+        <p className="py-6 text-center text-sm text-fail">{error.message}</p>
+      ) : (
+        <Empty>Loading…</Empty>
+      )}
+    </main>
+  );
+}

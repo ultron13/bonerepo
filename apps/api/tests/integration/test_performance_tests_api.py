@@ -193,3 +193,30 @@ def test_a_threshold_above_a_hundred_is_refused(admin_client: httpx.Client) -> N
     body = _body(admin_client, project_id)
     body["configuration"]["maxCapacityLossPercent"] = 150
     assert admin_client.post(f"/api/v1/projects/{project_id}/tests", json=body).status_code == 422
+
+
+def test_a_changed_limit_is_in_the_audit_log_as_it_was_and_as_it_became(
+    admin_client: httpx.Client,
+) -> None:
+    """Loosening a limit is how a failing release passes, so who did it, and
+    from what, has to be answerable."""
+    created = _create(admin_client, _project_id(admin_client))
+    looser = {**created["slaRules"][0], "threshold": 5000, "name": "p95 under 5000ms"}
+    path = f"/api/v1/tests/{created['id']}"
+    changed = admin_client.patch(path, json={"version": created["version"], "slaRules": [looser]})
+    assert changed.status_code == 200, changed.text
+    # Sent again as it is, which changes nothing about the limits.
+    admin_client.patch(
+        path,
+        json={"version": changed.json()["version"], "slaRules": [looser], "name": "Renamed"},
+    )
+
+    entries = admin_client.get(
+        f"/api/v1/audit-logs?entityId={created['id']}&action=test.updated"
+    ).json()["items"]
+    renamed, loosened = (entry["metadata"] for entry in entries)
+    assert loosened["fields"] == ["slaRules"]
+    assert [rule["threshold"] for rule in loosened["slaRules"]["before"]] == [800]
+    assert [rule["threshold"] for rule in loosened["slaRules"]["after"]] == [5000]
+    assert renamed["fields"] == ["name"]
+    assert "slaRules" not in renamed

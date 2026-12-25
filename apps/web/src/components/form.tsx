@@ -26,6 +26,8 @@ export function Input({
         className="mt-1 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
         value={value}
         type={type}
+        // Whole numbers are the browser's default, and half a per cent is a limit.
+        step={type === "number" ? "any" : undefined}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
       />

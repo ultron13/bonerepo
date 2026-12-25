@@ -21,5 +21,5 @@ is why `PLIMSOLL_CORS_ORIGINS` lists origins rather than opening them.
 
 ## What is not here yet
 
-Editing a test, its SLA rules, or a generator pool, and reading the audit log.
-Those are API-only for now.
+Editing a generator pool, deleting a test, and reading the audit log. Those are
+API-only for now.

@@ -241,7 +241,12 @@ function Tests({ projectId }: { projectId: string }) {
         <ul className="mb-6 divide-y divide-line">
           {tests.data.items.map((test) => (
             <li key={test.id} className="flex items-baseline justify-between gap-4 py-2">
-              <span className="font-mono text-sm text-slate-200">{test.name}</span>
+              <Link
+                className="font-mono text-sm text-slate-200 hover:text-accent hover:underline"
+                href={`/tests/${test.id}`}
+              >
+                {test.name}
+              </Link>
               <button
                 className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
                 onClick={() => start.mutate(test.id)}
@@ -283,7 +288,7 @@ function Tests({ projectId }: { projectId: string }) {
               value={p95}
               onChange={setP95}
               type="number"
-              hint="Empty for no limit."
+              hint="Empty for no limit. Open the test to add others."
             />
             <Input
               label="Fail if errors reach (%)"
