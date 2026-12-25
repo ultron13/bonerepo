@@ -36,15 +36,20 @@ open a discussion.
 | [ADR-0006](adr/0006-jmeter-first-executor.md) | Orchestrate JMeter; build no engine |
 | [ADR-0007](adr/0007-target-policy-rejects-by-default.md) | The target policy rejects; it never merely warns |
 | [ADR-0008](adr/0008-any-postgresql-will-do.md) | Any PostgreSQL will do: no extension, no role that ignores policies |
+| [ADR-0009](adr/0009-k6-as-the-second-engine.md) | Proposed: k6 as the second engine, kept apart |
+| [ADR-0010](adr/0010-the-network-decides-where-a-run-connects.md) | The network decides where a run connects |
 
 ## Planning
 
-- [Roadmap](roadmap.md) — scope per release
+- [Scope](scope.md) — what an enterprise platform needs, and where we are
+- [Roadmap](roadmap.md) — what comes next, in order
+- [How the team works](team.md) and [what we build on](tools.md)
 - [Design record](superpowers/specs/) — the design conversation this structure came from
 
 ## Contributing
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) · [SECURITY.md](../SECURITY.md) ·
+[GOVERNANCE.md](../GOVERNANCE.md) · [SUPPORT.md](../SUPPORT.md) ·
 [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md)
 
 ## Conventions in these documents

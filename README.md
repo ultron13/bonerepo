@@ -287,6 +287,7 @@ curl -sX POST -H "$AUTH" \
 | [Script repositories](docs/architecture/07-script-repos.md) | The contract for the repo holding your `.jmx` plans |
 | [Decision records](docs/adr/) | Why things are the way they are |
 | [Pipelines](docs/cli.md) | The `plimsoll` command and its exit codes |
+| [Scope](docs/scope.md) | What an enterprise platform needs, and where this is |
 | [Roadmap](docs/roadmap.md) | Scope per release |
 | [Tools](docs/tools.md) | What it is built on, and what was not chosen |
 | [How the team works](docs/team.md) | Roles, steps, and what done means |

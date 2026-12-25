@@ -82,7 +82,28 @@ Built, and in a release or on its way into the next:
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. Security events that can be seen** (SecOps, DevOps)
+**1. Limits for a project** (product, SecOps)
+*As a platform owner, I give each team its own targets and a ceiling, so that a mistake
+in one test stays small.*
+
+- A project's targets can only narrow the organisation's, now or after it changes
+- A test above the project's users or duration does not start, and is told both figures
+- One action stops every run of the organisation, and can be repeated safely
+
+**2. Schedules** (product, developer)
+*As a test lead, I have the same test run every night without me.*
+
+- Once or repeating, with a time zone, and right on the days the clocks change
+- With two workers, or one restarted at that moment, exactly one run starts
+- One that cannot start says why, where the schedule is and to whoever is told of runs
+
+**3. The small things of every day** (product, designer)
+*As a tester, I copy last month's test and take the numbers into a spreadsheet.*
+
+- A copied test is a test of its own, limits included, and says what it came from
+- A CSV has the numbers the page has, and a name in it cannot become a formula
+
+**4. Security events that can be seen** (SecOps, DevOps)
 *As a security team, we notice an attack, and see who did what.*
 
 - A failed sign-in, a throttled caller, a replayed session and a refused target each
@@ -90,7 +111,7 @@ Each line under a story is a test.
 - What an API key did names the key
 - A receiver that is away for an hour misses nothing
 
-**2. Say when the generators were the limit** (performance)
+**5. Say when the generators were the limit** (performance)
 *As a release owner, I do not blame the application for a generator that was
 overloaded.*
 
@@ -98,27 +119,27 @@ overloaded.*
 - A healthy run at the same load is not affected
 - A generator whose clock is wrong is corrected or flagged
 
-**3. The steady part of a run** (performance)
+**6. The steady part of a run** (performance)
 *As a performance engineer, I judge the load I asked for and not the climb to it.*
 
 - Limits and baselines use what was measured after the ramp, and the page says so
 - Both figures are shown
 
-**4. Charts** (developer, performance)
+**7. Charts** (developer, performance)
 *As an engineer, I see when it went wrong, not only that it did.*
 
 - Response times, errors, throughput and active users over time, live and afterwards
 - Reloading during a run keeps what was already drawn
 - An eight-hour run opens in under three seconds
 
-**5. Data that is not shared by accident** (developer)
+**8. Data that is not shared by accident** (developer)
 *As a tester, every virtual user has its own account.*
 
 - A file split over three generators gives each different rows, and all of them
 - "Unique" refuses to start with fewer rows than users
 - A setting that is not supported is refused, never ignored
 
-**6. Load shapes** (developer, performance)
+**9. Load shapes** (developer, performance)
 *As a tester, I ask for fifty requests a second, or steps, or a spike.*
 
 - A target that stalls for ten seconds is still sent fifty a second, and the 99th
@@ -129,13 +150,13 @@ verdicts on the pinned commit in GitHub; a guide to writing plans.
 
 ## v0.3 — Team platform
 
-- **Project roles and limits.** Somebody without a membership gets "not found" for
-  another project's tests, runs and files. A project's users and monthly user-hours
-  have a ceiling, checked when a run starts
+- **Project roles.** Somebody without a membership gets "not found" for
+  another project's tests, runs and files. Monthly user-hours have a ceiling too
 - **Sign-off.** Accepting a result needs a permission and a reason, cannot be edited
   afterwards, and is printed on the report
-- **Schedules and reservations.** With two workers, or one restarted at that moment,
-  a schedule starts exactly one run. Two people asking for the last slot: one gets it
+- **Reservations.** Two people asking for the last slot: one gets it
+- **Approval before a run**, above a size that the project sets, by somebody else
+- **Environments.** Test, staging and production of one project, each with its targets
 - **Measured scale.** A benchmark anybody can repeat. 10,000 users for an hour with
   every measurement accounted for, before anybody writes "10,000"; the same again for
   50,000
@@ -150,10 +171,6 @@ verdicts on the pinned commit in GitHub; a guide to writing plans.
 
 Enterprise pilots ask these questions during procurement, not after.
 
-- **Per-project target allowlists**, layered under the organisation policy and
-  never widening it. Ships with project roles because it is the same idea:
-  a team should reach only what its project is authorised to reach
-  ([ADR-0007](adr/0007-target-policy-rejects-by-default.md))
 - **PII masking in artifacts.** Secret scrubbing already covers resolved
   variables, but a JTL captures request and response bodies — tokens, emails,
   customer records. Configurable masking at the agent, plus documentation
