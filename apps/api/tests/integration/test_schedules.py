@@ -6,6 +6,7 @@ stack's own worker does the rest.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import uuid
@@ -16,7 +17,12 @@ from typing import Any
 import httpx
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 
+from plimsoll_api.db.session import session_for_org
+from plimsoll_api.security.tokens import AccessClaims
+from plimsoll_api.services import runs
+from plimsoll_api.services.runs import Scheduled
 from tests.integration.test_notifications_api import MAIL, _mail_to
 from tests.integration.test_run_execution import _short_test
 
@@ -107,22 +113,27 @@ def test_one_run_for_each_time_however_often_it_is_looked_at(
     assert len(_runs(admin_client, test_id)) == 1
 
 
+@pytest.fixture
+def snapshot(admin_client: httpx.Client, test_id: str) -> dict[str, Any]:
+    run = admin_client.post(f"/api/v1/tests/{test_id}/runs").json()
+    return dict(run["configurationSnapshot"])
+
+
 async def test_two_workers_at_the_same_moment_start_one_run(
-    admin_org: uuid.UUID, admin_id: uuid.UUID, admin_client: httpx.Client, test_id: str
+    admin_org: uuid.UUID, admin_id: uuid.UUID, test_id: str, snapshot: dict[str, Any]
 ) -> None:
     """Past the claim, which holds a schedule only for so long: the row itself refuses."""
-    from sqlalchemy.exc import IntegrityError
-
-    from plimsoll_api.security.tokens import AccessClaims
-    from plimsoll_api.services import starting
-    from plimsoll_api.services.runs import Scheduled
-
     principal = AccessClaims(user_id=admin_id, organization_id=admin_org, role="ORG_ADMIN")
     which = Scheduled(uuid.uuid4(), datetime.now(UTC))
-    await starting.start(uuid.UUID(test_id), principal, scheduled=which)
-    with pytest.raises(IntegrityError):
-        await starting.start(uuid.UUID(test_id), principal, scheduled=which)
-    assert len(_runs(admin_client, test_id)) == 1
+
+    async def start() -> Any:
+        async with session_for_org(admin_org) as session:
+            return await runs.create(session, principal, uuid.UUID(test_id), snapshot, which)
+
+    results = await asyncio.gather(start(), start(), return_exceptions=True)
+    refused = [result for result in results if isinstance(result, BaseException)]
+    assert len(refused) == 1
+    assert isinstance(refused[0], IntegrityError)
 
 
 def test_once_is_once(admin_client: httpx.Client, admin_org: uuid.UUID, test_id: str) -> None:
