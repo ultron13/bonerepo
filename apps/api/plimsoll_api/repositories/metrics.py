@@ -31,6 +31,18 @@ async def windows_for_run(session: AsyncSession, run_id: uuid.UUID) -> list[sa.R
     )
 
 
+async def samples_stored(session: AsyncSession, run_id: uuid.UUID) -> int:
+    """Everything counted, groups included: what the generators count too."""
+    stored = await session.scalar(
+        sa.text(
+            "SELECT COALESCE(SUM((tags->>'count')::bigint), 0)::bigint FROM performance_metrics "
+            "WHERE run_id = :run AND metric_kind = 'histogram' AND entity_type = 'transaction'"
+        ),
+        {"run": run_id},
+    )
+    return int(stored or 0)
+
+
 async def recent_errors(
     session: AsyncSession, run_id: uuid.UUID, *, seconds: int
 ) -> list[sa.Row[Any]]:

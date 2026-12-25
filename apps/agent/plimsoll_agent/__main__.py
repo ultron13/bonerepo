@@ -201,6 +201,10 @@ async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[s
     return runnable, variables, Scrubber(variables, known=hosts)
 
 
+class ResultsUnread(Exception):
+    """Load was sent and part of what came back was never counted."""
+
+
 async def _generate(
     link: Link,
     registered: dict[str, Any],
@@ -209,12 +213,13 @@ async def _generate(
     scrubber: Scrubber,
 ) -> Outcome:
     finished = asyncio.Event()
+    folder = Folder(
+        run_id=os.environ["PLIMSOLL_RUN_ID"], ordinal=int(os.environ["PLIMSOLL_ORDINAL"])
+    )
     folding = asyncio.create_task(
         _fold_while_running(
             link,
-            Folder(
-                run_id=os.environ["PLIMSOLL_RUN_ID"], ordinal=int(os.environ["PLIMSOLL_ORDINAL"])
-            ),
+            folder,
             ErrorFolder(),
             OUTPUT / RESULTS_NAME,
             finished,
@@ -222,7 +227,7 @@ async def _generate(
         )
     )
     try:
-        return await execute(
+        outcome = await execute(
             ExecutionContext(
                 plan_path=plan_file,
                 working_directory=plan_file.parent,
@@ -240,8 +245,11 @@ async def _generate(
         finished.set()
         try:
             await asyncio.wait_for(folding, timeout=FOLD_FINISH_SECONDS)
-        except Exception:
+        except Exception as exc:
             logger.exception("the last results could not be summarised")
+            raise ResultsUnread from exc
+    await link.report(AgentState.RUNNING, samples=folder.recorded)
+    return outcome
 
 
 async def _conclude(link: Link, state: AgentState, reason: str | None = None) -> int:
@@ -282,6 +290,13 @@ async def run_agent() -> int:
             outcome = await _generate(link, registered, plan_file, variables, scrubber)
         except OSError as exc:
             return await _conclude(link, AgentState.FAILED, f"JMeter could not be started: {exc}")
+        except ResultsUnread:
+            # Capacity whose results are missing is capacity lost, and is said so
+            # rather than left out of a verdict that looks whole.
+            await upload_artifacts(link, OUTPUT, scrubber)
+            return await _conclude(
+                link, AgentState.FAILED, "Its results could not be read to the end."
+            )
         missing = await upload_artifacts(link, OUTPUT, scrubber)
         if outcome is not Outcome.COMPLETED:
             return await _conclude(

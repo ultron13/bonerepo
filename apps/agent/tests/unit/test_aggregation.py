@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from plimsoll_agent.aggregation import Folder
 from plimsoll_agent.jtl import Sample
-from plimsoll_contracts.metrics import decode_sketch, percentile
+from plimsoll_contracts.metrics import LONGEST_LABEL, decode_sketch, percentile
 
 BASE = datetime(2026, 8, 20, 12, 0, tzinfo=UTC)
 
@@ -85,3 +85,14 @@ def test_a_final_drain_takes_the_open_window_too() -> None:
     folder = Folder(run_id="r", ordinal=0)
     folder.record(_sample(0.0))
     assert len(folder.drain(float("inf"))) == 1
+
+
+def test_a_long_name_fits_the_database_and_stays_itself() -> None:
+    folder = Folder(run_id="r", ordinal=0)
+    long = "GET /search?q=" + "x" * 400
+    for end in ("a", "b", "b"):
+        folder.record(_sample(0.0, label=long + end))
+    windows = folder.drain_all()
+    assert sorted(item.count for item in windows) == [1, 2]
+    assert all(len(item.transaction) <= LONGEST_LABEL for item in windows)
+    assert folder.recorded == 3

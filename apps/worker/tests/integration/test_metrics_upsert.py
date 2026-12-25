@@ -1,5 +1,6 @@
 """One row per window, however many times it arrives."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -10,6 +11,7 @@ import sqlalchemy as sa
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.messaging import Delivery
 from plimsoll_contracts.metrics import encode_sketch, from_bytes, new_sketch, percentile
+from plimsoll_worker.__main__ import _write_batch
 from plimsoll_worker.metrics import merge_batch, unseen, windows_in, write
 
 pytestmark = pytest.mark.integration
@@ -109,3 +111,74 @@ async def test_one_unreadable_window_does_not_lose_the_others() -> None:
     run_id = uuid.uuid4()
     good, bad = _window(run_id, [100]), {**_window(run_id, [100]), "sketch": "not a sketch"}
     assert windows_in([bad, good, {"runId": "x"}]) == [good]
+
+
+async def _deliver(messages: list[dict[str, str]]) -> list[Delivery]:
+    return [
+        Delivery(id=f"{uuid.uuid4()}", stream="metrics", payload=message) for message in messages
+    ]
+
+
+class _Bus:
+    """Only what the ingestion path asks of one."""
+
+    def __init__(self) -> None:
+        self.acknowledged: list[str] = []
+
+    async def acknowledge(self, stream: str, group: str, delivery: Delivery) -> None:
+        self.acknowledged.append(delivery.id)
+
+    async def announce(self, channel: str, payload: dict[str, str]) -> None:
+        return None
+
+
+async def test_workers_sharing_windows_lose_nothing() -> None:
+    """Two workers read one stream, so the generators' halves of a window are in
+    different hands at once. Each found no row and inserted one; the second was
+    refused, and its whole batch was acknowledged as if it had been written."""
+    run_ids = [uuid.uuid4() for _ in range(3)]
+
+    async def batch(ordinal: int) -> list[Delivery]:
+        # Not in the same order as the others, which is what makes a deadlock.
+        messages = [
+            _window(run_id, [100 + ordinal] * 5, transaction=f"T{index}")
+            for run_id in run_ids[:: 1 if ordinal % 2 else -1]
+            for index in range(10)[:: 1 if ordinal % 2 else -1]
+        ]
+        return await _deliver(messages)
+
+    bus = _Bus()
+    batches = [await batch(ordinal) for ordinal in range(8)]
+    await asyncio.gather(*(_write_batch(bus, owned) for owned in batches))  # type: ignore[arg-type]
+
+    assert len(bus.acknowledged) == 8 * 30
+    for run_id in run_ids:
+        rows = await _stored(run_id)
+        assert len(rows) == 10
+        assert [row.tags["count"] for row in rows] == [40] * 10
+
+
+async def test_one_message_that_cannot_be_written_takes_nothing_with_it() -> None:
+    innocent, guilty = uuid.uuid4(), uuid.uuid4()
+    bad = _window(guilty, [100])
+    bad["windowStart"] = "not a time"
+    owned = await _deliver(
+        [_window(innocent, [100], transaction=f"T{index}") for index in range(5)]
+        + [bad, _window(guilty, [100], transaction="Fine")]
+    )
+    bus = _Bus()
+    await _write_batch(bus, owned)  # type: ignore[arg-type]
+
+    assert len(await _stored(innocent)) == 5
+    assert len(await _stored(guilty)) == 1
+    assert len(bus.acknowledged) == 7
+
+
+async def test_a_name_too_long_for_the_database_is_shortened_and_kept() -> None:
+    run_id = uuid.uuid4()
+    long = "GET /search?q=" + "x" * 400
+    owned = await _deliver([_window(run_id, [100], transaction=long + end) for end in "ab"])
+    await _write_batch(_Bus(), owned)  # type: ignore[arg-type]
+
+    # Alike for longer than the database looks, and still two transactions.
+    assert len(await _stored(run_id)) == 2

@@ -225,3 +225,14 @@ def test_a_broken_rule_is_explained_in_the_unit_it_was_written_in() -> None:
     outcome = evaluate([rule], _summary(), degraded=False).rules[0]
     assert outcome.detail == "1%, and must be under 0.5%"
     assert outcome.actual == 0.01
+
+
+def test_measurements_that_never_arrived_are_not_a_clean_pass() -> None:
+    result = evaluate([_rule()], _summary(), degraded=False, missing_samples=250)
+    assert result.outcome is Verdict.WARNING
+    assert "250 of 1,250 measurements never arrived" in result.detail
+
+
+def test_a_broken_limit_is_still_broken_when_some_are_missing() -> None:
+    result = evaluate([_rule(threshold=1.0)], _summary(), degraded=False, missing_samples=1)
+    assert result.outcome is Verdict.FAIL

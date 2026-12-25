@@ -9,7 +9,13 @@ from datetime import UTC, datetime
 from hdrh.histogram import HdrHistogram
 
 from plimsoll_agent.jtl import Sample
-from plimsoll_contracts.metrics import WINDOW_SECONDS, SketchWindow, encode_sketch, new_sketch
+from plimsoll_contracts.metrics import (
+    WINDOW_SECONDS,
+    SketchWindow,
+    clip_label,
+    encode_sketch,
+    new_sketch,
+)
 
 
 def window_of(at: float) -> int:
@@ -39,9 +45,11 @@ class Folder:
         self._run_id = run_id
         self._ordinal = ordinal
         self._buckets: dict[tuple[int, str], _Bucket] = {}
+        self.recorded = 0
 
     def record(self, sample: Sample) -> None:
-        key = (window_of(sample.at), sample.label)
+        self.recorded += 1
+        key = (window_of(sample.at), clip_label(sample.label))
         bucket = self._buckets.get(key)
         if bucket is None:
             bucket = self._buckets[key] = _Bucket(controller=sample.controller)

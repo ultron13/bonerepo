@@ -14,6 +14,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 - **Every run ends.** Each non-terminal state needs a deadline. Ask what happens if this message never arrives.
 - **A generator's status only moves forwards.** It runs before the worker has recorded its container, and says READY once. A write that takes that back strands the run in STARTING.
 - **Status and verdict are written together.** A pipeline that polls must never see COMPLETED without a verdict.
+- **A verdict waits for its measurements.** A run is judged when what its generators say they measured is stored, or after `MISSING_LIMIT_SECONDS` as incomplete, which a pipeline reads as inconclusive.
 - **Stop and cancel are idempotent**, and say 200 when repeated.
 - **Stopping early is judged window by window**, never by the average: refused connections come far faster than answers, so a short outage would outvote a minute of good service.
 - **The snapshot is the input.** Execute from `configuration_snapshot`, never from the test as it is now.

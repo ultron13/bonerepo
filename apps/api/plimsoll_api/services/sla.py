@@ -111,7 +111,13 @@ def _explain(rule: SlaRuleSpec, actual: float, factor: float) -> str:
     )
 
 
-def evaluate(rules: list[SlaRuleSpec], summary: RunMetricsResponse, *, degraded: bool) -> SlaResult:
+def evaluate(
+    rules: list[SlaRuleSpec],
+    summary: RunMetricsResponse,
+    *,
+    degraded: bool,
+    missing_samples: int = 0,
+) -> SlaResult:
     outcomes: list[RuleOutcome] = []
     unmeasured = Verdict.PASS
     for rule in rules:
@@ -174,6 +180,21 @@ def evaluate(rules: list[SlaRuleSpec], summary: RunMetricsResponse, *, degraded:
         # The run generated less load than planned, so its numbers describe a
         # test that was never actually run. It cannot be a clean pass.
         detail = "The run lost capacity and its results are degraded."
+        outcome = max(outcome, Verdict.WARNING)
+
+    if missing_samples:
+        # The slow ones may be exactly the ones that never arrived.
+        measured = summary.total_samples + missing_samples
+        detail = " ".join(
+            filter(
+                None,
+                [
+                    detail,
+                    f"{missing_samples:,} of {measured:,} measurements never arrived, "
+                    "so these results are incomplete.",
+                ],
+            )
+        )
         outcome = max(outcome, Verdict.WARNING)
 
     return SlaResult(outcome=outcome, detail=detail, rules=outcomes)

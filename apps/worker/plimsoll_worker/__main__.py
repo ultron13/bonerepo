@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import InterfaceError, OperationalError
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
@@ -41,6 +41,7 @@ from plimsoll_api.messaging import (
     run_channel,
 )
 from plimsoll_api.observability import (
+    METRIC_MESSAGES_DROPPED,
     METRIC_WINDOWS,
     WORKER_DECISIONS,
     WORKER_FAILURES,
@@ -74,7 +75,7 @@ from plimsoll_worker.maintenance import (
     purge_receipts,
     reap_abandoned_generators,
 )
-from plimsoll_worker.metrics import MergedWindow, merge_batch, unseen, windows_in, write
+from plimsoll_worker.metrics import MergedWindow, claim_runs, merge_batch, unseen, windows_in, write
 from plimsoll_worker.reconciler import (
     Decision,
     GeneratorRow,
@@ -126,6 +127,10 @@ RECLAIM_AFTER = timedelta(seconds=60)
 # that it has finished, but the metrics loop may not have read it yet. The
 # verdict waits until the stream is empty, or for this long on a busy one.
 METRICS_SETTLE_SECONDS = 30
+ERRORS_SETTLE_SECONDS = 2
+# How long after that a run whose measurements have not all arrived is held open,
+# while there is still something on the stream that might be them.
+MISSING_LIMIT_SECONDS = 300
 # Runs reconciled at once. One slow Git host delays its own run and no other.
 CONCURRENT_RUNS = 16
 # Only the worker holding a run's lease acts on it. It is renewed while the work
@@ -167,6 +172,7 @@ class Orchestrator:
         self._runtimes: dict[str, Any] = {}
         self._bus = get_bus()
         self._judging_failures: dict[uuid.UUID, int] = {}
+        self._waiting_since: dict[uuid.UUID, float] = {}
 
     def runtime(self, name: str) -> Any:
         """Built once each and kept: a client carries a connection pool, and
@@ -539,7 +545,7 @@ class Orchestrator:
         return handles
 
     async def _judge(
-        self, run: sa.Row[Any], org_id: uuid.UUID, *, degraded: bool
+        self, run: sa.Row[Any], org_id: uuid.UUID, *, degraded: bool, missing_samples: int
     ) -> tuple[SlaResult, RunMetricsResponse]:
         """Judge the run once, against merged data, from the rules it pinned.
 
@@ -552,7 +558,43 @@ class Orchestrator:
         ]
         async with session_for_org(org_id) as session:
             measured = await results_service.for_run(session, run.id)
-        return evaluate(rules, measured, degraded=degraded), measured
+        return (
+            evaluate(rules, measured, degraded=degraded, missing_samples=missing_samples),
+            measured,
+        )
+
+    async def _still_missing(self, run: sa.Row[Any], org_id: uuid.UUID) -> int | None:
+        """How many measurements never arrived, or None while they still may.
+
+        Each generator says how many it took. What is stored is held against that,
+        so a window lost anywhere on the way -- dropped by an agent that was cut off,
+        trimmed from a full stream, refused by the database -- is a gap somebody is
+        told about and not a better result than the run deserved.
+        """
+
+        async def count() -> tuple[int, bool]:
+            async with session_for_org(org_id) as session:
+                told = [row.samples_measured for row in await repo.generators_for(session, run.id)]
+                stored = await metrics_repo.samples_stored(session, run.id)
+            # None from a generator that was lost, which is already counted as such,
+            # or one older than this.
+            measured = sum(item for item in told if item is not None)
+            return max(measured - stored, 0), None not in told
+
+        missing, certain = await count()
+        # The stream is every run's. One that has all of its own need not wait for
+        # the others', only for the errors that travel behind the measurements.
+        settled = await self._bus.settle(
+            METRICS_INGESTION,
+            METRICS_GROUP,
+            within=ERRORS_SETTLE_SECONDS if certain and not missing else METRICS_SETTLE_SECONDS,
+        )
+        missing, _ = await count()
+        if not missing or settled:
+            return missing
+        now = asyncio.get_running_loop().time()
+        waiting = now - self._waiting_since.setdefault(run.id, now)
+        return None if waiting < MISSING_LIMIT_SECONDS else missing
 
     async def _complete(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> bool:
         """End the run and say what it meant, together.
@@ -561,14 +603,18 @@ class Orchestrator:
         tried again on the next tick, because everything it needs is stored.
         """
         handles = await self._reap(run, org_id)
-        await self._bus.settle(METRICS_INGESTION, METRICS_GROUP, within=METRICS_SETTLE_SECONDS)
+        missing = await self._still_missing(run, org_id)
+        if missing is None:
+            return False
         degraded = bool(run.degraded) or lost_fraction(view) > 0
         summary: dict[str, Any] = {
             "generators": len(handles),
             "outcome": str(RunStatus.COMPLETED),
         }
         try:
-            verdict, measured = await self._judge(run, org_id, degraded=degraded)
+            verdict, measured = await self._judge(
+                run, org_id, degraded=degraded, missing_samples=missing
+            )
         except Exception:
             attempts = self._judging_failures.get(run.id, 0) + 1
             self._judging_failures[run.id] = attempts
@@ -582,6 +628,9 @@ class Orchestrator:
             summary["sla"] = {"detail": detail, "rules": [_rule(item) for item in verdict.rules]}
             summary[results_service.KEPT_RESULTS] = measured.model_dump(mode="json", by_alias=True)
         self._judging_failures.pop(run.id, None)
+        self._waiting_since.pop(run.id, None)
+        if missing:
+            summary["missingSamples"] = missing
         if stopped := (run.summary or {}).get("stoppedEarly"):
             # Whatever its limits say, and even with none. Said as a limit that
             # was broken, because that is what it is to whoever made the
@@ -598,7 +647,7 @@ class Orchestrator:
                 to=RunStatus.COMPLETED,
                 summary=summary,
                 sla_result=outcome,
-                degraded=degraded,
+                degraded=degraded or missing > 0,
             )
         if moved is None:
             # Cancelled in the meantime. That ending stands, and has already
@@ -966,29 +1015,53 @@ async def _write_batch(bus: RedisStreamBus, deliveries: list[Delivery]) -> None:
         except (KeyError, ValueError):
             await bus.acknowledge(METRICS_INGESTION, METRICS_GROUP, delivery)
 
-    # One organisation's unreadable window is that organisation's lost window.
     for org_id, owned in by_org.items():
-        try:
-            async with session_for_org(org_id) as session:
-                fresh = await unseen(session, org_id, owned)
-                stored = await write(session, merge_batch(windows_in(fresh)))
-                for group in (item for item in fresh if item.get("kind") == ERRORS_KIND):
-                    await errors_repo.upsert(session, org_id, uuid.UUID(group["runId"]), group)
-        except (OperationalError, OSError):
-            # The database is away, which is not the message's fault. Left
-            # unacknowledged, it comes back when the database does.
-            WORKER_FAILURES.labels(stage="metrics").inc()
+        await _write_owned(bus, org_id, owned)
+
+
+async def _write_owned(bus: RedisStreamBus, org_id: uuid.UUID, owned: list[Delivery]) -> None:
+    """Write what one organisation's runs sent, and lose only what cannot be written.
+
+    A batch holds many runs. When it is refused, each half is tried by itself, down
+    to the one message that is at fault.
+    """
+    try:
+        async with session_for_org(org_id) as session:
+            await claim_runs(session, owned)
+            fresh = await unseen(session, org_id, owned)
+            stored = await write(session, merge_batch(windows_in(fresh)))
+            for group in (item for item in fresh if item.get("kind") == ERRORS_KIND):
+                await errors_repo.upsert(session, org_id, uuid.UUID(group["runId"]), group)
+    except Exception as exc:
+        WORKER_FAILURES.labels(stage="metrics").inc()
+        if _worth_trying_again(exc):
+            # Not the message's fault. Left unacknowledged, it comes back.
             logger.exception("writing metrics failed; the batch will be retried")
-            continue
-        except Exception:
-            WORKER_FAILURES.labels(stage="metrics").inc()
-            logger.exception("%d metric message(s) could not be written", len(owned))
-        else:
-            METRIC_WINDOWS.inc(len(stored))
-            for row in stored:
-                await _announce_window(bus, row)
-        for delivery in owned:
-            await bus.acknowledge(METRICS_INGESTION, METRICS_GROUP, delivery)
+            return
+        if len(owned) > 1:
+            half = len(owned) // 2
+            await _write_owned(bus, org_id, owned[:half])
+            await _write_owned(bus, org_id, owned[half:])
+            return
+        # Counted here, and missed by the run it belonged to when that is judged.
+        METRIC_MESSAGES_DROPPED.inc()
+        logger.exception("a metric message for run %s was dropped", owned[0].payload.get("runId"))
+    else:
+        METRIC_WINDOWS.inc(len(stored))
+        for row in stored:
+            await _announce_window(bus, row)
+    for delivery in owned:
+        await bus.acknowledge(METRICS_INGESTION, METRICS_GROUP, delivery)
+
+
+def _worth_trying_again(exc: Exception) -> bool:
+    """The database is away, busy, or backed out of a deadlock. SQLAlchemy has a class
+    for the first and only PostgreSQL's own code for the rest."""
+    if isinstance(exc, (OperationalError, InterfaceError, OSError)):
+        return True
+    state = str(getattr(getattr(exc, "orig", None), "sqlstate", None) or "")
+    # Connection, transaction rollback, resources, operator intervention, lock wait.
+    return state[:2] in {"08", "40", "53", "57"} or state == "55P03"
 
 
 async def _announce_window(bus: RedisStreamBus, row: MergedWindow) -> None:

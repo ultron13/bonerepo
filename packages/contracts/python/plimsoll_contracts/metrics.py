@@ -13,6 +13,7 @@ direction. Sketches merge; percentiles do not.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -27,6 +28,23 @@ SIGNIFICANT_FIGURES = 3
 # The base window every agent emits at. The worker and the aggregates roll up
 # from here; nothing downstream may assume a finer one exists.
 WINDOW_SECONDS = 5
+
+
+# What the database holds of a transaction's name.
+LONGEST_LABEL = 255
+
+
+def clip_label(label: str) -> str:
+    """A name the database will take, and still one name for one transaction.
+
+    JMeter allows any label, and a URL makes a long one. Cut short alone, two that
+    differ at the end would be counted as one, so the end says which it was.
+    """
+    label = label.replace("\x00", "")
+    if len(label) <= LONGEST_LABEL:
+        return label
+    mark = hashlib.sha256(label.encode("utf-8", errors="replace")).hexdigest()[:12]
+    return f"{label[: LONGEST_LABEL - len(mark) - 1]}~{mark}"
 
 
 class MetricKind(StrEnum):

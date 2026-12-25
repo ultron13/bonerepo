@@ -118,6 +118,7 @@ class RunGenerator(Base):
     last_heartbeat: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    samples_measured: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class RunError(Base):

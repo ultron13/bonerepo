@@ -94,6 +94,10 @@ class MessageBus(Protocol):
     async def announce(self, channel: str, payload: dict[str, str]) -> None: ...
 
 
+# Half of what Redis accepts by default, for one process.
+MAX_CONNECTIONS = 5_000
+
+
 class RedisStreamBus:
     def __init__(self, url: str | None = None) -> None:
         self._client = redis.from_url(
@@ -102,6 +106,10 @@ class RedisStreamBus:
             # No read timeout: a blocking read and a quiet subscription are both
             # meant to wait. A connection that has died is found by the check.
             socket_connect_timeout=5,
+            # Every generator and everybody watching a run holds one of these open.
+            # The library stops at a hundred, and the hundred-and-first generator
+            # would lose its control plane and end its own load.
+            max_connections=MAX_CONNECTIONS,
             health_check_interval=30,
         )
 
