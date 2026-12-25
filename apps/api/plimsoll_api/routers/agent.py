@@ -171,7 +171,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                     # The run and the organisation come from the token, never
                     # from the payload: an agent is outside the trust boundary,
                     # and a tenant identifier it supplied would be an
-                    # authorisation bypass on the hypertable.
+                    # authorisation bypass on the metrics table.
                     await get_bus().publish(
                         METRICS_INGESTION,
                         {

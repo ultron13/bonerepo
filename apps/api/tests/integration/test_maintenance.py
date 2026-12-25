@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
-from plimsoll_worker.maintenance import purge_dead_sessions
+from plimsoll_worker.maintenance import purge_dead_sessions, purge_metrics
 
 pytestmark = pytest.mark.integration
 
@@ -161,3 +161,32 @@ async def test_purging_twice_removes_nothing_the_second_time(
     costs a query rather than anything else."""
     await purge_dead_sessions()
     assert await purge_dead_sessions() == 0
+
+
+async def test_metrics_past_their_retention_are_cleared_for_everybody() -> None:
+    """More than one batch of them, in two organisations, and nothing recent."""
+    orgs = [uuid.uuid4(), uuid.uuid4()]
+    insert = sa.text(
+        "INSERT INTO performance_metrics "
+        "(time, organization_id, run_id, metric_name, metric_kind, entity_type, entity_id) "
+        "SELECT now() - CAST(:age AS interval), :o, gen_random_uuid(), 'm', 'histogram', "
+        "'transaction', 'purge-test' FROM generate_series(1, :n)"
+    )
+    count = sa.text("SELECT count(*) FROM performance_metrics WHERE organization_id = :o")
+    engine = sa.create_engine(OWNER_URL)
+    for org in orgs:
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text("SELECT set_config('app.current_org_id', :o, true)"), {"o": str(org)}
+            )
+            connection.execute(insert, {"age": "91 days", "o": org, "n": 6000})
+            connection.execute(insert, {"age": "89 days", "o": org, "n": 3})
+
+    assert await purge_metrics() >= 12000
+
+    for org in orgs:
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text("SELECT set_config('app.current_org_id', :o, true)"), {"o": str(org)}
+            )
+            assert connection.execute(count, {"o": org}).scalar() == 3

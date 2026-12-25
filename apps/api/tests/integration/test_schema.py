@@ -46,18 +46,6 @@ def test_every_table_exists() -> None:
     assert EXPECTED_TABLES <= set(_inspector().get_table_names())
 
 
-def test_performance_metrics_is_a_hypertable() -> None:
-    engine = sa.create_engine(OWNER_URL)
-    with engine.connect() as connection:
-        count = connection.execute(
-            sa.text(
-                "SELECT count(*) FROM timescaledb_information.hypertables "
-                "WHERE hypertable_name = 'performance_metrics'"
-            )
-        ).scalar()
-    assert count == 1
-
-
 def test_every_tenant_table_carries_organization_id() -> None:
     inspector = _inspector()
     exempt = {"organizations", "project_members"}

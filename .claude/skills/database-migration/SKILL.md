@@ -20,13 +20,14 @@ Migrations live in `apps/api/plimsoll_api/migrations/versions/`, numbered. Creat
 - `plimsoll_app` is the API and the worker. It owns nothing, so policies always apply.
 - `plimsoll_auth` cannot sign in. It owns the few `SECURITY DEFINER` functions that must look across organisations (`auth_*`, `maintenance_*`).
 
-A new cross-tenant function: set `search_path`, revoke from `PUBLIC`, return the fewest columns possible, and say in a comment why one organisation is not enough.
+A new cross-tenant function: a grant to `plimsoll_auth` and a `cross_organisation` policy on each table it touches, as in 0015 (never `BYPASSRLS`, never `USING (true)`: the owner is a member of that role); set `search_path`, revoke from `PUBLIC`, return the fewest columns possible, and say in a comment why one organisation is not enough.
 
 ## Rules
 
-- Never edit a migration that has been on `main`. Add another.
+- Never edit a migration that has been on `main`. Add another. (0001, 0002 and 0011 were, once, for the reason in ADR-0008.)
 - Write a real `downgrade`, and run up, down, up. The restore drill does this on a copy.
 - Old code runs against the new schema during a deploy. Add first; remove in a later release.
-- `performance_metrics` is a hypertable: a unique index must include the time column.
+- Plain PostgreSQL 15 or later: no extension, nothing that takes a superuser. That is what lets it run on any cloud (ADR-0008).
+- A clearing function deletes a bounded batch, and the worker calls it until it returns 0.
 - `migrations/env.py` takes an advisory lock and sets `lock_timeout`, so a blocked migration fails instead of queueing every request behind it. Do not remove either.
 - Timestamps are `TIMESTAMPTZ`.

@@ -7,7 +7,7 @@ metadata: { name: postgres, namespace: backing, labels: { app: postgres } }
 spec:
   containers:
     - name: postgres
-      image: timescale/timescaledb:2.32.3-pg16
+      image: postgres:16.14-alpine
       env:
         - { name: POSTGRES_DB, value: plimsoll }
         - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: backing, key: admin } } }

@@ -7,9 +7,8 @@
 #   roles.sql   The cluster roles. A database dump grants to them 298 times
 #               and creates none of them, so a restore onto a fresh cluster
 #               fails on every grant without this.
-#   plimsoll.dump  Schema, data, row-level-security policies, and the
-#               TimescaleDB hypertable. Custom format, so a restore can be
-#               parallel and selective.
+#   plimsoll.dump  Schema, data, and row-level-security policies. Custom
+#               format, so a restore can be parallel and selective.
 #   objects/    Plan bundles and run artifacts. Not in Postgres, and a run
 #               whose JTL is gone cannot be re-analysed.
 #
@@ -34,11 +33,7 @@ echo "Backing up to $DESTINATION"
 $COMPOSE exec -T postgres pg_dumpall -U postgres --roles-only \
   | grep -E 'plimsoll_(owner|app|auth)' > "$DESTINATION/roles.sql"
 
-# TimescaleDB's own catalog tables carry circular foreign keys and pg_dump
-# says so every time. The warning is about its internal metadata, not this
-# schema, and a restore of this dump has been verified to reproduce the
-# hypertable intact -- see docs/operations.md.
-$COMPOSE exec -T postgres pg_dump -U postgres -d plimsoll -Fc 2>/dev/null > "$DESTINATION/plimsoll.dump"
+$COMPOSE exec -T postgres pg_dump -U postgres -d plimsoll -Fc > "$DESTINATION/plimsoll.dump"
 
 # The object store, copied by the application, because that is the one program
 # here that is certain to speak to whatever store is behind it.

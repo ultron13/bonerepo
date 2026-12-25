@@ -69,6 +69,7 @@ from plimsoll_worker.events import (
 )
 from plimsoll_worker.maintenance import (
     purge_dead_sessions,
+    purge_metrics,
     purge_receipts,
     reap_abandoned_generators,
 )
@@ -881,8 +882,11 @@ async def _maintain(orchestrator: Orchestrator, stopping: asyncio.Event) -> None
             if removed:
                 logger.info("cleared %d finished sign-in session(s)", removed)
             await purge_receipts()
+            removed = await purge_metrics()
+            if removed:
+                logger.info("cleared %d metric window(s) past their retention", removed)
         except Exception:
-            logger.exception("clearing finished sessions failed")
+            logger.exception("clearing expired rows failed")
         # Every runtime, not only the ones already built. Clients are created
         # on demand, so a worker that has just started has none -- and a
         # worker that has just started is exactly when the orphans from the

@@ -62,7 +62,7 @@ flowchart TB
     USER --> API
     WEB --> API["api · FastAPI<br/>REST + WebSocket"]
 
-    API --> PG[("PostgreSQL + TimescaleDB<br/>metadata & time series")]
+    API --> PG[("PostgreSQL<br/>metadata & time series")]
     API --> REDIS[("Redis Streams<br/>queue, live tail, locks")]
     API --> S3[("S3-compatible<br/>artifacts & reports")]
 
@@ -105,7 +105,7 @@ Not all ship at once. See [the roadmap](../roadmap.md) for what lands when.
 | Backend | Python 3.12+, FastAPI, SQLAlchemy 2.0, Pydantic v2 | |
 | Migrations | Alembic | Never hand-edit production schema |
 | Database | PostgreSQL 16 | |
-| Time series | TimescaleDB **extension** on the same instance | Not a second database — [ADR-0005](../adr/0005-redis-streams-over-rabbitmq.md) |
+| Time series | An ordinary table in the same database | Any managed PostgreSQL will do — [ADR-0008](../adr/0008-any-postgresql-will-do.md) |
 | Queue & cache | Redis Streams | Valkey locally. Behind a `MessageBus` interface |
 | Object storage | S3-compatible; SeaweedFS locally | Artifacts and reports only |
 | Load engine | Apache JMeter | Apache-2.0, no licence friction |

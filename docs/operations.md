@@ -14,7 +14,7 @@ Three parts, because any one of them alone is useless:
 | Part | Why |
 | --- | --- |
 | `roles.sql` | The cluster roles. The database dump grants to `plimsoll_app`, `plimsoll_owner`, and `plimsoll_auth` 298 times and creates none of them — a restore onto a fresh cluster fails on every grant without this. |
-| `plimsoll.dump` | Schema, data, row-level-security policies, and the TimescaleDB hypertable. Custom format, so a restore can be parallel and selective. |
+| `plimsoll.dump` | Schema, data, and row-level-security policies. Custom format, so a restore can be parallel and selective. |
 | `objects/` | Plan bundles and run artifacts. Not in Postgres, and a run whose JTL is gone cannot be re-analysed. |
 
 **Redis is deliberately absent.** It carries work in flight, and the reconciler
@@ -48,8 +48,7 @@ scratch database, and compares the two on the things whose loss would matter:
   ok       test_runs    357
   ok       metrics      23224
   ok       audit        2916
-  ok       hypertables  1
-  ok       policies     24
+  ok       policies     36
   ok       isolation    refuses an unscoped read
 ```
 
@@ -69,11 +68,28 @@ Run it on a schedule, not after an incident.
 - **Generator containers.** They are disposable by design and are recreated per
   run. Any that survive the incident are adopted or reaped by the worker.
 - **Redis streams.** See above.
-- **Metric windows past their retention.** The policy comes back with the
-  database and runs straight away. To look at old windows in an old backup,
-  remove the policy before anything else:
-  `SELECT remove_retention_policy('performance_metrics')`. Verdicts and merged
-  summaries are ordinary rows and are always restored.
+- **Metric windows past their retention.** They are restored, and the worker
+  clears them within the hour. To look at old windows in an old backup, lengthen
+  `metrics_retention()` (below) before starting a worker. Verdicts and merged
+  summaries are kept whatever their age.
+
+## Leaving TimescaleDB
+
+Versions up to 0.1.3 needed it. Nothing does now, and the next migration copies
+the metrics into an ordinary table. It locks that table while it does, so take a
+backup, let runs finish, and have free space for a second copy of it.
+
+1. Upgrade as usual, on the server you have. It must still have TimescaleDB:
+   the migration has to read the old table.
+2. As an administrator, in Plimsoll's database: `DROP EXTENSION timescaledb;` and
+   `ALTER ROLE plimsoll_auth NOBYPASSRLS;`. Both are refused or harmless if done
+   too early: the first says what still depends on it.
+3. Back up. That backup restores onto any PostgreSQL of the same version or
+   later. One taken before step 2 needs a server with TimescaleDB.
+
+**The development stack** now uses the stock image and a new volume, so
+`make dev` starts empty. The old data is untouched, in the volume whose name ends
+in `_pgdata`. `make dev-down` does not remove it; `docker volume rm` does.
 
 ## Creating an organisation
 
@@ -111,17 +127,26 @@ survive a URL: lower-case letters, digits and hyphens.
 Nothing here grew without a bound until it was made to, and the three answers
 are deliberately different.
 
-**Metrics** are dropped after ninety days by a TimescaleDB retention policy
-(`PLIMSOLL_METRICS_RETENTION` at migration time). An hour-long test at five
+**Metrics** are cleared by the worker, hourly, once they are ninety days old.
+Set `PLIMSOLL_METRICS_RETENTION` before the first migration to begin with
+something else: `30 days`, or `never`. Afterwards, change it as the schema's
+owner:
+
+```sql
+CREATE OR REPLACE FUNCTION metrics_retention() RETURNS interval
+  LANGUAGE sql IMMUTABLE SET search_path = pg_catalog
+  AS $$ SELECT '30 days'::interval $$;   -- NULL::interval keeps them for ever
+```
+
+An hour-long test at five
 hundred virtual users writes a row per transaction per generator per window,
 so this is the table that fills a disk. What ages out is the per-window
 detail; the runs, their SLA verdicts and their merged summaries are ordinary
 rows and are kept — those are the results, and what goes is the working.
 
-Compression is **not** enabled, and not by preference: TimescaleDB refuses it
-on a table with row-level security, and row-level security is the tenant
-boundary. It would store these rows roughly an order of magnitude smaller, so
-this is a real cost paid for a guarantee worth more than the disk.
+They are not compressed. The extension that would do it refuses a table with
+row-level security, which is the tenant boundary, and most managed services do
+not offer it anyway ([ADR-0008](adr/0008-any-postgresql-will-do.md)).
 
 **Sign-in sessions** are cleared by the worker, hourly. A refresh family is
 written on every sign-in and its history grows once per rotation; neither is

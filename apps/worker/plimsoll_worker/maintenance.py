@@ -12,9 +12,8 @@ organisation that needed seven years and got ninety days finds out at exactly
 the wrong moment. Retention there is opt-in, and the webhook export exists so
 the durable copy can live in a SIEM that is built for keeping things.
 
-Metrics are handled by TimescaleDB's own retention policy rather than here,
-because dropping a chunk is not the same as deleting rows and the database is
-better at knowing which chunks are whole.
+How long metrics are kept is written in the database, in `metrics_retention()`,
+where only the schema's owner can change it. This is what does the clearing.
 """
 
 from __future__ import annotations
@@ -78,3 +77,20 @@ async def purge_receipts() -> int:
     and idempotency keys past their promise."""
     async with session_for_org(None) as session:
         return int(await session.scalar(sa.text("SELECT maintenance_purge_receipts()")) or 0)
+
+
+# Ten million rows an hour, which is far more than an hour can write. A first
+# clearing of a large backlog takes several, and holds nothing up meanwhile.
+PURGE_BATCHES = 1000
+
+
+async def purge_metrics() -> int:
+    """Metric windows past their retention, a batch to a transaction."""
+    removed = 0
+    for _ in range(PURGE_BATCHES):
+        async with session_for_org(None) as session:
+            batch = int(await session.scalar(sa.text("SELECT maintenance_purge_metrics()")) or 0)
+        removed += batch
+        if batch == 0:
+            break
+    return removed
