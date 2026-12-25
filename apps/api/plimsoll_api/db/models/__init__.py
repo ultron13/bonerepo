@@ -1,8 +1,8 @@
 """Every model, re-exported so Alembic's autogenerate sees the whole metadata.
 
 `performance_metrics` has no ORM model: it is written by the metrics worker in
-slice 4 and defined in raw SQL in the migration, because it is a TimescaleDB
-hypertable rather than an ordinary table.
+slice 4 and defined in raw SQL in the migration, because it is
+read and written in statements no ORM would produce.
 """
 
 from __future__ import annotations

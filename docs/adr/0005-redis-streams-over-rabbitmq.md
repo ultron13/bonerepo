@@ -1,6 +1,7 @@
 # ADR-0005 — Redis Streams for v0.1, behind a MessageBus interface
 
-**Status:** Accepted · **Date:** 2026-08-10
+**Status:** Accepted, except TimescaleDB, which [ADR-0008](0008-any-postgresql-will-do.md)
+removed · **Date:** 2026-08-10
 
 ## Context
 

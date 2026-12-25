@@ -135,7 +135,7 @@ Enterprise pilots ask these questions during procurement, not after.
   customer records. Configurable masking at the agent, plus documentation
   stating plainly that raw artifacts inherit the sensitivity of the traffic
   they record
-- **Organisation export and erasure** across PostgreSQL, Timescale hypertables,
+- **Organisation export and erasure** across PostgreSQL
   and object storage — a tested path, not a support ticket
 
 ### Adoption
@@ -176,7 +176,7 @@ as a pilot. Grouped by the question each item answers.
 - High availability: multiple API and worker replicas, scheduler leader election
 - Helm chart hardened for HA: replicas, disruption budgets, upgrade hooks
 - **Backup and disaster recovery**, documented *and rehearsed*, covering
-  PostgreSQL with Timescale hypertables, object storage, and Redis AOF — with
+  PostgreSQL, object storage, and Redis AOF — with
   a stated RTO and RPO rather than an implied one
 - **Zero-downtime upgrades.** Migrations already must be reversible; v1.0 adds
   the expand/contract convention so a schema change is safe against a running

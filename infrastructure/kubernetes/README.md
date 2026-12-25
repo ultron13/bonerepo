@@ -21,9 +21,9 @@ It creates no secrets. A password in `values.yaml` ends up in Git, in
 
 ## Installing
 
-First the database: PostgreSQL 16 with TimescaleDB, and an administrator who may
-create a role with `BYPASSRLS`. Some managed services do not allow that, and
-without it nobody can sign in, so check before choosing one.
+First the database: PostgreSQL 15 or later, empty, owned by an administrator who
+may create roles. It needs no extension and no superuser, so a managed service
+will do.
 
 ```bash
 OWNER_PASSWORD=... APP_PASSWORD=... \

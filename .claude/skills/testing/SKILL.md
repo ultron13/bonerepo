@@ -27,4 +27,4 @@ Decide which of the two is wrong, the code or the expectation, and say so. Do no
 
 ## Without Docker
 
-Unit tests and static checks need only `uv sync` and `npm ci`. Postgres with TimescaleDB, Redis and an S3 stand-in can run natively for most integration tests. Anything about containers, real JMeter or image contents is **not verified** until CI has run it, and a report should say so.
+Unit tests and static checks need only `uv sync` and `npm ci`. Postgres, Redis and an S3 stand-in can run natively for most integration tests. `test_leaving_timescale.py` alone needs a server with TimescaleDB, and starts one with Docker. Anything about containers, real JMeter or image contents is **not verified** until CI has run it, and a report should say so.

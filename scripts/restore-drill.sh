@@ -4,16 +4,14 @@
 #
 # An untested backup is not a backup. This takes one, restores it into a
 # scratch database, and compares the two on the things whose loss would matter:
-# the rows, the hypertable, and the row-level-security policies. A restored
+# the rows and the row-level-security policies. A restored
 # database that came back without its policies would read clean and leak across
 # organisations.
 #
-# Two of these are here because they are the things a dump does not obviously
-# carry. TimescaleDB's retention policy lives in a background-job catalogue
-# rather than in the schema, so pg_dump does not write it out and a restored
-# database would start growing again with nobody told. The SECURITY DEFINER
-# functions are what login and the session purge go through; a restore missing
-# them reads clean and cannot authenticate anybody.
+# The SECURITY DEFINER functions are here because login and the clearing of
+# expired rows go through them: a restore missing them reads clean and cannot
+# authenticate anybody. The policies that let their owner through are counted
+# apart for the same reason.
 set -euo pipefail
 
 COMPOSE="${COMPOSE:-docker compose -f infrastructure/docker/docker-compose.yml}"
@@ -27,13 +25,12 @@ query() {
 
 checks=(
   "test_runs:SELECT count(*) FROM test_runs"
-  # Recent ones: a restored database runs its retention job straight away, so
-  # rows past their time are gone from the copy before they are from the original.
+  # Recent ones: the worker may clear old rows while the backup is being read.
   "metrics:SELECT count(*) FROM performance_metrics WHERE time > now() - interval '30 days'"
   "audit:SELECT count(*) FROM audit_logs"
-  "hypertables:SELECT count(*) FROM timescaledb_information.hypertables"
   "policies:SELECT count(*) FROM pg_policies"
-  "retention:SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention'"
+  "exceptions:SELECT count(*) FROM pg_policies WHERE roles = '{plimsoll_auth}'"
+  "retention:SELECT coalesce(extract(epoch FROM metrics_retention()), 0)::bigint"
   "authfns:SELECT count(*) FROM pg_proc WHERE proname LIKE 'auth\\_%' OR proname LIKE 'maintenance\\_%'"
   "owners:SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'plimsoll_owner'"
   "definers:SELECT count(*) FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE p.prosecdef AND r.rolname = 'plimsoll_auth'"

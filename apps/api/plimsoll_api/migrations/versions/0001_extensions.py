@@ -1,4 +1,8 @@
-"""Extensions and baseline grants.
+"""Baseline grants.
+
+This used to create the timescaledb and uuid-ossp extensions. Nothing needs
+either since 0015, and most managed services do not offer the first, so a new
+database is no longer asked for them (ADR-0008).
 
 Revision ID: 0001_extensions
 Revises:
@@ -15,8 +19,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
-    op.execute('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"')
     # Anything plimsoll_owner creates from here on is usable by the runtime role.
     op.execute(
         "ALTER DEFAULT PRIVILEGES FOR ROLE plimsoll_owner IN SCHEMA public "
@@ -37,4 +39,3 @@ def downgrade() -> None:
         "ALTER DEFAULT PRIVILEGES FOR ROLE plimsoll_owner IN SCHEMA public "
         "REVOKE USAGE, SELECT ON SEQUENCES FROM plimsoll_app"
     )
-    op.execute("DROP EXTENSION IF EXISTS timescaledb")

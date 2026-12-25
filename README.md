@@ -68,7 +68,7 @@ answer is correct by construction.
 flowchart TB
     subgraph CP["Control plane"]
         WEB["web · Next.js"] --> API["api · FastAPI"]
-        API --> PG[("PostgreSQL<br/>+ TimescaleDB")]
+        API --> PG[("PostgreSQL")]
         API --> REDIS[("Redis Streams")]
         API --> S3[("S3-compatible store")]
         REDIS --> WORKER["worker<br/>orchestrator · metrics · reports"]

@@ -13,17 +13,17 @@
 --                 one organisation -- finding who is signing in, and clearing
 --                 out expired rows -- and nothing else.
 --
--- BYPASSRLS needs an administrator, and some managed services do not allow it.
--- Check before choosing one: without it nobody can sign in.
+-- No extension, and no superuser: an administrator who may create roles and owns
+-- the database is enough, which is what managed services give you.
 \getenv owner_password OWNER_PASSWORD
 \getenv app_password APP_PASSWORD
 
-CREATE EXTENSION IF NOT EXISTS timescaledb;
-
 CREATE ROLE plimsoll_owner LOGIN PASSWORD :'owner_password';
 CREATE ROLE plimsoll_app   LOGIN PASSWORD :'app_password';
-CREATE ROLE plimsoll_auth  NOLOGIN BYPASSRLS;
+CREATE ROLE plimsoll_auth  NOLOGIN;
 GRANT plimsoll_auth TO plimsoll_owner;
+-- Handing something to a role takes membership of it, for anyone but a superuser.
+GRANT plimsoll_owner TO CURRENT_USER;
 
 SELECT format('ALTER DATABASE %I OWNER TO plimsoll_owner', current_database()) \gexec
 ALTER SCHEMA public OWNER TO plimsoll_owner;

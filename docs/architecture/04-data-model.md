@@ -1,7 +1,7 @@
 # 4. Data model
 
-PostgreSQL 16 with the TimescaleDB extension on the same instance. Time-series
-metrics live in hypertables; everything else is ordinary relational data.
+PostgreSQL 15 or later, with no extensions, so that any managed service will do
+([ADR-0008](../adr/0008-any-postgresql-will-do.md)).
 
 Tables below are grouped by concern for readability, not ordered by dependency.
 Alembic migrations are the source of truth for creation order once they exist.
@@ -27,7 +27,7 @@ clearer error message, not as the security boundary.
 Policies must not depend on joins, so **every tenant-reachable table carries
 `organization_id` directly** — including tables where the value is derivable
 through a parent: `script_versions`, `run_generators`, `run_errors`,
-`baselines`, and the `performance_metrics` hypertable. A denormalised column
+`baselines`, and the `performance_metrics` table. A denormalised column
 costs sixteen bytes a row; a policy that joins costs a per-row subquery on
 every read, and the tables without a direct policy are exactly the ones a new
 query forgets. The column is stamped at insert from the parent row, never from
@@ -402,7 +402,9 @@ subscription changes.
 | Reports | 2 years | Per organisation |
 | Audit logs | 1 year | Per organisation, minimum 90 days |
 
-Enforced by TimescaleDB retention policies and an object-storage lifecycle rule.
+Metrics are cleared by the worker and artifacts by an object-storage lifecycle
+rule. What is enforced today, and what is not yet, is in
+[operations](../operations.md).
 
 ## Migrations
 

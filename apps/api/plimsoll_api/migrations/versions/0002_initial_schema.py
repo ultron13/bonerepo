@@ -636,8 +636,9 @@ def upgrade() -> None:
     )
     # ### end Alembic commands ###
 
-    # performance_metrics has no ORM model: it is a TimescaleDB hypertable
-    # written by the metrics worker, and autogenerate cannot see it.
+    # performance_metrics has no ORM model: it is written by the metrics worker,
+    # and autogenerate cannot see it. It used to be made a hypertable here. A new
+    # database starts with the ordinary table that 0015 gives an old one.
     op.execute(
         """
         CREATE TABLE performance_metrics (
@@ -654,9 +655,8 @@ def upgrade() -> None:
         )
         """
     )
-    op.execute("SELECT create_hypertable('performance_metrics', 'time')")
     op.execute("CREATE INDEX idx_metrics_run_time ON performance_metrics (run_id, time DESC)")
-    # The hypertable is created outside the ORM, so the default privileges
+    # It is created outside the ORM, so the default privileges
     # granted in 0001 do not reach it.
     op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON performance_metrics TO plimsoll_app")
 

@@ -33,16 +33,23 @@ fi
 
 $COMPOSE exec -T postgres psql -U postgres -c "DROP DATABASE IF EXISTS \"$DATABASE\";" >/dev/null
 $COMPOSE exec -T postgres psql -U postgres -c "CREATE DATABASE \"$DATABASE\" OWNER plimsoll_owner;" >/dev/null
-# TimescaleDB asks to be told: its own triggers and background jobs must stand
-# aside while its catalogue is being filled in.
-$COMPOSE exec -T postgres psql -U postgres -d "$DATABASE" -v ON_ERROR_STOP=1 \
-  -c "CREATE EXTENSION IF NOT EXISTS timescaledb;" -c "SELECT timescaledb_pre_restore();" >/dev/null
+# A backup from 0.1.x still has TimescaleDB in it, which asks to be told: its own
+# triggers and background jobs must stand aside while its catalogue is filled in.
+# It needs a server that has the extension; docs/operations.md says how to leave.
+timescale=""
+if $COMPOSE exec -T postgres pg_restore -l < "$SOURCE/plimsoll.dump" | grep "EXTENSION - timescaledb" >/dev/null; then
+  timescale=1
+  $COMPOSE exec -T postgres psql -U postgres -d "$DATABASE" -v ON_ERROR_STOP=1 \
+    -c "CREATE EXTENSION IF NOT EXISTS timescaledb;" -c "SELECT timescaledb_pre_restore();" >/dev/null
+fi
 # Owners are restored as they were. Everything owned by a superuser would look
 # right and then refuse the next migration -- and the lookups that run as their
 # owner would run as one who can do anything.
 $COMPOSE exec -T postgres pg_restore -U postgres -d "$DATABASE" < "$SOURCE/plimsoll.dump"
-$COMPOSE exec -T postgres psql -U postgres -d "$DATABASE" -v ON_ERROR_STOP=1 \
-  -c "SELECT timescaledb_post_restore();" >/dev/null
+if [ -n "$timescale" ]; then
+  $COMPOSE exec -T postgres psql -U postgres -d "$DATABASE" -v ON_ERROR_STOP=1 \
+    -c "SELECT timescaledb_post_restore();" >/dev/null
+fi
 
 # Only when restoring for real. A drill restores into a scratch database, and
 # must not write yesterday's artifacts over today's.

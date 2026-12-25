@@ -14,4 +14,4 @@ description: "Upgrade or audit Python, npm, Docker image or GitHub Actions depen
 - Do not add a dependency for what a few lines do. Check its licence (this project is Apache-2.0), its maintenance, and who publishes it.
 - Never use `npm audit fix --force` without reading what it changes.
 - Do not silence a finding without a comment giving the reason and a date to look again.
-- Postgres, TimescaleDB and JMeter are data-format or behaviour upgrades. Restore a backup onto the new version first.
+- Postgres and JMeter are data-format or behaviour upgrades. Restore a backup onto the new version first.

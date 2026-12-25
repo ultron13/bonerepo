@@ -71,8 +71,12 @@ kubectl -n backing create secret generic backing --from-literal=admin="$ADMIN" \
 kubectl apply -f "$HERE/backing.yaml"
 kubectl -n backing wait --for=condition=Ready pod --all --timeout=240s
 
+# As an administrator who is no superuser, which is all a managed service gives.
+kubectl -n backing exec -i postgres -- psql -U postgres -v ON_ERROR_STOP=1 \
+  -c "CREATE ROLE cloudadmin LOGIN CREATEROLE CREATEDB" \
+  -c "ALTER DATABASE plimsoll OWNER TO cloudadmin"
 kubectl -n backing exec -i postgres -- env OWNER_PASSWORD="$OWNER" APP_PASSWORD="$APP" \
-  psql -U postgres -d plimsoll -v ON_ERROR_STOP=1 -f - < infrastructure/postgres/roles.sql
+  psql -U cloudadmin -d plimsoll -v ON_ERROR_STOP=1 -f - < infrastructure/postgres/roles.sql
 
 kubectl -n plimsoll create secret generic plimsoll \
   --from-literal=databaseUrl="postgresql+asyncpg://plimsoll_app:$APP@postgres.backing.svc/plimsoll" \

@@ -332,7 +332,8 @@ transaction per generator per window, and nothing ever removed one. And
 nothing cleared finished sign-in sessions — 5,231 refresh families and 5,256
 history rows on a development machine two days old.
 
-**Fixed:** a ninety-day retention policy on the metrics hypertable, and an
+**Fixed** (and since moved into the worker, when TimescaleDB went): a ninety-day
+retention policy on the metrics hypertable, and an
 hourly pass in the worker that clears dead sessions. Verified by ageing three
 revoked families and watching the worker clear exactly those three.
 
@@ -494,5 +495,5 @@ organisation. The figures are settings; nobody has tuned them against real use.
 one generator can drive before it becomes the bottleneck is not known.
 
 **Three things only an owner can decide:** where this runs (one Docker host or
-Kubernetes), which Postgres (it needs TimescaleDB and a role with `BYPASSRLS`,
-which some managed services do not allow), and who answers when it breaks.
+Kubernetes), which Postgres (any, since [ADR-0008](adr/0008-any-postgresql-will-do.md)),
+and who answers when it breaks.

@@ -44,7 +44,7 @@ flowchart TB
     AG["plimsoll-agent<br/>parse · fold into HDR histograms<br/>per (transaction, 5s window)"]
     RS[("Redis Stream<br/>metrics.ingestion")]
     MW["metrics worker<br/>MERGE sketches across generators"]
-    TS[("TimescaleDB<br/>hypertable, aggregates")]
+    TS[("PostgreSQL<br/>merged windows")]
     LIVE[("Redis<br/>live tail, ~120s")]
     WS["WebSocket /ws/runs/{id}"]
     UI["Dashboard"]
@@ -90,8 +90,9 @@ known.
 
 ## Aggregation windows
 
-Agents emit at a 5-second base window. The worker writes the base window and
-TimescaleDB continuous aggregates roll it up:
+Agents emit at a 5-second base window, and the worker writes it. Those are kept
+ninety days ([operations](../operations.md)). Rolling them up is planned, not
+built:
 
 | Window | Retention | Use |
 | --- | --- | --- |
@@ -121,14 +122,12 @@ CREATE TABLE performance_metrics (
     sketch           BYTEA,                      -- histograms
     tags             JSONB
 );
-
-SELECT create_hypertable('performance_metrics', 'time');
 ```
 
 Exactly one of `value` or `sketch` is populated, determined by `metric_kind`.
 
 `organization_id` is denormalised onto every row so the row-level-security
-policy applies to the hypertable directly ([data model](04-data-model.md)). It
+policy applies to the table directly ([data model](04-data-model.md)). It
 is stamped by the metrics worker from the run — never accepted from an agent —
 and carries no foreign key, keeping the hot insert path free of constraint
 lookups.
@@ -154,7 +153,7 @@ one recreates the exact anti-pattern the architecture forbids.
 
 Instead:
 
-- **Aggregates** — per transaction, per window, in TimescaleDB
+- **Aggregates** — per transaction, per window, in PostgreSQL
 - **Errors** — grouped by `(error_code, message fingerprint, transaction)` with
   count, first seen, last seen, affected generators, and a bounded sample of
   full detail

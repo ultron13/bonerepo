@@ -5,13 +5,14 @@ name: plimsoll
 
 services:
   postgres:
-    image: timescale/timescaledb:2.32.3-pg16
+    # The stock image, because a managed PostgreSQL is no more than this.
+    image: postgres:16.14-alpine
     environment:
       POSTGRES_DB: plimsoll
       POSTGRES_PASSWORD: postgres_dev
     volumes:
       - ./postgres-init:/docker-entrypoint-initdb.d:ro
-      - pgdata:/var/lib/postgresql/data
+      - database:/var/lib/postgresql/data
     ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d plimsoll"]
@@ -214,7 +215,9 @@ services:
     ports: ["127.0.0.1:8080:8080"]
 
 volumes:
-  pgdata:
+  # Was `pgdata`, which held a TimescaleDB server's files. This one cannot start
+  # on those, so it gets its own and leaves them alone: see docs/operations.md.
+  database:
   objects:
 
 networks:
