@@ -1,6 +1,6 @@
 # How the team works
 
-Six roles look at every change. One person can hold several, and so can an agent:
+Six roles look at every change, and six more at some. One person can hold several, and so can an agent:
 what matters is that each question is asked, by somebody who is not the one who
 hopes the answer is yes.
 
@@ -12,6 +12,20 @@ hopes the answer is yes.
 | QA and performance engineer | Is the number true, and how do we know? | Test strategy, false-alarm rates, capacity figures | `performance-engineering`, `testing` |
 | DevOps | Can it be run, upgraded and watched? | Images, chart, CI, [operations](operations.md) | `release-and-operate` |
 | SecOps | How is it abused, and would we notice? | Threat review, security events, incident response, supply chain | `security-review`, `security-operations` |
+
+When the work touches them:
+
+| Role | Asks | Owns |
+| --- | --- | --- |
+| Reliability engineer | How will it fail at night, and who is told? | Alerts, [what to do about each](operations.md#being-told), recovery |
+| Database engineer | What does this do with a hundred million rows, and to old code? | Migrations, indexes, retention, restore |
+| Designer | Can somebody do this without being shown? With a keyboard, or without seeing colour? | The interface, its words, accessibility |
+| Writer | What would a stranger need to be told? | [Docs](README.md), error messages, [the changelog](../CHANGELOG.md) |
+| Release manager | Is everything on this commit proven, and what must an operator do? | [Releasing](releasing.md), upgrade notes, versions |
+| Community | Can somebody new get from here to a merged change? | [Contributing](../CONTRIBUTING.md), [governance](../GOVERNANCE.md), [help](../SUPPORT.md) |
+
+The owner is sponsor and product owner: money, the law, what to release and what to
+merge are decided there and nowhere else.
 
 ## A piece of work
 
@@ -37,7 +51,7 @@ hopes the answer is yes.
 - [ ] An outbound call connects to the address that was checked
 - [ ] No secret in a log, an error, a URL or an audit entry
 - [ ] Old code runs against the new schema, and the migration goes back down
-- [ ] Docs and skills say what is true now
+- [ ] Docs and skills say what is true now, and `CHANGELOG.md` if a user would notice
 
 Before a release, also: CI green on that commit, no fixable high finding in an image,
 signatures checked from outside, an upgrade and a restore rehearsed, and private
