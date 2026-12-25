@@ -2,6 +2,9 @@
 #
 # A new version waits a week: a package that was taken over is usually found out in
 # days. Security updates do not wait. Nothing here merges by itself.
+#
+# Small steps come together. A new major version comes alone, so that one that breaks
+# does not hold up the rest.
 version: 2
 updates:
   - package-ecosystem: uv
@@ -9,32 +12,40 @@ updates:
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups:
-      python: { patterns: ["*"] }
+      python: { patterns: ["*"], update-types: [minor, patch] }
 
   - package-ecosystem: npm
     directory: /apps/web
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups:
-      web: { patterns: ["*"] }
+      web: { patterns: ["*"], update-types: [minor, patch] }
 
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups:
-      actions: { patterns: ["*"] }
+      actions: { patterns: ["*"], update-types: [minor, patch] }
 
   - package-ecosystem: docker
     directory: /infrastructure/docker
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
+    # Java and Node have versions with long support, and the ones between are gone in
+    # months. Which to move to next is ours to choose.
+    ignore:
+      - { dependency-name: eclipse-temurin, update-types: ["version-update:semver-major"] }
+      - { dependency-name: node, update-types: ["version-update:semver-major"] }
     groups:
-      images: { patterns: ["*"] }
+      images: { patterns: ["*"], update-types: [minor, patch] }
 
   - package-ecosystem: docker-compose
     directory: /infrastructure/docker
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
+    # A new major PostgreSQL does not open the data of the one before.
+    ignore:
+      - { dependency-name: postgres, update-types: ["version-update:semver-major"] }
     groups:
-      services: { patterns: ["*"] }
+      services: { patterns: ["*"], update-types: [minor, patch] }
