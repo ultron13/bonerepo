@@ -19,6 +19,7 @@ def _view(
     max_capacity_loss_percent: int = 10,
     degraded: bool = False,
     since: datetime | None = None,
+    target_failing: bool = False,
 ) -> RunView:
     return RunView(
         status=status,
@@ -29,6 +30,7 @@ def _view(
         max_capacity_loss_percent=max_capacity_loss_percent,
         degraded=degraded,
         since=since,
+        target_failing=target_failing,
     )
 
 
@@ -191,3 +193,14 @@ def test_a_failure_says_what_the_generator_said() -> None:
     refused = "These targets are not permitted"
     assert failure_reason(view, [refused, refused]) == refused
     assert "100%" in failure_reason(view, [])
+
+
+def test_a_target_that_keeps_failing_is_no_longer_loaded() -> None:
+    running = [_generator(0, "RUNNING")]
+    assert decide(_view("RUNNING", running, target_failing=True)) is Decision.STOP_FAILING
+
+
+def test_stopping_early_is_decided_once() -> None:
+    """The next tick finds the run STOPPING, and waits for it to wind down."""
+    stopping = _view("STOPPING", [_generator(0, "RUNNING")], since=NOW, target_failing=True)
+    assert decide(stopping) is Decision.WAIT

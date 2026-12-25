@@ -7,6 +7,7 @@ import sys
 import time
 import uuid
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
@@ -126,3 +127,53 @@ def test_a_cancelled_build_leaves_no_load_running(admin_client: httpx.Client, ke
     assert time.monotonic() - asked < 7
     assert "was cancelled" in said
     assert _await_status(admin_client, run_id, {"CANCELLED"})
+
+
+def test_a_target_that_keeps_failing_is_left_alone_and_blamed(
+    admin_client: httpx.Client, key: str
+) -> None:
+    """Two minutes of load are asked for and the target answers none of it. It
+    has no limits, so nothing but this could fail it."""
+    test_id = _short_test(admin_client, seconds=120)
+    test = admin_client.get(f"/api/v1/tests/{test_id}").json()
+    assert test["configuration"]["stopOnErrorsPercent"] == 50, "on unless turned off"
+    changed = admin_client.patch(
+        f"/api/v1/tests/{test_id}",
+        json={
+            "version": test["version"],
+            "configuration": {**test["configuration"], "stopOnErrorsSeconds": 10},
+            "plans": [{**test["plans"][0], "pinnedRef": "failing"}],
+        },
+    )
+    assert changed.status_code == 200, changed.text
+
+    ended = _plimsoll(key, "test", "run", test_id, "--wait")
+    assert ended.returncode == 1, ended.stdout + ended.stderr
+    assert "Stopped early: 100% of requests failed" in ended.stdout
+
+    run = admin_client.get(f"/api/v1/projects/{test['projectId']}/runs").json()["items"][0]
+    run = admin_client.get(f"/api/v1/runs/{run['id']}").json()
+    assert (run["status"], run["slaResult"]) == ("COMPLETED", "FAIL")
+    assert run["summary"]["reason"].startswith("Stopped early")
+    began, over = (datetime.fromisoformat(run[at]) for at in ("startedAt", "endedAt"))
+    assert (over - began).total_seconds() < 90
+    # What it did measure is kept, and so are the raw results.
+    metrics = admin_client.get(f"/api/v1/runs/{run['id']}/metrics").json()
+    assert metrics["totalErrors"] == metrics["totalSamples"] > 0
+    assert admin_client.get(f"/api/v1/runs/{run['id']}/artifacts").json()["items"]
+
+
+def test_an_early_stop_that_is_turned_off_stays_off(admin_client: httpx.Client) -> None:
+    test_id = _short_test(admin_client)
+    test = admin_client.get(f"/api/v1/tests/{test_id}").json()
+    changed = admin_client.patch(
+        f"/api/v1/tests/{test_id}",
+        json={
+            "version": test["version"],
+            "configuration": {**test["configuration"], "stopOnErrorsPercent": None},
+        },
+    ).json()
+    assert changed["configuration"]["stopOnErrorsPercent"] is None
+    run = admin_client.post(f"/api/v1/tests/{test_id}/runs").json()
+    assert run["configurationSnapshot"]["workload"]["stopOnErrorsPercent"] is None
+    admin_client.post(f"/api/v1/runs/{run['id']}/cancel")

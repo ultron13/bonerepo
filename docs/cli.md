@@ -17,13 +17,14 @@ The test is named as `PROJECTKEY/Test name`, or by its id.
 | Code | Meaning | Who should look |
 | --- | --- | --- |
 | 0 | Passed. Broken *warning* limits are listed, and do not fail the build | Nobody |
-| 1 | A limit was broken | Whoever made the release |
+| 1 | A limit was broken, or the run was stopped early because the service kept failing | Whoever made the release |
 | 2 | The command was used wrongly | Whoever wrote the pipeline |
 | 3 | The test could not run: refused before it started, or failed on the way | Whoever owns the test |
 | 4 | Inconclusive: it ran, or may have, and proved nothing. Generators were lost, a limit had no data, it was cancelled, or the wait ran out | Whoever owns the test |
 
 They are separate because a slow release and a broken test need different people.
-A test **with no limits passes** whenever it completes, and the output says so.
+A test **with no limits passes** whenever it completes, and the output says so,
+unless it was stopped early.
 
 A cancelled build exits with 128 plus the signal, as a shell command does.
 

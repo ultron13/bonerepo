@@ -77,6 +77,26 @@ class WorkloadSpec(BaseModel):
         alias="maxCapacityLossPercent",
         serialization_alias="maxCapacityLossPercent",
     )
+    # A target that fails most of what it is sent is down, and more load is the
+    # last thing it needs. On unless turned off, because the run nobody is
+    # watching is the one that needs it. None is off: finding where a service
+    # breaks is a fair thing to want.
+    stop_on_errors_percent: int | None = Field(
+        default=50,
+        ge=1,
+        le=99,
+        alias="stopOnErrorsPercent",
+        serialization_alias="stopOnErrorsPercent",
+    )
+    # In a row. Not under two metric windows, which is as fine as errors are
+    # counted.
+    stop_on_errors_seconds: int = Field(
+        default=30,
+        ge=10,
+        le=3600,
+        alias="stopOnErrorsSeconds",
+        serialization_alias="stopOnErrorsSeconds",
+    )
 
     @model_validator(mode="after")
     def _ramp_fits(self) -> WorkloadSpec:

@@ -149,6 +149,7 @@ async def transition(
     to: str,
     started: bool = False,
     ended: bool = False,
+    summary: dict[str, Any] | None = None,
 ) -> sa.Row[Any] | None:
     """None means the run was not in `expected` -- someone else moved it."""
     return (
@@ -157,10 +158,20 @@ async def transition(
                 "UPDATE test_runs SET status = :to, status_changed_at = now()"  # noqa: S608
                 + (", started_at = COALESCE(started_at, now())" if started else "")
                 + (", ended_at = now()" if ended else "")
+                + (
+                    ", summary = COALESCE(summary, '{}'::jsonb) || CAST(:summary AS jsonb)"
+                    if summary is not None
+                    else ""
+                )
                 + " WHERE id = :id AND status = ANY(:expected) "
                 + _RETURNING
             ),
-            {"id": run_id, "to": to, "expected": expected},
+            {
+                "id": run_id,
+                "to": to,
+                "expected": expected,
+                **({} if summary is None else {"summary": json.dumps(summary)}),
+            },
         )
     ).first()
 
