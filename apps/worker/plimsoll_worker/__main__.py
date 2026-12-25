@@ -67,6 +67,7 @@ from plimsoll_worker.events import (
     RUN_SLA_BREACHED,
     announce_run,
 )
+from plimsoll_worker.exports import export_due
 from plimsoll_worker.maintenance import (
     purge_dead_sessions,
     purge_metrics,
@@ -109,6 +110,7 @@ METRICS_BATCH = 500
 # kill arrives first, which is the case adoption exists to survive.
 SHUTDOWN_GRACE_SECONDS = 20
 # Hourly. Nothing here is urgent, and a loop that runs often costs a query.
+EXPORT_INTERVAL_SECONDS = 5
 MAINTENANCE_INTERVAL_SECONDS = 3600
 # Short and flat: the broker is on the same private network, and the useful
 # behaviour is to be waiting when it returns rather than to have backed off.
@@ -835,6 +837,15 @@ async def _deliver_webhooks(bus: RedisStreamBus, consumer: str, stopping: asynci
             await bus.acknowledge(WEBHOOK_DELIVERIES, WEBHOOK_GROUP, delivery)
 
 
+async def _export_results(stopping: asyncio.Event) -> None:
+    """Pass results on, on a loop of its own: a receiver that is slow or gone
+    delays nothing but itself."""
+    while not stopping.is_set():
+        await export_due()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), timeout=EXPORT_INTERVAL_SECONDS)
+
+
 async def _survive_the_broker(
     name: str, stopping: asyncio.Event, body: Callable[[], Awaitable[None]]
 ) -> None:
@@ -1049,9 +1060,9 @@ async def main() -> None:
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(received, _stop(stopping, received))
 
-    # Five loops, one process: a long reconciliation must never delay a probe,
+    # Six loops, one process: a long reconciliation must never delay a probe,
     # a probe must never delay a run, a burst of metrics must delay neither,
-    # and a webhook endpoint taking ten seconds to answer must delay nothing
+    # and somebody else's server taking ten seconds to answer must delay nothing
     # at all.
     # Each loop is wrapped so that losing the broker is a pause rather than an
     # exit. Without this a connection error escaped to main and the worker
@@ -1071,6 +1082,7 @@ async def main() -> None:
         _survive_the_broker(
             "webhooks", stopping, lambda: _deliver_webhooks(bus, consumer, stopping)
         ),
+        _survive_the_broker("exports", stopping, lambda: _export_results(stopping)),
         serve(SERVE_PORT, stopping),
     )
     try:

@@ -69,6 +69,7 @@ def create_app() -> FastAPI:
         audit,
         auth,
         credentials,
+        destinations,
         health,
         identity,
         live,
@@ -94,6 +95,7 @@ def create_app() -> FastAPI:
     app.include_router(organizations.router)
     app.include_router(users.router)
     app.include_router(webhooks.router)
+    app.include_router(destinations.router)
     app.include_router(projects.router)
     app.include_router(credentials.router)
     app.include_router(pools.router)

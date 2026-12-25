@@ -211,6 +211,9 @@ export default function Home() {
               <Link className="text-accent hover:underline" href="/settings/api-keys">
                 API keys
               </Link>
+              <Link className="text-accent hover:underline" href="/settings/destinations">
+                Send results
+              </Link>
               <Link
                 className="text-accent hover:underline"
                 href="/settings/sso"

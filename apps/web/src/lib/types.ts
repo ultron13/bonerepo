@@ -54,6 +54,19 @@ export interface TestPlan {
   executionOrder: number;
 }
 
+/** Somewhere results are sent, besides here. */
+export interface Destination {
+  id: string;
+  name: string;
+  kind: "influxdb";
+  url: string;
+  hasToken: boolean;
+  lastSentAt: string | null;
+  /** Why the last attempt failed, or null if it worked. */
+  lastError: string | null;
+  createdAt: string;
+}
+
 export interface PerformanceTest {
   id: string;
   projectId: string;

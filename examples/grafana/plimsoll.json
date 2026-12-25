@@ -1,0 +1,434 @@
+{
+  "uid": "plimsoll-runs",
+  "title": "Plimsoll load tests",
+  "tags": [
+    "plimsoll",
+    "jmeter"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "source",
+        "label": "InfluxDB",
+        "type": "datasource",
+        "query": "influxdb",
+        "current": {}
+      },
+      {
+        "name": "test",
+        "label": "Test",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${source}"
+        },
+        "query": "SHOW TAG VALUES FROM \"jmeter\" WITH KEY = \"application\"",
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "run",
+        "label": "Run",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${source}"
+        },
+        "query": "SHOW TAG VALUES FROM \"jmeter\" WITH KEY = \"run\" WHERE \"application\" =~ /^$test$/",
+        "refresh": 2,
+        "sort": 4,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": [
+      {
+        "name": "Runs",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${source}"
+        },
+        "enable": true,
+        "iconColor": "blue",
+        "query": "SELECT \"text\", \"title\" FROM \"events\" WHERE \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter",
+        "textColumn": "text",
+        "titleColumn": "title"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests",
+      "description": "",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${source}"
+      },
+      "interval": "5s",
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"count\") FROM \"jmeter\" WHERE \"transaction\" = 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "alias": "Requests",
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Highest share that failed",
+      "description": "",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${source}"
+      },
+      "interval": "5s",
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"countError\") / sum(\"count\") * 100 FROM \"jmeter\" WHERE \"transaction\" = 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "alias": "Failed",
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "max"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Slowest response",
+      "description": "",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${source}"
+      },
+      "interval": "5s",
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT max(\"max\") FROM \"jmeter\" WHERE \"transaction\" = 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "alias": "Slowest",
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "max"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Response time, all requests",
+      "description": "Of every 5 seconds, the worst in each step of the graph. The run's own percentile, over all of it, is in Plimsoll: percentiles cannot be averaged.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${source}"
+      },
+      "interval": "5s",
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT max(\"pct50.0\") FROM \"jmeter\" WHERE \"transaction\" = 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "alias": "50%",
+          "resultFormat": "time_series"
+        },
+        {
+          "refId": "B",
+          "rawQuery": true,
+          "query": "SELECT max(\"pct95.0\") FROM \"jmeter\" WHERE \"transaction\" = 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "alias": "95%",
+          "resultFormat": "time_series"
+        },
+        {
+          "refId": "C",
+          "rawQuery": true,
+          "query": "SELECT max(\"pct99.0\") FROM \"jmeter\" WHERE \"transaction\" = 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "alias": "99%",
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Requests per second",
+      "description": "",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${source}"
+      },
+      "interval": "5s",
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"count\") / ($__interval_ms / 1000) FROM \"jmeter\" WHERE \"transaction\" = 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "alias": "All",
+          "resultFormat": "time_series"
+        },
+        {
+          "refId": "B",
+          "rawQuery": true,
+          "query": "SELECT sum(\"countError\") / ($__interval_ms / 1000) FROM \"jmeter\" WHERE \"transaction\" = 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "alias": "Failed",
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "95% within, by transaction",
+      "description": "Of every 5 seconds, the worst in each step of the graph. The run's own percentile, over all of it, is in Plimsoll: percentiles cannot be averaged.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${source}"
+      },
+      "interval": "5s",
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT max(\"pct95.0\") FROM \"jmeter\" WHERE \"transaction\" != 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval), \"transaction\" fill(none)",
+          "alias": "$tag_transaction",
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Share that failed, by transaction",
+      "description": "",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${source}"
+      },
+      "interval": "5s",
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"countError\") / sum(\"count\") * 100 FROM \"jmeter\" WHERE \"transaction\" != 'all' AND \"statut\" = 'all' AND \"application\" =~ /^$test$/ AND \"run\" =~ /^$run$/ AND $timeFilter GROUP BY time($__interval), \"transaction\" fill(none)",
+          "alias": "$tag_transaction",
+          "resultFormat": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}

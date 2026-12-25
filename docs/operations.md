@@ -281,7 +281,7 @@ Then:
 2. Re-encrypt:
 
    ```bash
-   PLIMSOLL_ROTATION_DATABASE_URL=postgresql+asyncpg://postgres:...@host/plimsoll \
+   PLIMSOLL_ROTATION_DATABASE_URL=postgresql+asyncpg://plimsoll_owner:...@host/plimsoll \
      uv run python scripts/rotate-credential-key.py
    ```
 

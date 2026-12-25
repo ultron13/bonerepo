@@ -35,6 +35,9 @@ EXPECTED_TABLES = {
     "refresh_token_families",
     "project_run_counters",
     "refresh_token_history",
+    "metric_receipts",
+    "result_destinations",
+    "result_exports",
 }
 
 

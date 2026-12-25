@@ -26,7 +26,7 @@ import json
 import logging
 import uuid
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 import httpx
 
@@ -39,6 +39,7 @@ from plimsoll_api.security.webhooks import (
     SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
     WebhookRefused,
+    address_url,
     resolved_targets,
     sign,
 )
@@ -56,14 +57,6 @@ TIMEOUT_SECONDS = 10.0
 RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 
 
-def _url_for(address: str, url: str) -> str:
-    """The same URL with the checked address in place of the name."""
-    parsed = urlparse(url)
-    host = f"[{address}]" if ":" in address else address
-    port = f":{parsed.port}" if parsed.port else ""
-    return urlunparse(parsed._replace(netloc=f"{host}{port}"))
-
-
 async def _attempt(client: httpx.AsyncClient, url: str, address: str, **kwargs: Any) -> int:
     parsed = urlparse(url)
     headers = dict(kwargs.pop("headers", {}))
@@ -71,7 +64,7 @@ async def _attempt(client: httpx.AsyncClient, url: str, address: str, **kwargs: 
     # name it is meant to be.
     headers["host"] = parsed.netloc
     response = await client.post(
-        _url_for(address, url),
+        address_url(address, url),
         headers=headers,
         extensions={"sni_hostname": parsed.hostname},
         **kwargs,
@@ -130,7 +123,9 @@ async def _deliver_one(
     allow_private: bool = False,
 ) -> None:
     try:
-        addresses = resolved_targets(url, allow_private=allow_private)
+        # Off the loop: every other loop of this worker shares it, and a name
+        # server may take its time.
+        addresses = await asyncio.to_thread(resolved_targets, url, allow_private=allow_private)
     except WebhookRefused as exc:
         # It was acceptable when it was created and is not now. Suspending is
         # the honest response: something changed about where this points.

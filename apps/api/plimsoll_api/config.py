@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     # not on a shared one.
     webhook_allow_private_addresses: bool = False
 
+    # The same for where results are sent, and plain http with it: an InfluxDB
+    # beside this deployment rarely has a certificate. Off for the same reason.
+    result_export_allow_private_addresses: bool = False
+
     # How long raw run artifacts are kept in object storage. This is the
     # largest thing this system produces -- a JTL from an hour-long test is
     # hundreds of megabytes per generator -- and it is set as a lifecycle rule

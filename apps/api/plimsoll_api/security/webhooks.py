@@ -25,7 +25,7 @@ import hmac
 import ipaddress
 import socket
 import time
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 SIGNATURE_HEADER = "x-plimsoll-signature"
 TIMESTAMP_HEADER = "x-plimsoll-timestamp"
@@ -43,7 +43,17 @@ class WebhookRefused(Exception):
     """The URL is not somewhere this system will send anything."""
 
 
-def resolved_targets(url: str, *, allow_private: bool = False) -> list[str]:
+def address_url(address: str, url: str) -> str:
+    """The same URL with a checked address in place of the name."""
+    parsed = urlparse(url)
+    host = f"[{address}]" if ":" in address else address
+    port = f":{parsed.port}" if parsed.port else ""
+    return urlunparse(parsed._replace(netloc=f"{host}{port}"))
+
+
+def resolved_targets(
+    url: str, *, allow_private: bool = False, allow_http: bool = False, what: str = "A webhook URL"
+) -> list[str]:
     """Every address this URL's host resolves to, checked, or an exception.
 
     Returned rather than discarded so the caller can connect to one of these
@@ -52,17 +62,18 @@ def resolved_targets(url: str, *, allow_private: bool = False) -> list[str]:
     them.
     """
     parsed = urlparse(url)
-    if parsed.scheme != "https":
+    if parsed.scheme != "https" and not (allow_http and parsed.scheme == "http"):
         raise WebhookRefused(
-            "A webhook URL must be https. A signed delivery over plain HTTP is "
-            "readable by anything on the path, and the payload describes who did "
-            "what and when."
+            f"{what} must be https. What is sent over plain HTTP is readable by "
+            "anything on the path."
         )
     if not parsed.hostname:
-        raise WebhookRefused("The webhook URL has no host.")
+        raise WebhookRefused(f"{what} must have a host.")
 
     try:
-        found = socket.getaddrinfo(parsed.hostname, parsed.port or 443, proto=socket.IPPROTO_TCP)
+        found = socket.getaddrinfo(
+            parsed.hostname, parsed.port or parsed.scheme, proto=socket.IPPROTO_TCP
+        )
     except socket.gaierror as exc:
         raise WebhookRefused(f"The host {parsed.hostname} does not resolve.") from exc
 
@@ -90,7 +101,7 @@ def resolved_targets(url: str, *, allow_private: bool = False) -> list[str]:
             # doing it deliberately learns nothing they did not already know.
             raise WebhookRefused(
                 f"The host {parsed.hostname} resolves to {candidate}, which is inside "
-                "this deployment's own network. A webhook may only reach a public address."
+                f"this deployment's own network. {what} may only reach a public address."
             )
     return addresses
 

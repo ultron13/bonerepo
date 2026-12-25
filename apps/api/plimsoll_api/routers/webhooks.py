@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 import uuid
 from typing import Any
@@ -51,7 +52,11 @@ async def create_webhook(
     it resolves after it is checked.
     """
     try:
-        resolved_targets(body.url, allow_private=get_settings().webhook_allow_private_addresses)
+        await asyncio.to_thread(
+            resolved_targets,
+            body.url,
+            allow_private=get_settings().webhook_allow_private_addresses,
+        )
     except WebhookRefused as exc:
         raise PlimsollError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
 

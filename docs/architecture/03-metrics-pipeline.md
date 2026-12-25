@@ -132,6 +132,17 @@ is stamped by the metrics worker from the run â€” never accepted from an agent â
 and carries no foreign key, keeping the hot insert path free of constraint
 lookups.
 
+## Sending results onward
+
+An organisation can have its results sent to InfluxDB, for Grafana. The worker
+does it, from the merged windows in PostgreSQL, so a percentile out there is
+computed as it is here. `result_exports` holds how far each run has got towards
+each destination; there is no queue to lose. During a run a window goes out about
+fifteen seconds after it ends. When the run is over, all of it is sent once more,
+which fills gaps and corrects windows that were completed late: the same point
+written twice is one point. A destination that is away is retried, less and less
+often, for a day after the run ends. [How to use it](../results-elsewhere.md).
+
 ## Live streaming
 
 The worker writes merged windows to a short Redis tail (~120 seconds) and the

@@ -1,0 +1,46 @@
+# Added to the development stack by `make grafana`: both generations of InfluxDB
+# that people run, and a Grafana that reads them.
+services:
+  influxdb1:
+    image: influxdb:1.11.8-alpine
+    environment:
+      INFLUXDB_DB: jmeter
+      INFLUXDB_HTTP_AUTH_ENABLED: "true"
+      INFLUXDB_ADMIN_USER: plimsoll
+      INFLUXDB_ADMIN_PASSWORD: plimsoll-dev-password
+    healthcheck:
+      test: ["CMD", "influx", "-username", "plimsoll", "-password", "plimsoll-dev-password", "-execute", "SHOW DATABASES"]
+      interval: 3s
+      retries: 30
+  influxdb2:
+    image: influxdb:2.7.12-alpine
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: plimsoll
+      DOCKER_INFLUXDB_INIT_PASSWORD: plimsoll-dev-password
+      DOCKER_INFLUXDB_INIT_ORG: team
+      DOCKER_INFLUXDB_INIT_BUCKET: jmeter
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: plimsoll-dev-token
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 3s
+      retries: 30
+  grafana:
+    image: grafana/grafana:12.2.0
+    ports: ["127.0.0.1:3001:3000"]
+    environment:
+      # Reading needs no sign-in here. It is only on this machine.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
+      GF_SECURITY_ADMIN_PASSWORD: plimsoll-dev-password
+    volumes:
+      - ./datasources.yaml:/etc/grafana/provisioning/datasources/plimsoll.yaml:ro
+      - ./dashboards.yaml:/etc/grafana/provisioning/dashboards/plimsoll.yaml:ro
+      - ../../examples/grafana:/var/lib/grafana/dashboards:ro
+    depends_on:
+      influxdb1: {condition: service_healthy}
+      influxdb2: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 3s
+      retries: 40
