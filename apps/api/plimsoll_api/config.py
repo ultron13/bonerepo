@@ -13,6 +13,7 @@ MIN_JWT_SECRET_BYTES = 32
 CREDENTIAL_KEY_BYTES = 32
 # Published in this repository, and so known to everyone. A deployment that
 # starts with one of these has no secret at all.
+SECRETS = ("jwt_secret", "credential_key", "instance_token", "s3_secret_key", "azure_account_key")
 PUBLISHED_VALUES = {
     "development-only-secret-change-me",
     "change-me-to-at-least-32-bytes-of-entropy",
@@ -204,13 +205,7 @@ class Settings(BaseSettings):
         problems = []
         if len(self.jwt_secret.encode()) < MIN_JWT_SECRET_BYTES:
             problems.append(f"PLIMSOLL_JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes")
-        for name in (
-            "jwt_secret",
-            "credential_key",
-            "instance_token",
-            "s3_secret_key",
-            "azure_account_key",
-        ):
+        for name in SECRETS:
             if getattr(self, name) in PUBLISHED_VALUES:
                 problems.append(
                     f"PLIMSOLL_{name.upper()} is a sample value published in the repository"

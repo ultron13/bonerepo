@@ -105,12 +105,11 @@ def test_google_signs_for_a_pod_that_has_no_key(monkeypatch: pytest.MonkeyPatch)
             self.token, self.expiry = "a-token", None
 
     assert not issubclass(Pod, Signing)
-    monkeypatch.setattr(
-        google.auth, "default", lambda scopes: (Pod(universe_domain="googleapis.com"), "project")
-    )
+    pod = Pod(universe_domain="googleapis.com")  # type: ignore[no-untyped-call]
+    monkeypatch.setattr(google.auth, "default", lambda scopes: (pod, "project"))
     seen: dict[str, Any] = {}
 
-    def remote(message: bytes, access_token: str, service_account_email: str) -> str:
+    def remote(message: bytes, access_token: str, service_account_email: str, *_: Any) -> str:
         seen.update(token=access_token, email=service_account_email)
         return "c2lnbmF0dXJl"
 

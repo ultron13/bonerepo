@@ -17,7 +17,7 @@ description: "Work on Docker images, compose, GitHub Actions, the Helm chart, re
 
 ## Any cloud
 
-Plimsoll must run on whichever cloud its owner uses that day. So: plain PostgreSQL (ADR-0008), object storage only through `plimsoll_api/storage/` with all three stores implementing `base.py`, the pod's identity before a key, and nothing in the chart that one provider alone has. `make storage-test` runs load tests against Azure's and Google's emulators. An emulator is not the cloud: say which of the two something was tried on.
+Plimsoll must run on whichever cloud its owner uses that day. So: plain PostgreSQL (ADR-0008), object storage only through `apps/api/plimsoll_api/storage/`, where every store does all that `Store` asks, the pod's identity before a key, and nothing in the chart that one provider alone has. `make storage-test` runs load tests against Azure's and Google's emulators. An emulator is not the cloud: say which of the two something was tried on.
 
 ## Releasing
 
