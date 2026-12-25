@@ -79,19 +79,14 @@ Built, and in a release or on its way into the next:
 - [x] Limits for a project and the organisation: targets, users at once, longest test,
   and one button that stops every run
 - [x] Schedules, that start one run for each of their times
+- [x] Copying a test, and results as CSV
 
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. The small things of every day** (product, designer)
-*As a tester, I copy last month's test and take the numbers into a spreadsheet.*
-
-- A copied test is a test of its own, limits included, and says what it came from
-- A CSV has the numbers the page has, and a name in it cannot become a formula
-
-**2. Security events that can be seen** (SecOps, DevOps)
+**1. Security events that can be seen** (SecOps, DevOps)
 *As a security team, we notice an attack, and see who did what.*
 
 - A failed sign-in, a throttled caller, a replayed session and a refused target each
@@ -99,7 +94,7 @@ Each line under a story is a test.
 - What an API key did names the key
 - A receiver that is away for an hour misses nothing
 
-**3. Say when the generators were the limit** (performance)
+**2. Say when the generators were the limit** (performance)
 *As a release owner, I do not blame the application for a generator that was
 overloaded.*
 
@@ -107,27 +102,27 @@ overloaded.*
 - A healthy run at the same load is not affected
 - A generator whose clock is wrong is corrected or flagged
 
-**4. The steady part of a run** (performance)
+**3. The steady part of a run** (performance)
 *As a performance engineer, I judge the load I asked for and not the climb to it.*
 
 - Limits and baselines use what was measured after the ramp, and the page says so
 - Both figures are shown
 
-**5. Charts** (developer, performance)
+**4. Charts** (developer, performance)
 *As an engineer, I see when it went wrong, not only that it did.*
 
 - Response times, errors, throughput and active users over time, live and afterwards
 - Reloading during a run keeps what was already drawn
 - An eight-hour run opens in under three seconds
 
-**6. Data that is not shared by accident** (developer)
+**5. Data that is not shared by accident** (developer)
 *As a tester, every virtual user has its own account.*
 
 - A file split over three generators gives each different rows, and all of them
 - "Unique" refuses to start with fewer rows than users
 - A setting that is not supported is refused, never ignored
 
-**7. Load shapes** (developer, performance)
+**6. Load shapes** (developer, performance)
 *As a tester, I ask for fifty requests a second, or steps, or a spike.*
 
 - A target that stalls for ten seconds is still sent fifty a second, and the 99th

@@ -191,6 +191,12 @@ class TestUpdate(BaseModel):
     tags: list[str] | None = None
 
 
+class TestCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=255)
+
+
 class TestResponse(BaseModel):
     model_config = ConfigDict(serialize_by_alias=True)
 

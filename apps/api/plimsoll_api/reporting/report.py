@@ -10,6 +10,8 @@ escapes them all, and whatever sets the page may fetch nothing.
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 import uuid
 from dataclasses import dataclass
@@ -92,6 +94,7 @@ async def gather(session: AsyncSession, run_id: uuid.UUID) -> Facts:
             "said": said,
             "degraded": run.degraded,
             "started": started.strftime("%-d %B %Y, %H:%M UTC") if started else "never",
+            "started_iso": started.strftime("%Y-%m-%d %H:%M:%S") if started else "",
             "took": _long((run.ended_at - run.started_at).total_seconds()) if started else "-",
             "users": workload["virtualUsers"],
             "duration": _long(workload["durationSeconds"]),
@@ -135,6 +138,57 @@ _templates = Environment(
 
 def as_html(facts: Facts) -> str:
     return _templates.get_template("run.html").render(**facts.shown)
+
+
+COLUMNS = (
+    "Test", "Run", "Started", "Transaction", "Kind", "Requests", "Errors", "Errors (%)",
+    "Average (ms)", "Lowest (ms)", "Median (ms)", "90th percentile (ms)",
+    "95th percentile (ms)", "99th percentile (ms)", "Highest (ms)", "Per second",
+)  # fmt: skip
+
+
+def _cell(text: str) -> str:
+    """A spreadsheet runs what starts like this. The names are a plan's, and whoever
+    wrote the plan is not whoever opens the file."""
+    return f"'{text}" if text.lstrip()[:1] in ("=", "+", "-", "@") or text[:1] in "\t\r" else text
+
+
+def as_csv(facts: Facts) -> str:
+    """One table, with the run on every row, so that several can be put together."""
+    results: RunMetricsResponse | None = facts.shown["results"]
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(COLUMNS)
+    rows = []
+    if results is not None:
+        rows = [("Every request", "all", results.overall)] if results.overall else []
+        rows += [
+            (item.transaction, "group" if item.controller else "request", item)
+            for item in results.transactions
+        ]
+    for name, kind, item in rows:
+        writer.writerow(
+            (
+                _cell(facts.shown["test"]),
+                facts.shown["number"],
+                facts.shown["started_iso"],
+                _cell(name),
+                kind,
+                item.count,
+                item.error_count,
+                round(item.error_rate * 100, 4),
+                round(item.mean, 2),
+                item.min,
+                item.p50,
+                item.p90,
+                item.p95,
+                item.p99,
+                item.max,
+                round(item.throughput, 3),
+            )
+        )
+    # Excel takes a file for the local code page unless it begins with this.
+    return "\ufeff" + out.getvalue()
 
 
 class _Nothing(URLFetcher):  # type: ignore[misc]

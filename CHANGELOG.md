@@ -18,6 +18,7 @@ version may change an interface.
 - Each run can connect only to what its organisation permits, enforced by the network.
 - Baselines: compare every run with one you were happy with, and fail a worse one.
 - Reports as PDF or HTML. Notifications to Slack, Teams and email.
+- Copy a test. Results as CSV, for a spreadsheet.
 - Schedules: a test runs by itself, once or again and again, in your time zone.
 - Limits for a project and for the organisation: targets, users at once, longest test. One
   button stops every run.

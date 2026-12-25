@@ -1,7 +1,8 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 
 import { Form, Input, Select } from "@/components/form";
@@ -392,6 +393,32 @@ function Editor({
   );
 }
 
+/** The same load, plan and limits, to change without touching the one that is there. */
+function Copy({ test }: { test: PerformanceTest }) {
+  const router = useRouter();
+  const copy = useMutation({
+    mutationFn: () =>
+      api.post<PerformanceTest>(`/api/v1/tests/${test.id}/copy`, {
+        name: `${test.name.slice(0, 240)} (copy)`,
+      }),
+    onSuccess: (made) => router.push(`/tests/${made.id}`),
+  });
+  return (
+    <div className="flex items-center gap-3">
+      {copy.isError ? (
+        <p className="text-sm text-fail">{(copy.error as Error).message}</p>
+      ) : null}
+      <button
+        className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+        disabled={copy.isPending}
+        onClick={() => copy.mutate()}
+      >
+        {copy.isPending ? "Copying…" : "Copy this test"}
+      </button>
+    </div>
+  );
+}
+
 export default function TestPage({ params }: { params: Promise<{ testId: string }> }) {
   const { testId } = use(params);
 
@@ -426,7 +453,10 @@ export default function TestPage({ params }: { params: Promise<{ testId: string 
         >
           ← Project
         </Link>
-        <h1 className="mt-1 text-xl font-semibold text-slate-100">{test.data?.name ?? "Test"}</h1>
+        <div className="mt-1 flex flex-wrap items-baseline justify-between gap-3">
+          <h1 className="text-xl font-semibold text-slate-100">{test.data?.name ?? "Test"}</h1>
+          {mayEdit && test.data ? <Copy test={test.data} /> : null}
+        </div>
       </div>
       {test.data && repos.data && pools.data && me.data ? (
         <>

@@ -220,3 +220,32 @@ def test_a_changed_limit_is_in_the_audit_log_as_it_was_and_as_it_became(
     assert [rule["threshold"] for rule in loosened["slaRules"]["after"]] == [5000]
     assert renamed["fields"] == ["name"]
     assert "slaRules" not in renamed
+
+
+def test_a_copy_has_the_load_and_the_limits_and_nothing_that_runs(
+    admin_client: httpx.Client, viewer_client: httpx.Client
+) -> None:
+    from plimsoll_api.seed import DEMO_TEST_ID
+
+    path = f"/api/v1/tests/{DEMO_TEST_ID}"
+    source = admin_client.get(path).json()
+    schedule = admin_client.post(
+        f"{path}/schedules", json={"cron": "0 2 * * *", "timezone": "UTC"}
+    ).json()
+    try:
+        assert viewer_client.post(f"{path}/copy", json={"name": "No"}).status_code == 403
+        made = admin_client.post(f"{path}/copy", json={"name": "Next month"})
+        assert made.status_code == 201, made.text
+        copy = made.json()
+        assert copy["id"] != source["id"] and copy["name"] == "Next month"
+        for field in ("projectId", "configuration", "plans", "slaRules", "description", "tags"):
+            assert copy[field] == source[field], field
+        assert admin_client.get(f"/api/v1/tests/{copy['id']}/schedules").json()["items"] == []
+        said = admin_client.get("/api/v1/audit-logs", params={"limit": 5}).json()["items"]
+        entry = next(item for item in said if item["entityId"] == copy["id"])
+        assert entry["metadata"]["copiedFrom"] == source["id"]
+        assert admin_client.delete(f"/api/v1/tests/{copy['id']}").status_code == 204
+        again = admin_client.post(f"/api/v1/tests/{copy['id']}/copy", json={"name": "Gone"})
+        assert again.status_code == 404
+    finally:
+        admin_client.delete(f"/api/v1/schedules/{schedule['id']}")

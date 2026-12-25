@@ -14,6 +14,7 @@ from plimsoll_api.services import performance_tests as service
 from plimsoll_contracts.comparison import Baseline, BaselineInput
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 from plimsoll_contracts.performance_tests import (
+    TestCopy,
     TestCreate,
     TestResponse,
     TestUpdate,
@@ -107,6 +108,18 @@ async def delete_test(
 ) -> Response:
     await service.archive(session, principal, test_id)
     return Response(status_code=204)
+
+
+@router.post(
+    "/api/v1/tests/{test_id}/copy",
+    response_model=TestResponse,
+    status_code=201,
+    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+)
+async def copy_test(
+    test_id: uuid.UUID, body: TestCopy, principal: CurrentPrincipal, session: TenantSession
+) -> TestResponse:
+    return _response(await service.copy(session, principal, test_id, body.name))
 
 
 @router.post(

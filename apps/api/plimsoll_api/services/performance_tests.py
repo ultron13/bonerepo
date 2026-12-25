@@ -92,7 +92,12 @@ async def _document(session: AsyncSession, row: Any) -> TestDocument:
 
 
 async def create(
-    session: AsyncSession, principal: AccessClaims, project_id: uuid.UUID, body: TestCreate
+    session: AsyncSession,
+    principal: AccessClaims,
+    project_id: uuid.UUID,
+    body: TestCreate,
+    *,
+    copied_from: uuid.UUID | None = None,
 ) -> TestDocument:
     await projects_service.require(session, project_id)
     await _check_references(session, body.configuration, body.plans)
@@ -119,9 +124,35 @@ async def create(
         action="test.created",
         entity_type="performance_test",
         entity_id=row.id,
-        metadata={"plans": len(body.plans), "slaRules": len(body.sla_rules)},
+        metadata={
+            "plans": len(body.plans),
+            "slaRules": len(body.sla_rules),
+            **({"copiedFrom": str(copied_from)} if copied_from else {}),
+        },
     )
     return await _document(session, row)
+
+
+async def copy(
+    session: AsyncSession, principal: AccessClaims, test_id: uuid.UUID, name: str
+) -> TestDocument:
+    """A test of its own, in the same project, with the same load, plan and limits.
+
+    Not its baseline, which is a run of the other one, and not its schedules: two tests
+    at the same moment is not what somebody who copies one is asking for.
+    """
+    source = await require_live(session, test_id)
+    # Constructed and not checked again: a rule from before a check was added is
+    # still a rule, and is copied as it is.
+    body = TestCreate.model_construct(
+        name=name,
+        description=source.row.description,
+        configuration=WorkloadSpec.model_validate(source.row.configuration),
+        plans=source.plans,
+        sla_rules=source.sla_rules,
+        tags=list(source.row.tags),
+    )
+    return await create(session, principal, source.row.project_id, body, copied_from=test_id)
 
 
 async def require(session: AsyncSession, test_id: uuid.UUID) -> TestDocument:

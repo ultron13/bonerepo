@@ -140,6 +140,19 @@ test("a test's load and limits are changed from the browser", async ({ page, req
   expect((await read()).slaRules).toEqual([]);
 });
 
+test("a copy is a test of its own", async ({ page, request }) => {
+  const { created, read } = await newTest(request);
+  await signIn(page);
+  await page.goto(`/tests/${created.id}`);
+  await page.getByRole("button", { name: "Copy this test" }).click();
+  await expect(page.getByRole("heading", { name: `${created.name} (copy)` })).toBeVisible();
+  expect(page.url()).not.toContain(created.id);
+  await page.getByRole("spinbutton", { name: "Virtual users" }).fill("9");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved. The next run uses it")).toBeVisible();
+  expect((await read()).configuration.virtualUsers).toBe(2);
+});
+
 test("a refused edit says why, and does not overwrite somebody else's", async ({
   page,
   request,

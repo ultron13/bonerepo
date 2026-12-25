@@ -204,6 +204,7 @@ POST /runs/{id}/cancel
 POST /runs/cancel-all           # every run of the organisation, now
 
 GET    /tests/{id}/schedules
+POST   /tests/{id}/copy         # {"name": "..."}; not its baseline, nor its schedules
 POST   /tests/{id}/schedules    # {"cron": "0 2 * * *", "timezone": "Europe/Berlin"} or {"at": "..."}
 PATCH  /schedules/{id}          # {"enabled": false}
 DELETE /schedules/{id}
@@ -292,11 +293,16 @@ made when the run ended, or `null`.
 ```http
 GET /runs/{id}/report?format=html
 GET /runs/{id}/report?format=pdf
+GET /runs/{id}/report?format=csv
 ```
 
 One file about a finished run, for people who cannot sign in. It opens offline and its
 numbers are the ones `/metrics` gives. It holds error messages and the targets' names, so
 it is as confidential as the run.
+
+The CSV is one table: a row for each transaction and one for all, with the run on every
+row so that several can be put in one sheet. A name that a spreadsheet would run as a
+formula has a `'` before it.
 
 ### Result destinations
 

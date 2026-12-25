@@ -1,5 +1,7 @@
 """The page people without an account are sent."""
 
+import csv
+import io
 import subprocess
 import sys
 import uuid
@@ -7,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from plimsoll_api.reporting.report import Facts, as_html, as_pdf
+from plimsoll_api.reporting.report import Facts, as_csv, as_html, as_pdf
 from plimsoll_contracts.results import RunMetricsResponse, TransactionSummary
 
 HOSTILE = '<img src="http://169.254.169.254/x"><script>alert(1)</script>'
@@ -25,7 +27,8 @@ def _facts(**changed: Any) -> Facts:
     shown: dict[str, Any] = {
         "test": "Checkout", "project": "Shop", "number": 7, "what": "broke a limit",
         "problem": True, "said": ["- Quick: 250 ms"], "degraded": False,
-        "started": "1 December 2026, 12:00 UTC", "took": "5 min", "users": 50, "duration": "5 min",
+        "started": "1 December 2026, 12:00 UTC",
+        "started_iso": "2026-12-01 12:00:00", "took": "5 min", "users": 50, "duration": "5 min",
         "ramp": "30 s", "generators": 2, "plan": "a.jmx", "commit": "abc123", "image": "gen:1",
         "targets": ["shop.test"], "errors": [], "more_errors": 0, "link": "https://p.test/runs/1",
         "made": "today", "version": "0", "comparison": None,
@@ -97,3 +100,31 @@ def test_loading_the_api_prints_nothing() -> None:
         check=True,
     )
     assert loaded.stdout == ""
+
+
+def test_a_spreadsheet_gets_every_transaction_and_runs_none_of_them() -> None:
+    names = ["Pay", '=HYPERLINK("http://x","y")', "+1", "-2", "@SUM(A1)", "  =1", 'a, "b"\nc']
+    results = RunMetricsResponse(
+        run_id=uuid.uuid4(),
+        total_samples=1,
+        total_errors=0,
+        transactions=[_summary(name) for name in names],
+        overall=_summary("x"),
+    )
+    text = as_csv(_facts(results=results, test="=Checkout"))
+    # Excel needs this to know the encoding.
+    assert text.startswith("\ufeff")
+    first, *rest = csv.DictReader(io.StringIO(text.removeprefix("\ufeff")))
+    assert first["Transaction"] == "Every request"
+    assert (first["Requests"], first["Errors (%)"], first["95th percentile (ms)"]) == (
+        "1200",
+        "1.0",
+        "250",
+    )
+    assert [row["Transaction"].lstrip("'") for row in rest] == names
+    for row in [first, *rest]:
+        assert not any(value.lstrip().startswith(("=", "+", "-", "@")) for value in row.values())
+
+
+def test_a_run_that_measured_nothing_is_a_table_without_rows() -> None:
+    assert len(as_csv(_facts(results=None)).splitlines()) == 1

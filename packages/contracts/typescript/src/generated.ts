@@ -831,6 +831,23 @@ export interface paths {
         patch: operations["update_test_api_v1_tests__test_id__patch"];
         trace?: never;
     };
+    "/api/v1/tests/{test_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy Test */
+        post: operations["copy_test_api_v1_tests__test_id__copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tests/{test_id}/validate": {
         parameters: {
             query?: never;
@@ -1170,7 +1187,7 @@ export interface paths {
         };
         /**
          * Get Run Report
-         * @description One file about a finished run, for people who cannot sign in.
+         * @description One file about a finished run, for people who cannot sign in, or for a spreadsheet.
          */
         get: operations["get_run_report_api_v1_runs__run_id__report_get"];
         put?: never;
@@ -2307,6 +2324,11 @@ export interface components {
          * @enum {string}
          */
         Tell: "PROBLEMS" | "EVERYTHING";
+        /** TestCopy */
+        TestCopy: {
+            /** Name */
+            name: string;
+        };
         /** TestCreate */
         TestCreate: {
             /** Name */
@@ -4563,6 +4585,41 @@ export interface operations {
             };
         };
     };
+    copy_test_api_v1_tests__test_id__copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                test_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestCopy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     validate_test_api_v1_tests__test_id__validate_post: {
         parameters: {
             query?: never;
@@ -5202,7 +5259,7 @@ export interface operations {
     get_run_report_api_v1_runs__run_id__report_get: {
         parameters: {
             query?: {
-                format?: "html" | "pdf";
+                format?: "html" | "pdf" | "csv";
             };
             header?: never;
             path: {
@@ -5220,6 +5277,7 @@ export interface operations {
                 content: {
                     "text/html": unknown;
                     "application/pdf": unknown;
+                    "text/csv": unknown;
                 };
             };
             /** @description Validation Error */
