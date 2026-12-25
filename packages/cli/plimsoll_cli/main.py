@@ -79,6 +79,12 @@ def parser() -> argparse.ArgumentParser:
         metavar="KEY",
         help="the same key never starts a second run; use one that names this build",
     )
+    start.add_argument(
+        "--ref",
+        type=_ref,
+        metavar="REF",
+        help="run the plan as it is at this commit, branch or tag; the test has to allow it",
+    )
     run = areas.add_parser("run", help="work with a run").add_subparsers(
         dest="action", required=True
     )
@@ -87,6 +93,13 @@ def parser() -> argparse.ArgumentParser:
     )
     wait.add_argument("run", type=uuid.UUID, help="a run id")
     return root
+
+
+def _ref(value: str) -> str:
+    # An unset variable in a pipeline must not quietly mean "the usual one".
+    if not value.strip():
+        raise argparse.ArgumentTypeError("is empty; leave --ref out for the test's own")
+    return value.strip()
 
 
 def _minutes(value: str) -> float:
@@ -173,9 +186,31 @@ def abandon(api: Api, run_id: str) -> str:
     return f"Run {run_id} was cancelled, so no load is left running."
 
 
+def abandon_start(api: Api, test_id: str, key: str, ref: str | None) -> str:
+    """Interrupted before the answer. Asking again with the same key gives the
+    run that was started, if one was, and that can be cancelled."""
+    try:
+        run = api.start(test_id, key, ref, patience=6, timeout=6)
+    except ApiError:
+        return "No run was started."
+    except Unreachable:
+        return "A run may have started, and would NOT be cancelled: check the list of runs."
+    return abandon(api, run["id"])
+
+
+def ran_something_else(run: dict[str, Any], ref: str) -> str | None:
+    """A control plane from before --ref ignores it and runs the usual plan. A
+    pass for that would be a pass for code nobody asked about."""
+    plans = run["configurationSnapshot"].get("plans") or [{}]
+    if all(plan.get("ref") == ref for plan in plans):
+        return None
+    return f"The control plane did not use {ref}. It is too old for --ref: upgrade it."
+
+
 def start_and_wait(api: Api, args: argparse.Namespace) -> int:
     name = args.test
-    run_id = ""
+    run_id = starting = ""
+    key = args.idempotency_key or str(uuid.uuid4())
     try:
         try:
             test = api.find_test(args.test)
@@ -188,7 +223,8 @@ def start_and_wait(api: Api, args: argparse.Namespace) -> int:
 
         warn_if_expiring(api)
         try:
-            run = api.start(test["id"], args.idempotency_key or str(uuid.uuid4()))
+            starting = test["id"]
+            run = api.start(starting, key, args.ref)
         except ApiError as exc:
             return report(name, Outcome(Exit.COULD_NOT_RUN, refusal(exc)), None, args.junit)
         except Unreachable as exc:
@@ -198,6 +234,11 @@ def start_and_wait(api: Api, args: argparse.Namespace) -> int:
 
         run_id = run["id"]
         say(f"Started run #{run['runNumber']} of {name}: {run_id}")
+        if args.ref and (problem := ran_something_else(run, args.ref)):
+            why = f"{problem} {abandon(api, run_id)}"
+            return report(name, Outcome(Exit.COULD_NOT_RUN, why), None, args.junit)
+        for plan in run["configurationSnapshot"].get("plans") or []:
+            say(f"  {plan['planPath']} at commit {plan['commitSha']}")
         if not args.wait:
             return int(Exit.PASSED)
 
@@ -216,6 +257,8 @@ def start_and_wait(api: Api, args: argparse.Namespace) -> int:
         _ignore_signals()
         if run_id and args.wait:
             say(f"Interrupted. {abandon(api, run_id)}")
+        elif starting and not run_id and args.wait:
+            say(f"Interrupted. {abandon_start(api, starting, key, args.ref)}")
         elif not run_id:
             say("Interrupted. If a run had just started, it is in the list of runs.")
         return 128 + stop.signum

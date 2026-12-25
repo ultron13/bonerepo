@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test
+.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down
 
 UV := uv run
 # The group that owns the Docker socket, read where it is known rather than
@@ -124,3 +124,14 @@ contracts:
 # needs kind, helm and kubectl.
 chart-test:
 	./infrastructure/kubernetes/test/run.sh
+
+# The example pipelines, on a Jenkins beside `make dev`, at http://localhost:8090.
+jenkins:
+	./infrastructure/jenkins/run.sh up
+
+# The same, and then every promise they make: a pass, a fail, a push, a cancel.
+jenkins-test:
+	./infrastructure/jenkins/run.sh test
+
+jenkins-down:
+	./infrastructure/jenkins/run.sh down

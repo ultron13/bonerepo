@@ -37,6 +37,8 @@ def build_snapshot(
             {
                 "scriptRepoId": str(plan.script_repo_id),
                 "commitSha": assessment.resolved[index],
+                # What was asked for, beside what it meant at that moment.
+                "ref": plan.ref,
                 "planPath": plan.plan_path,
                 "users": plan.virtual_users,
                 "variables": assessment.variables.get(index, []),
@@ -100,7 +102,11 @@ async def create(
         action="run.created",
         entity_type="test_run",
         entity_id=row.id,
-        metadata={"runNumber": run_number, "generators": len(snapshot["generators"])},
+        metadata={
+            "runNumber": run_number,
+            "generators": len(snapshot["generators"]),
+            "commits": [plan["commitSha"] for plan in snapshot["plans"]],
+        },
     )
     return row
 

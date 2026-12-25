@@ -1,0 +1,43 @@
+// Runs JMeter by itself, in a container on the build agent, without Plimsoll.
+//
+// Needs: the Docker Pipeline and HTML Publisher plugins, an agent that can run
+// Docker, and a "Secret text" credential called target-api-token. The image is
+// built from ci/jmeter/Dockerfile, once per agent.
+pipeline {
+  agent none
+  options {
+    disableConcurrentBuilds()
+    timeout(time: 60, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '30'))
+  }
+  stages {
+    stage('Load test') {
+      agent {
+        dockerfile { dir 'ci/jmeter' }
+      }
+      environment {
+        THREADS = '10'
+        RAMPUP = '10'
+        DURATION = '60'
+        API_HOST = 'staging.example.com'
+        MAX_ERROR_PERCENT = '1'
+        MAX_P95_MS = '800'
+        // Read by the plan, and named so that the script keeps it out of the log.
+        API_TOKEN = credentials('target-api-token')
+        SECRETS = 'API_TOKEN'
+      }
+      steps {
+        sh 'ci/jmeter/load-test.sh perf/checkout.jmx'
+      }
+      post {
+        always {
+          archiveArtifacts artifacts: 'results/**', allowEmptyArchive: true
+          publishHTML(target: [
+            reportName: 'JMeter report', reportDir: 'results/report', reportFiles: 'index.html',
+            keepAll: true, alwaysLinkToLastBuild: true, allowMissing: true
+          ])
+        }
+      }
+    }
+  }
+}

@@ -33,7 +33,7 @@ from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 from plimsoll_contracts.performance_tests import WorkloadSpec
 from plimsoll_contracts.results import ErrorGroup, RunErrorsResponse, RunMetricsResponse
-from plimsoll_contracts.runs import GeneratorView, RunResponse, RunStatusResponse
+from plimsoll_contracts.runs import GeneratorView, RunResponse, RunStart, RunStatusResponse
 
 router = APIRouter(tags=["runs"])
 
@@ -76,6 +76,7 @@ def _response(row: Any) -> RunResponse:
 async def start_run(
     test_id: uuid.UUID,
     principal: CurrentPrincipal,
+    body: RunStart | None = None,
     idempotency_key: Annotated[str | None, Header(min_length=1, max_length=255)] = None,
 ) -> RunResponse:
     """Preflight runs first and refuses the whole run, listing every failure.
@@ -83,6 +84,7 @@ async def start_run(
     No session is held while it talks to Git, so this endpoint opens three short
     transactions rather than one long one.
     """
+    ref = body.ref if body else None
     await refuse_if_over_rate(
         "runs", str(principal.organization_id), get_settings().runs_per_minute
     )
@@ -90,15 +92,16 @@ async def start_run(
         principal.organization_id,
         idempotency_key,
         "POST /tests/{id}/runs",
-        str(test_id),
+        # Without a ref, as it always was: a key may be older than this server.
+        f"{test_id}@{ref}" if ref else str(test_id),
         RunResponse,
-        lambda: _start(test_id, principal),
+        lambda: _start(test_id, principal, ref),
     )
 
 
-async def _start(test_id: uuid.UUID, principal: AccessClaims) -> RunResponse:
+async def _start(test_id: uuid.UUID, principal: AccessClaims, ref: str | None) -> RunResponse:
     async with session_for_org(principal.organization_id) as session:
-        inputs = await preflight.gather(session, test_id)
+        inputs = await preflight.gather(session, test_id, ref)
         document = await performance_tests.require(session, test_id)
         workload = WorkloadSpec.model_validate(document.row.configuration)
         pool = await pools.require(session, workload.generator_pool_id)

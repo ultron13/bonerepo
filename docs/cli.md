@@ -12,6 +12,26 @@ plimsoll test run "SHOP/Checkout" --wait --timeout 30 --junit results/plimsoll.x
 
 The test is named as `PROJECTKEY/Test name`, or by its id.
 
+## Testing the change itself
+
+Without `--ref`, the plan comes from the branch the test names. A pull request
+that changes the plan would then be judged by the plan it is replacing.
+
+```bash
+plimsoll test run "SHOP/Checkout" --ref "$GIT_COMMIT" --wait
+```
+
+The full commit is best: a branch may move while the build waits. Two things to
+know:
+
+- **The test has to allow it**: "Let a pipeline choose the commit", on its page.
+  It is off by default. A plan can read the stored variables it names, so whoever
+  may run any commit may read them. Do not build pull requests from strangers.
+- **It chooses the plan, not the service.** Deploy the change first.
+
+A control plane older than 0.1.3 does not know `--ref`. The command notices,
+cancels the run, and exits 3.
+
 ## Exit codes
 
 | Code | Meaning | Who should look |
@@ -65,6 +85,14 @@ Put a full commit SHA in place of `<commit>`, so that what runs beside your
 secrets changes only when you change it. The command first came with release
 0.1.1.
 
+Or as a container, from 0.1.3: `ghcr.io/ultron13/plimsoll-cli:<version>`.
+
+## Jenkins
+
+[`examples/jenkins`](../examples/jenkins/README.md) has a `Jenkinsfile` that runs
+the test through Plimsoll, one that runs JMeter by itself, and how to connect
+Jenkins to GitHub. `make jenkins` starts a Jenkins with both already set up.
+
 ## GitHub Actions
 
 ```yaml
@@ -78,6 +106,8 @@ secrets changes only when you change it. The command first came with release
       plimsoll test run "SHOP/Checkout" --wait --timeout 30 --junit plimsoll.xml \
       --idempotency-key "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-checkout"
 ```
+
+For a pull request, add `--ref "${{ github.event.pull_request.head.sha }}"`.
 
 ## GitLab CI
 
@@ -98,6 +128,8 @@ load-test:
 
 - **The build is cancelled, or the wait runs out.** The run is cancelled too, so no
   traffic is left with nobody watching. If it could not be, the output says so.
+  That needs a few seconds: a CI system that kills a step at once, with no
+  warning, gives no chance to.
 - **Plimsoll restarts mid-run.** The run carries on, and the command waits up to
   five minutes for the control plane to come back.
 - **The same step runs twice.** With the same `--idempotency-key` the second gets

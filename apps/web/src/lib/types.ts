@@ -67,6 +67,8 @@ export interface PerformanceTest {
     /** Null is off. */
     stopOnErrorsPercent: number | null;
     stopOnErrorsSeconds: number;
+    /** Whether whoever starts a run may name the commit of the plan. */
+    allowRunRef: boolean;
   };
   plans: TestPlan[];
   slaRules: SlaRule[];

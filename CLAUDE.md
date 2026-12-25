@@ -29,6 +29,7 @@ packages/
 images/
   generator/      Container image: JMeter + agent
   demo-target/    Sample system under test for the seeded demo
+examples/         Pipelines to copy
 infrastructure/
   docker/ kubernetes/ terraform/
 docs/
@@ -46,6 +47,7 @@ docs/
 | `make test-int` | Integration tests (requires `make dev`) |
 | `make e2e` | Playwright end-to-end suite |
 | `make chart-test` | Install the Helm chart in a throwaway cluster and run a test (needs `kind`, `helm`, `kubectl`) |
+| `make jenkins-test` | Run the example pipelines on a Jenkins in Docker (requires `make dev`) |
 | `make lint` | `ruff`, `eslint`, `prettier` |
 | `make typecheck` | `mypy` and `tsc --noEmit` |
 | `make migrate` | `alembic upgrade head` |

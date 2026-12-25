@@ -1,0 +1,46 @@
+# Two multibranch jobs over one repository, one for each way of running JMeter.
+jenkins:
+  numExecutors: 4
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: ${JENKINS_ADMIN_PASSWORD}
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: http://localhost:8090/
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: plimsoll-api-key
+              secret: ${PLIMSOLL_API_KEY}
+          - string:
+              scope: GLOBAL
+              id: target-api-token
+              secret: ${TARGET_API_TOKEN}
+jobs:
+  - script: |
+      ['through-plimsoll': 'Jenkinsfile', 'jmeter-alone': 'Jenkinsfile.jmeter'].each { name, script ->
+        multibranchPipelineJob(name) {
+          branchSources {
+            branchSource {
+              source {
+                git {
+                  id(name)
+                  remote('http://script-fixture/public/pipeline.git')
+                  traits { gitBranchDiscovery() }
+                }
+              }
+            }
+          }
+          factory { workflowBranchProjectFactory { scriptPath(script) } }
+          triggers { periodicFolderTrigger { interval('1m') } }
+        }
+      }

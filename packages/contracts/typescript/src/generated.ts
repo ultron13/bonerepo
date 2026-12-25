@@ -1560,6 +1560,11 @@ export interface components {
             /** Slaresult */
             slaResult?: string | null;
         };
+        /** RunStart */
+        RunStart: {
+            /** Ref */
+            ref?: string | null;
+        };
         /**
          * RunStatus
          * @enum {string}
@@ -2045,6 +2050,11 @@ export interface components {
              * @default 30
              */
             stopOnErrorsSeconds: number;
+            /**
+             * Allowrunref
+             * @default false
+             */
+            allowRunRef: boolean;
         };
     };
     responses: never;
@@ -3729,7 +3739,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunStart"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {

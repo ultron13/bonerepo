@@ -64,6 +64,33 @@ git push --quiet /srv/git/public/root.git main
 git --git-dir=/srv/git/public/root.git config http.receivepack false
 git --git-dir=/srv/git/public/root.git config http.uploadpack true
 
+# A repository as a team would keep it: the plan and the pipelines together, with
+# the pipelines' example values changed to this network's. For `make jenkins`.
+rm -rf /srv/git/public/pipeline.git /tmp/pipeline
+git clone --quiet /srv/git/public/plans.git /tmp/pipeline
+cd /tmp/pipeline
+for BRANCH in failing main; do
+    git checkout --quiet "$BRANCH"
+    cp -r /seed/jenkins/. .
+    # Containers of a step are not on this network unless told to be.
+    NETWORK="args '--network plimsoll_default'"
+    sed -i "s|docker { image '.*' }|docker { image 'plimsoll-cli:trial'; $NETWORK }|
+            s|'https://plimsoll.example.com'|'http://api:8000'|
+            s|'SHOP/Checkout'|'JENKINS/Checkout'|
+            s|plimsoll test run |plimsoll test run --insecure-http |" Jenkinsfile
+    sed -i "s|dockerfile { dir 'ci/jmeter' }|dockerfile { dir 'ci/jmeter'; $NETWORK }|
+            s|THREADS = '10'|THREADS = '2'|; s|RAMPUP = '10'|RAMPUP = '1'|
+            s|DURATION = '60'|DURATION = '15'|; s|MAX_ERROR_PERCENT = '1'|MAX_ERROR_PERCENT = '10'|
+            s|MAX_P95_MS = '800'|MAX_P95_MS = '10000'|
+            s|'staging.example.com'|'demo-target'|" Jenkinsfile.jmeter
+    git add -A
+    git commit --quiet -m "Run the load test in Jenkins"
+done
+git init --quiet --bare /srv/git/public/pipeline.git
+git push --quiet /srv/git/public/pipeline.git main failing
+git --git-dir=/srv/git/public/pipeline.git config http.receivepack false
+git --git-dir=/srv/git/public/pipeline.git config http.uploadpack true
+
 htpasswd -bc /etc/nginx/htpasswd plimsoll plimsoll-fixture-token
 
 spawn-fcgi -s /var/run/fcgiwrap.sock -M 666 /usr/sbin/fcgiwrap

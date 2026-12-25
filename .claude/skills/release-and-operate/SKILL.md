@@ -8,6 +8,7 @@ description: "Work on Docker images, compose, GitHub Actions, the Helm chart, re
 - `make dev` must work from a clean clone with only Docker and make. Breaking it blocks a release.
 - CI runs the same make targets as people do. A gate only CI can run is one nobody can reproduce.
 - Pin actions to a commit SHA with the version in a comment. Pin image tags; never `latest`. An upstream image can be withdrawn, so check that a tag still pulls.
+- An image that CI steps run in needs `ps`, or a cancelled build cannot stop what it started.
 - Images run as a non-root user, start the program directly, and hold no build tools or secrets.
 - The chart creates no secrets and no database. The worker uses the API's image with another command. `infrastructure/kubernetes/README.md` says what is proven and what is not; keep it true.
 - A new thing a generator must reach is opened in the chart's NetworkPolicy and added to `infrastructure/kubernetes/test/isolation.yaml`, along with what must stay blocked.

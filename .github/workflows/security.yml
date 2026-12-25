@@ -54,6 +54,7 @@ jobs:
           docker build -f infrastructure/docker/api.Dockerfile -t plimsoll-api:ci .
           docker build -f infrastructure/docker/generator.Dockerfile -t plimsoll-generator:ci .
           docker build -f infrastructure/docker/web.Dockerfile -t plimsoll-web:ci .
+          docker build -f infrastructure/docker/cli.Dockerfile -t plimsoll-cli:ci .
 
       - name: Scan for known vulnerabilities
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
@@ -70,6 +71,15 @@ jobs:
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           image-ref: plimsoll-generator:ci
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Scan the command's image
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: plimsoll-cli:ci
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true

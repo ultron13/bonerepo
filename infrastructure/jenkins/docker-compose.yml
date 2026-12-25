@@ -1,0 +1,21 @@
+# Added to the development stack by `make jenkins`.
+services:
+  jenkins:
+    build:
+      context: ../..
+      dockerfile: infrastructure/jenkins/Dockerfile
+    ports: ["127.0.0.1:8090:8080"]
+    environment:
+      # The same path here and on the host. A step in a container is started by
+      # the host's Docker, which looks for the workspace on the host.
+      JENKINS_HOME: ${PLIMSOLL_JENKINS_HOME:?use make jenkins}
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?use make jenkins}
+      PLIMSOLL_API_KEY: ${PLIMSOLL_API_KEY:?use make jenkins}
+      TARGET_API_TOKEN: ${TARGET_API_TOKEN:?use make jenkins}
+    group_add: ["${PLIMSOLL_DOCKER_GID:-0}"]
+    volumes:
+      - ${PLIMSOLL_JENKINS_HOME}:${PLIMSOLL_JENKINS_HOME}
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [default]
+    depends_on:
+      script-fixture: {condition: service_healthy}

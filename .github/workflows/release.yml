@@ -76,7 +76,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        component: [api, web, generator]
+        component: [api, web, generator, cli]
     env:
       IMAGE: ghcr.io/ultron13/plimsoll-${{ matrix.component }}:${{ needs.gate.outputs.version }}
       COMPONENT: ${{ matrix.component }}
