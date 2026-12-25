@@ -15,10 +15,33 @@ from typing import Any
 import pytest
 from kubernetes_asyncio.client.exceptions import ApiException
 
-from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec
+from plimsoll_worker.runtime import kubernetes
+from plimsoll_worker.runtime.base import Egress, GeneratorHandle, GeneratorSpec, LimitsNotApplied
 from plimsoll_worker.runtime.kubernetes import KubernetesRuntime, _memory, pod_name
 
 RUN = uuid.UUID("11111111-2222-3333-4444-555555555555")
+
+
+class FakePolicies:
+    def __init__(self) -> None:
+        self.kept: dict[str, dict[str, Any]] = {}
+        self.writes = 0
+
+    async def create_namespaced_network_policy(self, _: str, body: dict[str, Any]) -> None:
+        if body["metadata"]["name"] in self.kept:
+            raise ApiException(status=409)
+        self.writes += 1
+        self.kept[body["metadata"]["name"]] = body
+
+    async def replace_namespaced_network_policy(
+        self, name: str, _: str, body: dict[str, Any]
+    ) -> None:
+        self.writes += 1
+        self.kept[name] = body
+
+    async def delete_namespaced_network_policy(self, name: str, _: str) -> None:
+        if self.kept.pop(name, None) is None:
+            raise ApiException(status=404)
 
 
 class FakeApi:
@@ -86,7 +109,7 @@ async def test_a_generator_never_restarts() -> None:
     """Invariant 6. A Job would retry and a Deployment would reschedule; the
     pod says Never, which is why it is a bare pod."""
     api = FakeApi()
-    await KubernetesRuntime(api=api).provision([_spec(0)])
+    await KubernetesRuntime(policies=FakePolicies(), api=api).provision([_spec(0)])
     assert api.created[0]["kind"] == "Pod"
     assert api.created[0]["spec"]["restartPolicy"] == "Never"
 
@@ -95,7 +118,9 @@ async def test_a_generator_is_bounded_and_requests_what_it_limits() -> None:
     """Under-requesting lets the scheduler pack generators onto a node that
     then throttles them, and a throttled load generator measures itself."""
     api = FakeApi()
-    await KubernetesRuntime(api=api).provision([_spec(0, memory_limit="4g", cpu_limit=3.0)])
+    await KubernetesRuntime(policies=FakePolicies(), api=api).provision(
+        [_spec(0, memory_limit="4g", cpu_limit=3.0)]
+    )
     resources = api.created[0]["spec"]["containers"][0]["resources"]
     assert resources["limits"] == {"memory": "4Gi", "cpu": "3.0"}
     assert resources["requests"] == resources["limits"]
@@ -103,7 +128,7 @@ async def test_a_generator_is_bounded_and_requests_what_it_limits() -> None:
 
 async def test_a_pool_that_says_nothing_still_gets_a_bound() -> None:
     api = FakeApi()
-    await KubernetesRuntime(api=api).provision([_spec(0)])
+    await KubernetesRuntime(policies=FakePolicies(), api=api).provision([_spec(0)])
     limits = api.created[0]["spec"]["containers"][0]["resources"]["limits"]
     assert limits["memory"] == "2Gi" and limits["cpu"] == "2.0"
 
@@ -122,7 +147,7 @@ async def test_provisioning_is_all_or_nothing() -> None:
     """A pod created without a database row is one nothing will ever reap."""
     api = FakeApi()
     api.refuse_after = 2
-    runtime = KubernetesRuntime(api=api)
+    runtime = KubernetesRuntime(policies=FakePolicies(), api=api)
     api.pods = {pod_name(RUN, 0): _pod(0, "Pending"), pod_name(RUN, 1): _pod(1, "Pending")}
 
     with pytest.raises(ApiException):
@@ -154,7 +179,7 @@ async def test_a_run_finds_its_own_pods_and_no_others() -> None:
             ),
         }
     )
-    found = await KubernetesRuntime(api=api).find_by_run(RUN)
+    found = await KubernetesRuntime(policies=FakePolicies(), api=api).find_by_run(RUN)
     assert [handle.ordinal for handle in found] == [0, 1]
 
 
@@ -168,7 +193,7 @@ async def test_a_finished_pod_is_capacity_loss_not_a_live_generator() -> None:
             pod_name(RUN, 2): _pod(2, "Succeeded", exit_code=0),
         }
     )
-    states = await KubernetesRuntime(api=api).status(
+    states = await KubernetesRuntime(policies=FakePolicies(), api=api).status(
         [GeneratorHandle(ordinal=i, external_ref=pod_name(RUN, i)) for i in range(3)]
     )
     assert [state.present for state in states] == [True, False, False]
@@ -176,7 +201,7 @@ async def test_a_finished_pod_is_capacity_loss_not_a_live_generator() -> None:
 
 
 async def test_a_pod_that_is_gone_reports_absent_rather_than_raising() -> None:
-    states = await KubernetesRuntime(api=FakeApi()).status(
+    states = await KubernetesRuntime(policies=FakePolicies(), api=FakeApi()).status(
         [GeneratorHandle(ordinal=0, external_ref=pod_name(RUN, 0))]
     )
     assert states == [
@@ -187,7 +212,7 @@ async def test_a_pod_that_is_gone_reports_absent_rather_than_raising() -> None:
 async def test_teardown_gives_the_agent_time_to_upload() -> None:
     """A zero grace period truncates the results the run exists to produce."""
     api = FakeApi({pod_name(RUN, 0): _pod(0, "Running")})
-    await KubernetesRuntime(api=api).teardown(
+    await KubernetesRuntime(policies=FakePolicies(), api=api).teardown(
         [GeneratorHandle(ordinal=0, external_ref=pod_name(RUN, 0))]
     )
     assert api.deleted == [(pod_name(RUN, 0), 30)]
@@ -195,7 +220,75 @@ async def test_teardown_gives_the_agent_time_to_upload() -> None:
 
 async def test_tearing_down_something_already_gone_is_the_outcome_wanted() -> None:
     api = FakeApi()
-    await KubernetesRuntime(api=api).teardown(
+    await KubernetesRuntime(policies=FakePolicies(), api=api).teardown(
         [GeneratorHandle(ordinal=0, external_ref=pod_name(RUN, 0))]
     )
     assert api.deleted == []
+
+
+ANYWHERE_PUBLIC = [{"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8", "169.254.0.0/16"]}]
+
+
+@pytest.mark.parametrize(
+    ("wanted", "blocks"),
+    [
+        ("203.0.113.7", [{"cidr": "203.0.113.7/32"}]),
+        ("10.1.2.3", []),
+        ("2001:db8::1", []),
+        # Wider than one of the holes, so the hole stays.
+        ("169.0.0.0/8", [{"cidr": "169.0.0.0/8", "except": ["169.254.0.0/16"]}]),
+    ],
+)
+def test_a_run_gets_no_more_than_the_operator_lets_any(
+    wanted: str, blocks: list[dict[str, Any]]
+) -> None:
+    assert kubernetes.within(wanted, ANYWHERE_PUBLIC) == blocks
+    # The other way round, the organisation asks for more than there is.
+    assert kubernetes.within("10.0.0.0/8", [{"cidr": "10.20.0.0/16"}]) == [{"cidr": "10.20.0.0/16"}]
+
+
+def _places(policies: FakePolicies, run_id: uuid.UUID) -> list[str]:
+    [rule] = policies.kept[kubernetes.policy_name(run_id)]["spec"]["egress"]
+    return [item["ipBlock"]["cidr"] for item in rule["to"]]
+
+
+async def test_each_run_has_limits_of_its_own_that_follow_its_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    where = {"shop.test": {"203.0.113.7"}, "bank.test": {"198.51.100.1"}}
+    monkeypatch.setattr(
+        kubernetes, "look_up_all", lambda hosts: set().union(*(where[h] for h in hosts))
+    )
+    policies, other = FakePolicies(), uuid.uuid4()
+    runtime = KubernetesRuntime(
+        namespace="g", api=FakeApi(), policies=policies, permitted=ANYWHERE_PUBLIC
+    )
+    shop = Egress(hosts=["shop.test"], networks=[], control=[])
+    await runtime.limit_egress(RUN, [], shop)
+    await runtime.limit_egress(other, [], Egress(hosts=["bank.test"], networks=[], control=[]))
+    assert _places(policies, RUN) == ["203.0.113.7/32"]
+    assert _places(policies, other) == ["198.51.100.1/32"]
+    assert policies.kept[kubernetes.policy_name(RUN)]["spec"]["podSelector"] == {
+        "matchLabels": {"plimsoll.run": str(RUN)}
+    }
+
+    # Asked on every tick, and written only when there is something to write.
+    await runtime.limit_egress(RUN, [], shop)
+    assert policies.writes == 2
+    # A load balancer that grew. The old address may still be in use.
+    where["shop.test"] = {"203.0.113.8"}
+    await runtime.limit_egress(RUN, [], shop)
+    assert _places(policies, RUN) == ["203.0.113.7/32", "203.0.113.8/32"]
+
+    await runtime.teardown([GeneratorHandle(0, pod_name(RUN, 0))])
+    assert list(policies.kept) == [kubernetes.policy_name(other)]
+
+
+async def test_a_run_with_nowhere_to_go_is_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(kubernetes, "look_up_all", lambda hosts: {"10.96.0.9"})
+    monkeypatch.setattr(kubernetes, "look_up", lambda host: {"10.96.0.9"})
+    runtime = KubernetesRuntime(
+        namespace="g", api=FakeApi(), policies=FakePolicies(), permitted=ANYWHERE_PUBLIC
+    )
+    with pytest.raises(LimitsNotApplied, match=r"shop.svc is at 10.96.0.9.*generators.egress"):
+        await runtime.limit_egress(RUN, [], Egress(hosts=["shop.svc"], networks=[], control=[]))

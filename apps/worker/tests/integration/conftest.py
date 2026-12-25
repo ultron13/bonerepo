@@ -24,6 +24,8 @@ os.environ.setdefault(
     "PLIMSOLL_CREDENTIAL_KEY",
     "ZGV2ZWxvcG1lbnQtb25seS1rZXktMzItYnl0ZXMhISE=",
 )
+# These tests are not in the worker's container, so they say which image it is.
+os.environ.setdefault("PLIMSOLL_GUARD_IMAGE", "plimsoll-worker")
 os.environ.setdefault("PLIMSOLL_GIT_ALLOWED_HOSTS", "script-fixture,localhost")
 
 from collections.abc import AsyncIterator

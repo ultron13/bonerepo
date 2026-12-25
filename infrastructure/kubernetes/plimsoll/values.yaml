@@ -42,10 +42,10 @@ generators:
     cpu: "32"
     memory: 64Gi
     pods: "16"
-  # Where generators may send load, as address ranges: core NetworkPolicy does
-  # not know hostnames. Empty means nowhere, which is the safe default and a
-  # useless one. The target policy check (ADR-0007) is the first gate; this is
-  # the second, and it is the one an application bug cannot talk past.
+  # Where any generator may ever send load, as address ranges: core
+  # NetworkPolicy does not know hostnames. Empty means nowhere, which is the safe
+  # default and a useless one. Each run is given the part of this that its
+  # organisation permits, in a policy of its own, before it starts.
   #
   #   egress:
   #     - cidr: 203.0.113.0/24
@@ -56,7 +56,7 @@ generators:
   # accepts this object and enforces nothing, so check that yours does not.
   egress: []
   # The object store, which generators fetch their plan from and upload results
-  # to. Required, unless `egress` already covers it.
+  # to. Required, and open to every run.
   objectStoreEgress: []
 
 # Where plans and results are kept. docs/storage.md has what each cloud needs.

@@ -18,6 +18,9 @@ by name instead of quietly doubling the load.
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
+import json
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -26,7 +29,14 @@ from typing import Any
 from kubernetes_asyncio import client, config
 from kubernetes_asyncio.client.exceptions import ApiException
 
-from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec, GeneratorState
+from plimsoll_worker.addresses import look_up, look_up_all
+from plimsoll_worker.runtime.base import (
+    Egress,
+    GeneratorHandle,
+    GeneratorSpec,
+    GeneratorState,
+    LimitsNotApplied,
+)
 
 DEFAULT_MEMORY_LIMIT = "2Gi"
 DEFAULT_CPU_LIMIT = 2.0
@@ -56,6 +66,35 @@ def pod_name(run_id: uuid.UUID, ordinal: int) -> str:
     return f"plimsoll-gen-{run_id}-{ordinal}"
 
 
+def policy_name(run_id: uuid.UUID | str) -> str:
+    return f"plimsoll-run-{run_id}"
+
+
+def _run_of(pod: str) -> str:
+    return pod.removeprefix("plimsoll-gen-").rsplit("-", 1)[0]
+
+
+def within(network: str, permitted: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The part of `network` that the operator lets any generator reach, as the
+    blocks a NetworkPolicy takes."""
+    wanted = ipaddress.ip_network(network, strict=False)
+    blocks = []
+    for entry in permitted:
+        allowed = ipaddress.ip_network(entry["cidr"], strict=False)
+        if allowed.version != wanted.version or not allowed.overlaps(wanted):
+            continue
+        # Two networks that overlap are one inside the other.
+        inner = wanted if wanted.prefixlen >= allowed.prefixlen else allowed
+        holes = [ipaddress.ip_network(hole, strict=False) for hole in entry.get("except") or []]
+        if any(hole.supernet_of(inner) for hole in holes if hole.version == inner.version):  # type: ignore[arg-type]
+            continue
+        block: dict[str, Any] = {"cidr": str(inner)}
+        if kept := [str(h) for h in holes if h.version == inner.version and h.subnet_of(inner)]:  # type: ignore[arg-type]
+            block["except"] = kept
+        blocks.append(block)
+    return blocks
+
+
 def _memory(limit: str | None) -> str:
     """Docker's `2g` and Kubernetes' `2Gi` mean the same thing and are spelled
     differently. Pools are configured once, so the translation lives here
@@ -71,11 +110,28 @@ def _memory(limit: str | None) -> str:
 class KubernetesRuntime:
     """The production runtime. Docker is the development one."""
 
-    def __init__(self, namespace: str | None = None, *, api: Any | None = None) -> None:
+    def __init__(
+        self,
+        namespace: str | None = None,
+        *,
+        api: Any | None = None,
+        policies: Any | None = None,
+        permitted: list[dict[str, Any]] | None = None,
+    ) -> None:
         self._namespace = namespace or os.environ.get(
             "PLIMSOLL_GENERATOR_NAMESPACE", DEFAULT_NAMESPACE
         )
         self._api = api
+        self._policies = policies
+        # What the operator lets any generator reach at all. A run gets the part of it
+        # that its organisation permits.
+        self._permitted: list[dict[str, Any]] = (
+            json.loads(os.environ.get("PLIMSOLL_GENERATOR_EGRESS") or "[]")
+            if permitted is None
+            else permitted
+        )
+        self._reached: dict[uuid.UUID, set[str]] = {}
+        self._applied: dict[uuid.UUID, list[dict[str, Any]]] = {}
         self._loaded = api is not None
 
     async def _core(self) -> Any:
@@ -91,6 +147,86 @@ class KubernetesRuntime:
         if self._api is None:
             self._api = client.CoreV1Api()
         return self._api
+
+    async def _networking(self) -> Any:
+        await self._core()
+        if self._policies is None:
+            self._policies = client.NetworkingV1Api()
+        return self._policies
+
+    async def limit_egress(
+        self, run_id: uuid.UUID, handles: list[GeneratorHandle], egress: Egress
+    ) -> None:
+        """One NetworkPolicy for the run, beside the chart's own.
+
+        The chart's lets every generator reach the API, the resolver and the object
+        store. Policies add up, so this one says only what is this run's.
+        """
+        reached = self._reached.setdefault(run_id, set())
+        # Added to and never taken from: a generator may still hold a connection to
+        # an address that its name has stopped giving.
+        reached |= await asyncio.to_thread(look_up_all, egress.hosts)
+        blocks = [
+            block
+            for target in [*sorted(reached), *egress.networks]
+            for block in within(target, self._permitted)
+        ]
+        if not blocks:
+            raise LimitsNotApplied(await asyncio.to_thread(self._nowhere, egress))
+        if self._applied.get(run_id) == blocks:
+            return
+        api = await self._networking()
+        body = {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {
+                "name": policy_name(run_id),
+                "namespace": self._namespace,
+                "labels": {RUN_LABEL: str(run_id), COMPONENT_LABEL: COMPONENT},
+            },
+            "spec": {
+                "podSelector": {"matchLabels": {RUN_LABEL: str(run_id)}},
+                "policyTypes": ["Egress"],
+                "egress": [{"to": [{"ipBlock": block} for block in blocks]}],
+            },
+        }
+        try:
+            await api.create_namespaced_network_policy(self._namespace, body)
+        except ApiException as exc:
+            if exc.status == 403:
+                raise LimitsNotApplied(
+                    "The worker may not create network policies. Upgrade the chart with the "
+                    "images: its Role has to allow it."
+                ) from exc
+            if exc.status != 409:
+                raise
+            await api.replace_namespaced_network_policy(policy_name(run_id), self._namespace, body)
+        self._applied[run_id] = blocks
+
+    def _nowhere(self, egress: Egress) -> str:
+        found = ", ".join(
+            f"{host} is at {', '.join(sorted(look_up(host))) or 'no address'}"
+            for host in egress.hosts[:5]
+        )
+        return (
+            f"No target is within what this cluster lets generators reach. {found}. An operator "
+            "sets that in the chart, as generators.egress. For a Service inside the cluster, "
+            "permit its pods' network as a target too."
+        )
+
+    async def _forget(self, runs: set[str]) -> None:
+        if not runs:
+            return
+        api = await self._networking()
+        for run_id in runs:
+            self._reached.pop(uuid.UUID(run_id), None)
+            self._applied.pop(uuid.UUID(run_id), None)
+            try:
+                await api.delete_namespaced_network_policy(policy_name(run_id), self._namespace)
+            except ApiException as exc:
+                # Gone already, or from before this worker had them to delete.
+                if exc.status not in (403, 404):
+                    raise
 
     def _manifest(self, spec: GeneratorSpec) -> dict[str, Any]:
         return {
@@ -250,6 +386,7 @@ class KubernetesRuntime:
                 if exc.status != 404:
                     raise
                 # Already gone is the outcome teardown wanted.
+        await self._forget({_run_of(handle.external_ref) for handle in handles})
 
     async def check(self, image: str) -> tuple[bool, str]:
         """Can this runtime create a generator right now?

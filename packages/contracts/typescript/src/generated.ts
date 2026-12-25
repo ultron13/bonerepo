@@ -1978,6 +1978,8 @@ export interface components {
             version: number;
             /** Allowlist */
             allowlist: string[];
+            /** Allowedelements */
+            allowedElements?: string[];
             /** Createdat */
             createdAt?: string | null;
         };
@@ -1985,6 +1987,8 @@ export interface components {
         TargetPolicyUpdate: {
             /** Allowlist */
             allowlist: string[];
+            /** Allowedelements */
+            allowedElements?: string[] | null;
         };
         /** TestCreate */
         TestCreate: {

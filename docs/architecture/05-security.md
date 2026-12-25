@@ -44,8 +44,10 @@ flowchart LR
 - Checked twice — at run creation and on the agent — so a DNS record repointed
   between admission and execution does not slip through.
 - Loopback, link-local, and cloud metadata endpoints (`169.254.169.254`) are
-  blocked from generator containers regardless of allowlist, enforced by
-  `NetworkPolicy` under Kubernetes and by network configuration under Docker.
+  blocked from generator containers regardless of allowlist.
+- **The network enforces it, for each run by itself** and before it starts
+  ([ADR-0010](../adr/0010-the-network-decides-where-a-run-connects.md)). The two
+  checks above say no early and in words. This is what holds when they are wrong.
 - The policy version in force is snapshotted onto the run, so an audit can
   reconstruct what was permitted at the time.
 
@@ -60,14 +62,15 @@ rejected — see [ADR-0007](../adr/0007-target-policy-rejects-by-default.md).
 
 A `.jmx` can execute arbitrary code — JSR223 and BeanShell scripts, the OS
 Process Sampler, JDBC samplers — with whatever privileges the generator holds.
-Generator isolation is the enforcement boundary; static analysis (v0.2) is the
-layer that lets humans and policy act *before* execution:
+Generator isolation is the enforcement boundary; static analysis is the layer
+that lets humans and policy act *before* execution:
 
-- `verify` flags risky elements in its report: script samplers, process
-  execution, JDBC, file access.
-- Each organisation sets an **element policy** — allow, warn, or deny per
-  element class. A denied element fails verification and preflight, and the
-  rejection is audited like a target-policy rejection.
+- `verify` names what reaches somewhere the plan does not say: scripts, databases,
+  brokers, mail. The run's network limits decide where that is.
+- An element Plimsoll does not know, a program to start, and another plan to load
+  are **refused** by preflight and again by the generator, unless an administrator
+  has permitted that element by name. Who permitted what is in the audit log.
+  `plimsoll_contracts/elements.py` is the list.
 - Analysis is defence-in-depth, not the boundary. A plan that passes it still
   runs as hostile input inside an isolated generator.
 
@@ -124,8 +127,8 @@ authenticated principal.
 
 - Non-root user, read-only root filesystem, no added capabilities.
 - CPU and memory limits per generator, so one run cannot starve another.
-- `NetworkPolicy` restricting egress to allowlisted targets and the control
-  plane.
+- Each run can connect to its organisation's permitted targets and the control
+  plane, and not to another run's or its generators.
 - No cloud metadata access — otherwise a malicious plan could exfiltrate the
   node's IAM role.
 - Run-scoped credentials only. A compromised generator can affect its own run
@@ -143,9 +146,9 @@ never f-string interpolation · structured audit logging of every state change.
 
 ## Supply chain
 
-Dependencies pinned with hashes. CI runs `pip-audit`, `npm audit`, Trivy on
-images, and Semgrep on source. Container images are built from pinned base
-digests and published with provenance attestation. Commits require DCO sign-off.
+Dependencies pinned with hashes. CI runs `pip-audit`, `npm audit` and Trivy on
+images. Releases are signed and carry a signed list of what is in them.
+[Tools](../tools.md) says what comes next.
 
 ## Deliberate non-goals for v0.1
 

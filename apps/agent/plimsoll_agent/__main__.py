@@ -194,6 +194,7 @@ async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[s
     hosts = refuse_disallowed(
         summary,
         allowlist=[str(entry) for entry in registered["allowlist"]],
+        allowed_elements=[str(entry) for entry in registered.get("allowedElements") or []],
         variables=variables,
     )
     await asyncio.to_thread(refuse_blocked_addresses, hosts)

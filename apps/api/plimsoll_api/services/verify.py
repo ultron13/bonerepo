@@ -88,11 +88,19 @@ def _risky_elements(summary: PlanSummary, plan_path: str) -> list[Finding]:
     return [
         _warning(
             "RISKY_ELEMENT",
-            f"{element.testclass} {element.name!r} {element.reason}. The target policy "
-            "cannot check what it reaches; only generator isolation contains it.",
+            f"{element.testclass} {element.name!r} {element.reason}. The plan does not say "
+            "where, so it reaches what your organisation permits and nothing else.",
             plan_path,
         )
         for element in summary.risky
+    ] + [
+        _warning(
+            "ELEMENT_NOT_PERMITTED",
+            f"{element.testclass} {element.name!r} {element.reason}. A run is refused until an "
+            "administrator permits it by name.",
+            plan_path,
+        )
+        for element in summary.refused
     ]
 
 

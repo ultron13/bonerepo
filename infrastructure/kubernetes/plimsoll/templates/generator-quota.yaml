@@ -46,7 +46,9 @@ spec:
       ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
-{{- range concat .Values.generators.objectStoreEgress .Values.generators.egress }}
+{{- /* Not `generators.egress`: the worker gives each run the part of it that its own
+     organisation permits, in a policy of the run's. */}}
+{{- range .Values.generators.objectStoreEgress }}
     - to:
         - ipBlock:
             cidr: {{ .cidr }}

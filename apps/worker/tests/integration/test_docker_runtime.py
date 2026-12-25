@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from plimsoll_worker.runtime.base import GeneratorSpec
+from plimsoll_worker.runtime.base import Egress, GeneratorSpec
 from plimsoll_worker.runtime.docker import DockerRuntime
 
 pytestmark = pytest.mark.integration
@@ -134,3 +134,50 @@ async def test_a_generator_without_configured_limits_is_still_bounded() -> None:
         assert (await runtime.limits_of(handles[0]))["memory"] > 0
     finally:
         await runtime.teardown(handles)
+
+
+def _reaches(container: str, host: str, port: int) -> bool:
+    connect = f"import socket; socket.create_connection(('{host}', {port}), timeout=5)"
+    return (
+        subprocess.run(  # noqa: S603
+            [DOCKER, "exec", container, "python3.12", "-c", connect], capture_output=True
+        ).returncode
+        == 0
+    )
+
+
+def _may_change_its_network(container: str) -> bool:
+    raw = "import socket; socket.socket(socket.AF_INET, socket.SOCK_RAW, 255)"
+    asked = [DOCKER, "exec", "-u", "0", container, "python3.12", "-c", raw]
+    return subprocess.run(asked, capture_output=True).returncode == 0  # noqa: S603
+
+
+async def test_two_runs_reach_their_own_targets_and_nothing_else() -> None:
+    """Both on one network, where before each could reach whatever the other could."""
+    runtime = DockerRuntime()
+    first, second = await runtime.provision([_spec(0)]), await runtime.provision([_spec(0)])
+    try:
+        assert _reaches(first[0].external_ref, "postgres", 5432)
+        for handles, host in ((first, "demo-target"), (second, "script-fixture")):
+            run_id = uuid.uuid4()
+            egress = Egress(hosts=[host], networks=[], control=["api"])
+            await runtime.limit_egress(run_id, handles, egress)
+            # Again, as every tick does.
+            await runtime.limit_egress(run_id, handles, egress)
+
+        shop, fixture = first[0].external_ref, second[0].external_ref
+        assert _reaches(shop, "demo-target", 8080)
+        assert not _reaches(shop, "script-fixture", 80)
+        assert _reaches(fixture, "script-fixture", 80)
+        assert not _reaches(fixture, "demo-target", 8080)
+        for container in (shop, fixture):
+            assert _reaches(container, "api", 8000)
+            for elsewhere in (("postgres", 5432), ("redis", 6379), ("169.254.169.254", 80)):
+                assert not _reaches(container, *elsewhere)
+            # What runs in there may not undo it, even as root.
+            assert not _may_change_its_network(container)
+        guards = runtime._guards_of(shop)
+        assert len(guards) == 1
+    finally:
+        await runtime.teardown([*first, *second])
+    assert runtime._guards_of(first[0].external_ref) == []

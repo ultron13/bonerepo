@@ -103,13 +103,15 @@ plane. That separation does three things a single namespace cannot:
   test asking for more generators than the cluster has takes the cluster with
   it -- the control plane killed by the thing it controls.
 - A generator cannot reach a control-plane service account.
-- A `NetworkPolicy` denies generator egress by default. `generators.egress` is
-  where the systems under test are named. The target policy check (ADR-0007)
-  is the first gate and rejects at the API; this is the second, and it is the
-  one an application bug cannot talk past.
+- A `NetworkPolicy` denies generator egress by default. `generators.egress` is the
+  most any generator may ever reach. Each run gets the part of it that its
+  organisation permits, in a policy the worker makes before the run starts and
+  removes after it ([ADR-0010](../../docs/adr/0010-the-network-decides-where-a-run-connects.md)).
+  For a target that is a Service in the same cluster, permit its pods' network too.
 
 The worker's own permissions are a `Role`, not a `ClusterRole`: create, delete
-and list pods in the generator namespace, and nothing else. It cannot read
+and list pods and their network policies in the generator namespace, and nothing
+else. It cannot read
 secrets in any namespace, cannot create pods beside the control plane, and
 cannot touch nodes. `apps/worker/tests/integration/test_kubernetes_cluster.py`
 asserts each of those against a live cluster.

@@ -22,7 +22,10 @@ async def get_target_policy(session: TenantSession) -> TargetPolicyResponse:
         # unconfigured case is reported as version 0 rather than as an error.
         return TargetPolicyResponse(version=0, allowlist=[])
     return TargetPolicyResponse(
-        version=row.version, allowlist=list(row.allowlist), created_at=row.created_at
+        version=row.version,
+        allowlist=list(row.allowlist),
+        allowed_elements=list(row.allowed_elements),
+        created_at=row.created_at,
     )
 
 
@@ -34,7 +37,10 @@ async def get_target_policy(session: TenantSession) -> TargetPolicyResponse:
 async def replace_target_policy(
     body: TargetPolicyUpdate, principal: CurrentPrincipal, session: TenantSession
 ) -> TargetPolicyResponse:
-    row = await service.replace(session, principal, body.allowlist)
+    row = await service.replace(session, principal, body.allowlist, body.allowed_elements)
     return TargetPolicyResponse(
-        version=row.version, allowlist=list(row.allowlist), created_at=row.created_at
+        version=row.version,
+        allowlist=list(row.allowlist),
+        allowed_elements=list(row.allowed_elements),
+        created_at=row.created_at,
     )

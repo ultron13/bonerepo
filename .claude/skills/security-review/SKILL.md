@@ -13,7 +13,9 @@ This product sends large amounts of traffic at addresses its users type in, and 
 - It rejects. It never merely warns, an empty allowlist permits nothing, and there is no switch that permits everything.
 - A host that cannot be worked out before the run is a refusal.
 - Loopback, link-local and metadata addresses are blocked whatever the allowlist says.
-- `jmx.py` must see every element that can open a connection. A new sampler it does not know about is a hole.
+- `elements.py` lists what a plan may be made of. New to it is refused. Add one only after reading where it connects: its host goes to the policy, or it is `CONTAINED`.
+- **The network is the boundary** (ADR-0010): `limit_egress` on both runtimes, before START. The checks above are there to say no early. Never let a run start without it, and never open a range to every run.
+- What makes the rules is ours and not the pool's image, and nothing in a generator may hold `NET_ADMIN`.
 
 ## Checklist
 

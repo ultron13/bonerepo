@@ -150,3 +150,26 @@ def judge(summary: PlanSummary, stored: Mapping[str, str], allowlist: list[str])
                 resolved if resolved == target.host else f"{resolved} (from {target.host})"
             )
     return Judgement(sorted(allowed), sorted(rejected), sorted(unresolved))
+
+
+def refused_elements(summary: PlanSummary, permitted: list[str]) -> list[str]:
+    """Each in words. Asked where `judge` is, for the same reason."""
+    return [
+        f"{item.testclass} {item.name!r} {item.reason}"
+        for item in summary.refused
+        if item.testclass not in permitted
+    ]
+
+
+def reachable(allowed: list[str], allowlist: list[str]) -> tuple[list[str], list[str]]:
+    """What a run's network lets through, as names or addresses and as networks.
+
+    The hosts its plan names, and whatever else its organisation permits by an exact
+    name or a network, because a redirect to a sign-in page is not in any plan. A
+    suffix such as ".example.com" cannot be listed, so a host that only a suffix
+    covers has to be in the plan.
+    """
+    entries = [entry.strip().lower() for entry in allowlist]
+    names = {entry for entry in entries if not entry.startswith(".") and not is_cidr(entry)}
+    hosts = {host.strip("[]").rstrip(".").lower() for host in allowed} | names
+    return sorted(host for host in hosts if not is_blocked(host)), sorted(filter(is_cidr, entries))

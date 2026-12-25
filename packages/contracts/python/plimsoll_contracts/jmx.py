@@ -20,6 +20,15 @@ from xml.etree.ElementTree import Element
 
 from defusedxml.ElementTree import ParseError, fromstring
 
+from plimsoll_contracts.elements import (
+    CONTAINED,
+    HTTP_SAMPLERS,
+    SCRIPT_FUNCTION,
+    SERVER_PROPS,
+    element_name,
+    why_refused,
+)
+
 MAX_PLAN_BYTES = 5 * 1_048_576
 
 # ${NAME}, excluding ${__function(...)} which JMeter resolves itself.
@@ -40,17 +49,6 @@ PROTOCOL_PROP = "HTTPSampler.protocol"
 PATH_PROP = "HTTPSampler.path"
 PROXY_PROP = "HTTPSampler.proxyHost"
 
-HTTP_SAMPLERS = {"HTTPSamplerProxy", "HTTPSampler", "HTTPSampler2", "AjpSampler", "SoapSampler"}
-# Samplers that open a connection to a host named by one property.
-SERVER_PROPS = {
-    "TCPSampler": ("tcp", "TCPSampler.server"),
-    "FTPSampler": ("ftp", "FTPSampler.server"),
-    "SmtpSampler": ("smtp", "SMTPSampler.server"),
-    "LDAPSampler": ("ldap", "servername"),
-    "LDAPExtSampler": ("ldap", "servername"),
-}
-# Samplers that touch no network.
-LOCAL_SAMPLERS = {"DebugSampler", "TestAction", "FlowControlAction"}
 # Properties in which an element names a variable it will set.
 DEFINING_PROPS = {
     "RegexExtractor.refname",
@@ -63,15 +61,6 @@ DEFINING_PROPS = {
     "CounterConfig.name",
     "ForeachController.returnVal",
     "variableName",
-}
-# Elements that can run code or reach places no property names. Isolation of
-# the generator is what contains them; naming them is so a person can decide.
-RISKY_CLASSES = {
-    "SystemSampler": "runs an operating-system process",
-    "JDBCDataSource": "opens a database connection",
-    "JavaSampler": "runs a Java class from the classpath",
-    "JUnitSampler": "runs a Java class from the classpath",
-    "IncludeController": "loads another plan that was not checked",
 }
 
 
@@ -104,7 +93,10 @@ class PlanSummary:
     targets: list[PlanTarget] = field(default_factory=list)
     # User Defined Variables, which a target host may be written in terms of.
     defined: dict[str, str] = field(default_factory=dict)
+    # Goes somewhere the plan does not say. The run's network limits decide.
     risky: list[RiskyElement] = field(default_factory=list)
+    # Refused unless an administrator has permitted that element by name.
+    refused: list[RiskyElement] = field(default_factory=list)
     # Names whose value only the run knows: a CSV column, an extracted token.
     # Whatever is stored under the same name is not what the plan will use.
     runtime: frozenset[str] = frozenset()
@@ -202,16 +194,6 @@ def _workload_problems(groups: list[tuple[str, bool]]) -> list[str]:
     return problems
 
 
-def _risk(testclass: str) -> str | None:
-    if testclass.startswith(("JSR223", "BeanShell", "BSF")):
-        return "runs a script"
-    checked = testclass in HTTP_SAMPLERS or testclass in SERVER_PROPS
-    if testclass.endswith("Sampler") and testclass not in RISKY_CLASSES and not checked:
-        if testclass not in LOCAL_SAMPLERS:
-            return "reaches a host the plan parser cannot identify"
-    return RISKY_CLASSES.get(testclass)
-
-
 def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = None) -> PlanSummary:
     """`read_header` returns the first row of a data file, for a CSV Data Set
     that takes its variable names from there rather than declaring them."""
@@ -233,18 +215,19 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     redefined: set[str] = set()
     names: set[str] = set(FUNCTION_ARGUMENT.findall(text)) | set(SCRIPT_ASSIGNMENT.findall(text))
     risky: set[RiskyElement] = set()
+    refused: set[RiskyElement] = set()
 
     elements = list(_enabled(root))
     # Which defaults apply to a sampler is a matter of scope. The port shown is
     # the last one's; the hosts are all checked, whichever apply.
     defaults: dict[str, str] = {}
     for element in elements:
-        if element.get("testclass", element.tag) == "ConfigTestElement":
+        if element_name(element.get("testclass", element.tag)) == "ConfigTestElement":
             defaults |= {name: value for name, value in _props(element).items() if value}
 
     for element in elements:
         # JMeter takes the class from the tag when the attribute is absent.
-        testclass = element.get("testclass", element.tag)
+        testclass = element_name(element.get("testclass", element.tag))
         props = _props(element)
         for prop in DEFINING_PROPS & props.keys():
             names.update(part.strip() for part in re.split("[;,]", props[prop]) if part.strip())
@@ -280,14 +263,33 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
             # Defaults count as targets in their own right, so a sampler that
             # names no host is covered by whichever of them applies to it.
             targets.update(_http_targets(props, defaults))
+            targets.update(
+                PlanTarget(scheme, props[prop], None)
+                for scheme, prop in SERVER_PROPS.values()
+                if testclass == "ConfigTestElement" and props.get(prop)
+            )
+        elif testclass == "DNSCacheManager":
+            # "This name is at that address", which is then where requests go.
+            for entry in element.iter("elementProp"):
+                address = _props(entry).get("StaticHost.Address")
+                if address:
+                    targets.update(
+                        PlanTarget("dns", part.strip(), None)
+                        for part in address.split(",")
+                        if part.strip()
+                    )
         elif testclass in SERVER_PROPS:
             scheme, prop = SERVER_PROPS[testclass]
             if props.get(prop):
                 targets.add(PlanTarget(scheme, props[prop], None))
 
-        reason = _risk(testclass)
-        if reason is not None:
-            risky.add(RiskyElement(_name(element), testclass, reason))
+        if testclass in CONTAINED:
+            risky.add(RiskyElement(_name(element), testclass, CONTAINED[testclass]))
+        if reason := why_refused(testclass):
+            refused.add(RiskyElement(_name(element), testclass, reason))
+
+    for function in set(SCRIPT_FUNCTION.findall(text)):
+        risky.add(RiskyElement(f"__{function}", "function", "runs a script"))
 
     known = names | defined.keys()
     properties = {name: default for name, default in PROPERTY.findall(text)}
@@ -314,6 +316,7 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
         targets=sorted(targets, key=lambda t: (t.host, t.port or 0, t.scheme)),
         defined=defined,
         risky=sorted(risky, key=lambda r: (r.testclass, r.name)),
+        refused=sorted(refused, key=lambda r: (r.testclass, r.name)),
         runtime=frozenset(names | redefined),
         undefined=sorted(undefined),
         workload_problems=_workload_problems(main_groups),

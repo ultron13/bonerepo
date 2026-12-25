@@ -3,8 +3,10 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 # verify and version pinning shell out to git: ls-remote to resolve a ref, and
 # a blobless sparse fetch to read the plan. The ssh client is only a
 # recommendation of git's, so without naming it every ssh repository fails.
+# iptables is for the guard that keeps a generator to its targets on Docker, which
+# is this image with another command. Nothing that serves may use it.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git openssh-client \
+    && apt-get install -y --no-install-recommends git iptables openssh-client \
     && rm -rf /var/lib/apt/lists/*
 # Pinned to the uv that writes uv.lock, so `--frozen` can read it.
 COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /usr/local/bin/uv

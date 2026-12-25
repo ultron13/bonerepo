@@ -70,6 +70,7 @@ class Registered(BaseModel):
     bundle_url: str = Field(default="", serialization_alias="bundleUrl")
     bundle_sha256: str = Field(default="", serialization_alias="bundleSha256")
     allowlist: list[str] = Field(default_factory=list)
+    allowed_elements: list[str] = Field(default_factory=list, serialization_alias="allowedElements")
     # Names to values, for the variables the plan references. In memory only.
     variables: dict[str, str] = Field(default_factory=dict)
 

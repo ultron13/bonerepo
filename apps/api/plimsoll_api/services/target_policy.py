@@ -18,6 +18,7 @@ from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import target_policy as repo
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
+from plimsoll_contracts.elements import element_name
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.targets import (
     BLOCKED_NAMES,
@@ -75,14 +76,23 @@ async def current_policy(session: AsyncSession) -> sa.Row[Any] | None:
 
 
 async def replace(
-    session: AsyncSession, principal: AccessClaims, allowlist: list[str]
+    session: AsyncSession,
+    principal: AccessClaims,
+    allowlist: list[str],
+    allowed_elements: list[str] | None = None,
 ) -> sa.Row[Any]:
     validate_entries(allowlist)
+    before = await repo.current(session)
+    if allowed_elements is None:
+        allowed_elements = list(before.allowed_elements) if before is not None else []
+    # A name JMeter knows by two is one here, and is compared as that.
+    allowed_elements = sorted({element_name(name) for name in allowed_elements})
     row = await repo.insert_next_version(
         session,
         org_id=principal.organization_id,
         created_by=principal.user_id,
         allowlist=allowlist,
+        allowed_elements=allowed_elements,
     )
     await audit.record(
         session,
@@ -90,6 +100,14 @@ async def replace(
         action="target_policy.updated",
         entity_type="target_policy",
         entity_id=uuid.UUID(str(row.id)),
-        metadata={"version": row.version, "entries": len(allowlist)},
+        metadata={
+            "version": row.version,
+            "entries": len(allowlist),
+            "allowlist": {"before": list(before.allowlist) if before else [], "after": allowlist},
+            "allowedElements": {
+                "before": list(before.allowed_elements) if before else [],
+                "after": allowed_elements,
+            },
+        },
     )
     return row

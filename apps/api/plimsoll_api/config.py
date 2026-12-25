@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     # beside this deployment rarely has a certificate. Off for the same reason.
     result_export_allow_private_addresses: bool = False
 
+    # Docker only; on Kubernetes the chart's policy denies whatever a run's does not
+    # allow. Off lets a run's generators connect anywhere, for a machine whose Docker
+    # cannot apply the limits. Refused outside development.
+    generator_network_limits: bool = True
+
     # How long raw run artifacts are kept in object storage. This is the
     # largest thing this system produces -- a JTL from an hour-long test is
     # hundreds of megabytes per generator -- and it is set as a lifecycle rule
@@ -216,6 +221,8 @@ class Settings(BaseSettings):
             problems.append("PLIMSOLL_CREDENTIAL_KEYS_RETIRED must each be 32 bytes, base64url")
         if "*" in self.cors_origins:
             problems.append("PLIMSOLL_CORS_ORIGINS must list origins, never a wildcard")
+        if not self.generator_network_limits:
+            problems.append("PLIMSOLL_GENERATOR_NETWORK_LIMITS may be off only in development")
         if problems:
             raise ValueError("; ".join(problems))
         return self
