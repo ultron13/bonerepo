@@ -26,7 +26,7 @@ Plimsoll must run on whichever cloud its owner uses that day. So: plain PostgreS
 
 `docs/releasing.md` is the procedure. What must stay true:
 
-- `CHANGELOG.md` gains the version, its date, and what an operator must do, in the pull request that prepares it.
+- `CHANGELOG.md` gains the version, its date, and what an operator must do, in the pull request that prepares it. Find that in the difference since the last tag of the chart, `config.py`, the agent and the migrations, not in the titles of pull requests: what stops a working install is rarely in one.
 - Only a version tag on a commit that passed on `main` publishes. Pushing one is publishing: do it only when the owner asked for that release.
 - The job that builds cannot publish, and the job that publishes builds nothing. It pushes the very image that was scanned.
 - Every release waits for the owner's approval. Approving is theirs, or done only when they have asked for that release by name.

@@ -15,7 +15,7 @@ pipeline {
     // Deploy first. This chooses the commit of the test plan, not of the service.
     stage('Load test') {
       agent {
-        docker { image 'ghcr.io/ultron13/plimsoll-cli:0.1.3' }
+        docker { image 'ghcr.io/ultron13/plimsoll-cli:0.1.4' }
       }
       environment {
         PLIMSOLL_URL = 'https://plimsoll.example.com'

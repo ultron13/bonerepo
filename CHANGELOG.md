@@ -5,14 +5,14 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.4 (2026-12-25)
 
 ### Fixed
-- A deleted test could still be started.
 - **Results could be lost with two workers**, which is the chart's default, and nothing
   said so. Until you upgrade, run one: `--set worker.replicas=1`.
 - Throughput of short runs read too low, and of rare transactions too high.
 - InfluxDB could be sent one request more than there was.
+- A deleted test could still be started.
 
 ### Added
 - Each run can connect only to what its organisation permits, enforced by the network.
@@ -25,9 +25,17 @@ version may change an interface.
 - Prometheus alerts and a Grafana dashboard for Plimsoll itself.
 
 ### Upgrading
-- Upgrade the chart together with the images: the worker needs a new permission.
+- Let runs finish first. Migrations 0017 to 0022 run by themselves and delete nothing.
+- Upgrade the chart together with the images, and without `--reuse-values`: the worker
+  needs a new permission, and the chart has new settings.
+- Kubernetes: set `generators.objectStoreEgress`, also where `generators.egress` covered
+  the object store until now. Generators cannot fetch their plan without it.
+- A plan with a plugin, a program to start or another plan to load is refused until an
+  administrator permits that element by name, under Targets and secrets.
 - A redirect to a host that only `.example.com` covers is refused. Permit it by name.
-- Migrations 0017 to 0022.
+- Docker: the host's kernel needs `iptables`, or no run starts.
+- Point generator pools at `plimsoll-generator:0.1.4`. With an older one, a run cannot
+  tell when measurements are missing.
 
 ## 0.1.3 (2026-12-25)
 - Any PostgreSQL from 15 on; storage on Azure and Google; results to InfluxDB; Jenkins

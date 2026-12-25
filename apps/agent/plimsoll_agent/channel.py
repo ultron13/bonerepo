@@ -34,7 +34,7 @@ from plimsoll_contracts.agent import (
 
 HEARTBEAT_SECONDS = 10
 RECONNECT_CEILING_SECONDS = 10
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 # Frames waiting for an acknowledgement. Bounded so that an outage cannot grow
 # the agent into the memory JMeter needs. What falls off here is missing from the
 # results, and the count each generator ends with is what says so.
