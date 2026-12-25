@@ -5,6 +5,7 @@ able to answer the same questions about it: is it serving, is the worker still
 reconciling, and when did it last do anything.
 """
 
+import re
 import uuid
 
 import httpx
@@ -55,7 +56,7 @@ def test_a_route_is_counted_by_template_not_by_path() -> None:
     ]
     assert any('route="/api/v1/runs/{run_id}"' in line for line in series), series
     # No identifier ever appears in a label.
-    assert not any("-" in line.split("route=")[1].split(",")[0] for line in series), series
+    assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-", "\n".join(series)), series
 
 
 def test_the_worker_can_be_scraped() -> None:
