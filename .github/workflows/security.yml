@@ -88,7 +88,13 @@ jobs:
           # --skip-editable: the workspace's own packages are not on PyPI, and
           # auditing them against it reports a lookup failure rather than a
           # finding. Their dependencies are still audited.
-          uv run --with pip-audit pip-audit --skip-editable --progress-spinner off
+          #
+          # GHSA-rr9w-vmjp-9cg9, in Pillow: dividing one image by another can crash it.
+          # Nothing here or in WeasyPrint, which brings Pillow, does arithmetic on
+          # images, and a report has none in it. No fixed version on 2026-12-25; look
+          # again by 2027-01-25, and take this out when there is one.
+          uv run --with pip-audit pip-audit --skip-editable --progress-spinner off \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Audit web dependencies
         working-directory: apps/web
