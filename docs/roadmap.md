@@ -69,7 +69,7 @@ First, in this order, because each makes the ones after it worth more:
 1. **Built, in 0.1.1:** [`plimsoll test run --wait`](cli.md), with
    separate exit codes for "too slow", "could not run" and "inconclusive", and
    JUnit XML. A pipeline must not confuse a slow release with a broken test.
-2. **Built, not yet released:** stop a run by itself when the target's error
+2. **Built, in 0.1.3:** stop a run by itself when the target's error
    rate stays high, and fail it
    ([execution plane](architecture/02-execution-plane.md#stopping-a-failing-target)).
 3. An inconclusive verdict when the generators, not the target, were the limit.
