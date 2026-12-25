@@ -117,6 +117,21 @@ async def advance(
     )
 
 
+async def reports_only_controllers(session: AsyncSession, run_id: uuid.UUID) -> bool:
+    """Whether groups are all this run has measured, so far."""
+    return bool(
+        await session.scalar(
+            sa.text(
+                "SELECT NOT EXISTS (SELECT 1 FROM performance_metrics "
+                "WHERE run_id = :run AND metric_kind = 'histogram' "
+                "  AND entity_type = 'transaction' "
+                "  AND NOT COALESCE((tags->>'controller')::boolean, FALSE))"
+            ),
+            {"run": run_id},
+        )
+    )
+
+
 async def windows(
     session: AsyncSession, run_id: uuid.UUID, *, after: datetime, through: datetime
 ) -> list[sa.Row[Any]]:

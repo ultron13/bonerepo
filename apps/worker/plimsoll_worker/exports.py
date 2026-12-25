@@ -98,8 +98,13 @@ async def _send(org_id: uuid.UUID, destination: Any, run_id: uuid.UUID, progress
         through: datetime = min(after + SLICE, until)
         async with session_for_org(org_id) as session:
             rows = await repo.windows(session, run_id, after=after, through=through)
+            only_controllers = await repo.reports_only_controllers(session, run_id)
         # Decoding sketches is arithmetic, and enough of it to be noticed.
-        lines += await asyncio.to_thread(lambda found: list(influx.window_lines(tags, found)), rows)
+        lines += await asyncio.to_thread(
+            lambda found, only: list(influx.window_lines(tags, found, only_controllers=only)),
+            rows,
+            only_controllers,
+        )
         if lines:
             await influx.send(destination.url, token, lines, allow_private=allowed)
         done = through >= until
