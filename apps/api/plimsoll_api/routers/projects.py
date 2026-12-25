@@ -9,7 +9,9 @@ from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.repositories import projects as repo
 from plimsoll_api.security.permissions import Permission, requires
+from plimsoll_api.services import limits
 from plimsoll_api.services import projects as service
+from plimsoll_contracts.limits import ProjectLimits, ProjectLimitsResponse
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 from plimsoll_contracts.projects import ProjectCreate, ProjectResponse, ProjectUpdate
 
@@ -77,6 +79,30 @@ async def update_project(
     session: TenantSession,
 ) -> ProjectResponse:
     return _response(await service.update(session, principal, project_id, body))
+
+
+@router.get(
+    "/{project_id}/limits",
+    response_model=ProjectLimitsResponse,
+    dependencies=[Depends(requires(Permission.PROJECT_READ))],
+)
+async def get_limits(project_id: uuid.UUID, session: TenantSession) -> ProjectLimitsResponse:
+    return await limits.get(session, project_id)
+
+
+@router.put(
+    "/{project_id}/limits",
+    response_model=ProjectLimitsResponse,
+    # Not PROJECT_WRITE: whoever is limited must not be who lifts it.
+    dependencies=[Depends(requires(Permission.ADMIN_SYSTEM))],
+)
+async def replace_limits(
+    project_id: uuid.UUID,
+    body: ProjectLimits,
+    principal: CurrentPrincipal,
+    session: TenantSession,
+) -> ProjectLimitsResponse:
+    return await limits.replace(session, principal, project_id, body)
 
 
 @router.delete(

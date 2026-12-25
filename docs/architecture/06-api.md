@@ -201,6 +201,7 @@ GET  /runs/{id}
 GET  /runs/{id}/status
 POST /runs/{id}/stop
 POST /runs/{id}/cancel
+POST /runs/cancel-all           # every run of the organisation, now
 
 GET  /runs/{id}/metrics
 GET  /runs/{id}/transactions    # later slice
@@ -275,6 +276,8 @@ POST /api-keys
 DELETE /api-keys/{id}
 GET  /target-policy
 PUT  /target-policy
+GET  /projects/{id}/limits
+PUT  /projects/{id}/limits      # administrators; what is left out is no limit
 ```
 
 A test has one baseline, or none. `PUT` takes `runId`, `tolerancePercent` (10) and

@@ -75,6 +75,75 @@ function Targets() {
   );
 }
 
+/** Ceilings that no project, and no test, can go over. */
+function Limits() {
+  const queries = useQueryClient();
+  const policy = useQuery({
+    queryKey: ["target-policy"],
+    queryFn: () => api.get<TargetPolicy>("/api/v1/target-policy"),
+  });
+  if (!policy.data) return null;
+  return (
+    <LimitsForm
+      // A new version is somebody's change, and is what the form then starts from.
+      key={policy.data.version}
+      policy={policy.data}
+      onSaved={() => queries.invalidateQueries({ queryKey: ["target-policy"] })}
+    />
+  );
+}
+
+function LimitsForm({ policy, onSaved }: { policy: TargetPolicy; onSaved: () => void }) {
+  const [users, setUsers] = useState(policy.maxVirtualUsers?.toString() ?? "");
+  const [seconds, setSeconds] = useState(policy.maxDurationSeconds?.toString() ?? "");
+  const [need, setNeed] = useState(policy.projectsNeedTargets);
+  return (
+    <Card title="Limits for the organisation">
+      <Form
+        submit="Save limits"
+        onSubmit={async () => {
+          await api.put("/api/v1/target-policy", {
+            allowlist: policy.allowlist,
+            maxVirtualUsers: users ? Number(users) : null,
+            maxDurationSeconds: seconds ? Number(seconds) : null,
+            projectsNeedTargets: need,
+          });
+          onSaved();
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input
+            label="Most virtual users at once"
+            value={users}
+            onChange={setUsers}
+            type="number"
+            hint="Over every run together. Empty for no limit."
+          />
+          <Input
+            label="Longest test (s)"
+            value={seconds}
+            onChange={setSeconds}
+            type="number"
+            hint="Empty for no limit."
+          />
+        </div>
+        <label className="flex items-start gap-2 text-sm text-muted">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={need}
+            onChange={(event) => setNeed(event.target.checked)}
+          />
+          <span>
+            A project can reach nothing until it is given targets. Otherwise a new project can reach
+            everything permitted above.
+          </span>
+        </label>
+      </Form>
+    </Card>
+  );
+}
+
 /** Elements a plan may use although Plimsoll does not know what they do. */
 function Elements() {
   const queries = useQueryClient();
@@ -219,6 +288,7 @@ export default function AccessPage() {
         <h1 className="mt-1 text-xl font-semibold text-slate-100">Targets and secrets</h1>
       </div>
       <Targets />
+      <Limits />
       <Elements />
       <Secrets />
     </main>

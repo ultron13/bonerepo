@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from typing import Annotated, Any, Literal
 
@@ -23,6 +24,7 @@ from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import (
     baselines,
     idempotency,
+    limits,
     performance_tests,
     pools,
     preflight,
@@ -36,7 +38,15 @@ from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 from plimsoll_contracts.performance_tests import WorkloadSpec
 from plimsoll_contracts.results import ErrorGroup, RunErrorsResponse, RunMetricsResponse
-from plimsoll_contracts.runs import GeneratorView, RunResponse, RunStart, RunStatusResponse
+from plimsoll_contracts.runs import (
+    GeneratorView,
+    RunResponse,
+    RunsCancelled,
+    RunStart,
+    RunStatusResponse,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["runs"])
 
@@ -124,6 +134,14 @@ async def _start(test_id: uuid.UUID, principal: AccessClaims, ref: str | None) -
         )
 
     async with session_for_org(principal.organization_id) as session:
+        # Asked again, alone: another run may have started while Git was read.
+        await limits.claim(
+            session,
+            principal.organization_id,
+            document.row.project_id,
+            users=workload.virtual_users,
+            seconds=workload.duration_seconds,
+        )
         allocation = await pools.claim(session, workload.generator_pool_id, workload.virtual_users)
         snapshot = service.build_snapshot(
             inputs,
@@ -251,6 +269,30 @@ async def cancel_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespo
         row = await service.request_stop(session, principal, run_id, cancel=True)
     await get_bus().announce(run_channel(run_id), {"command": Command.CANCEL.value})
     return _response(row)
+
+
+@router.post(
+    "/api/v1/runs/cancel-all",
+    response_model=RunsCancelled,
+    dependencies=[Depends(requires(Permission.TEST_EXECUTE))],
+)
+async def cancel_every_run(principal: CurrentPrincipal) -> RunsCancelled:
+    """For the moment when something is hit that should not be: every run of the
+    organisation ends now. Whoever may cancel one may cancel them all."""
+    async with session_for_org(principal.organization_id) as session:
+        cancelled = await service.cancel_all(session, principal)
+    # Each on its own: one that cannot be told must not keep the rest from being.
+    # A generator that hears nothing is removed by the worker, which reads the status.
+    told = await asyncio.gather(
+        *(
+            get_bus().announce(run_channel(run_id), {"command": Command.CANCEL.value})
+            for run_id in cancelled
+        ),
+        return_exceptions=True,
+    )
+    if failures := sum(isinstance(result, BaseException) for result in told):
+        logger.warning("could not tell %d cancelled runs at once", failures)
+    return RunsCancelled(cancelled=cancelled)
 
 
 @router.get(

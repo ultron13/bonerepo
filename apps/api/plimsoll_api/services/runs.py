@@ -123,6 +123,15 @@ async def require(session: AsyncSession, run_id: uuid.UUID) -> Any:
     return row
 
 
+async def cancel_all(session: AsyncSession, principal: AccessClaims) -> list[uuid.UUID]:
+    ended = []
+    for run_id in await repo.active_ids(session):
+        row = await request_stop(session, principal, run_id, cancel=True)
+        if row.status == RunStatus.CANCELLED:
+            ended.append(run_id)
+    return ended
+
+
 async def request_stop(
     session: AsyncSession, principal: AccessClaims, run_id: uuid.UUID, *, cancel: bool
 ) -> Any:

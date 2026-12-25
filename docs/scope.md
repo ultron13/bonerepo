@@ -26,7 +26,7 @@ another way, the last section says so and why.
 | Asked for | State |
 | --- | --- |
 | Create, edit and archive projects | Built |
-| Limits for a project: targets, users, duration | Next |
+| Limits for a project: targets, users, duration | Built |
 | Environments | Partly. A project has one name for it. Several, each with its own targets: later |
 | Create and edit tests; users, duration, ramp-up | Built |
 | Copy a test | Next |
@@ -54,8 +54,8 @@ another way, the last section says so and why.
 | Stop, cancel, history, recovery from a lost worker | Built |
 | Stops by itself when the target is failing | Built |
 | Only authorised targets | Built twice over: the policy, and the network for each run |
-| Highest number of users, longest duration | Next, for each project |
-| Stop everything at once | Next |
+| Highest number of users, longest duration | Built, for each project and the organisation |
+| Stop everything at once | Built |
 | Highest request rate | Later, with load shapes. Users alone do not bound it |
 | Generator CPU and memory, and "the generator was the limit" | Next |
 

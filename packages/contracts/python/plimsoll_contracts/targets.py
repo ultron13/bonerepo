@@ -100,6 +100,36 @@ def matches_allowlist(host: str, entries: list[str]) -> bool:
     return False
 
 
+def within(permitted: list[str], wanted: list[str]) -> list[str]:
+    """The entries that permit what both lists permit, and nothing else.
+
+    Two entries overlap only when one is inside the other, so the narrower of each
+    pair says it exactly.
+    """
+
+    def covers(outer: str, inner: str) -> bool:
+        if outer == inner:
+            return True
+        if is_cidr(inner):
+            if not is_cidr(outer):
+                return False
+            wide = ipaddress.ip_network(outer, strict=False)
+            narrow = ipaddress.ip_network(inner, strict=False)
+            return wide.version == narrow.version and narrow.subnet_of(wide)  # type: ignore[arg-type]
+        if inner.startswith("."):
+            return outer.startswith(".") and inner.endswith(outer)
+        return matches_allowlist(inner, [outer])
+
+    both = set()
+    for one in (entry.strip().lower() for entry in permitted):
+        for other in (entry.strip().lower() for entry in wanted):
+            if covers(one, other):
+                both.add(other)
+            elif covers(other, one):
+                both.add(one)
+    return sorted(both)
+
+
 def resolve_host(host: str, summary: PlanSummary, stored: Mapping[str, str]) -> str | None:
     """The host JMeter will connect to, or None when only the run will know.
 

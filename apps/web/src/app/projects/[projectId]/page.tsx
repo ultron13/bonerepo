@@ -11,8 +11,10 @@ import { api } from "@/lib/api";
 import type {
   Credential,
   GeneratorPool,
+  Me,
   Page as Paged,
   PerformanceTest,
+  ProjectLimits,
   Run,
   ScriptRepo,
   VerifyReport,
@@ -324,6 +326,126 @@ function Tests({ projectId }: { projectId: string }) {
   );
 }
 
+/** Shown to everybody, because a refused run is why somebody comes looking. */
+function Limits({ projectId }: { projectId: string }) {
+  const queries = useQueryClient();
+  const limits = useQuery({
+    queryKey: ["limits", projectId],
+    queryFn: () => api.get<ProjectLimits>(`/api/v1/projects/${projectId}/limits`),
+  });
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/v1/auth/me") });
+  if (limits.isError)
+    return (
+      <Card title="Limits">
+        <Empty>Could not read the limits.</Empty>
+      </Card>
+    );
+  if (!limits.data || !me.data) return null;
+  const now = limits.data;
+  return (
+    <Card title="Limits">
+      <dl className="mb-6 space-y-2 text-sm">
+        <div>
+          <dt className="text-muted">This project may send traffic to</dt>
+          <dd className="break-words font-mono text-slate-200">
+            {now.effectiveTargets.length > 0
+              ? now.effectiveTargets.join(", ")
+              : "nothing, so no test can run"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted">Virtual users running now</dt>
+          <dd className="font-mono text-slate-200">
+            {now.virtualUsersInUse}
+            {now.maxVirtualUsers === null ? "" : ` of ${now.maxVirtualUsers}`}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted">Longest test</dt>
+          <dd className="font-mono text-slate-200">
+            {now.maxDurationSeconds === null ? "no limit" : `${now.maxDurationSeconds} seconds`}
+          </dd>
+        </div>
+      </dl>
+      {me.data.orgRole === "ORG_ADMIN" ? (
+        <LimitsForm
+          key={limits.dataUpdatedAt}
+          limits={now}
+          save={async (body) => {
+            await api.put(`/api/v1/projects/${projectId}/limits`, body);
+            await queries.invalidateQueries({ queryKey: ["limits", projectId] });
+          }}
+        />
+      ) : (
+        <p className="text-sm text-muted">An administrator can change these.</p>
+      )}
+    </Card>
+  );
+}
+
+function LimitsForm({
+  limits,
+  save,
+}: {
+  limits: ProjectLimits;
+  save: (
+    body: Pick<ProjectLimits, "targets" | "maxVirtualUsers" | "maxDurationSeconds">,
+  ) => Promise<void>;
+}) {
+  const [own, setOwn] = useState(limits.targets !== null);
+  const [targets, setTargets] = useState((limits.targets ?? []).join("\n"));
+  const [users, setUsers] = useState(limits.maxVirtualUsers?.toString() ?? "");
+  const [seconds, setSeconds] = useState(limits.maxDurationSeconds?.toString() ?? "");
+  return (
+    <Form
+      submit="Save limits"
+      onSubmit={() =>
+        save({
+          targets: own ? targets.split(/[\s,]+/).filter(Boolean) : null,
+          maxVirtualUsers: users ? Number(users) : null,
+          maxDurationSeconds: seconds ? Number(seconds) : null,
+        })
+      }
+    >
+      <label className="flex items-start gap-2 text-sm text-muted">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={own}
+          onChange={(event) => setOwn(event.target.checked)}
+        />
+        <span>Give this project its own targets, out of those the organisation permits</span>
+      </label>
+      {own ? (
+        <label className="block text-sm text-muted">
+          Targets, one on each line
+          <textarea
+            className="mt-1 h-24 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
+            value={targets}
+            onChange={(event) => setTargets(event.target.value)}
+          />
+        </label>
+      ) : null}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          label="Most virtual users at once"
+          value={users}
+          onChange={setUsers}
+          type="number"
+          hint="Over all its runs together. Empty for no limit."
+        />
+        <Input
+          label="Longest test (s)"
+          value={seconds}
+          onChange={setSeconds}
+          type="number"
+          hint="Empty for no limit."
+        />
+      </div>
+    </Form>
+  );
+}
+
 export default function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params);
 
@@ -337,6 +459,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       </div>
       <Repositories projectId={projectId} />
       <Tests projectId={projectId} />
+      <Limits projectId={projectId} />
     </main>
   );
 }

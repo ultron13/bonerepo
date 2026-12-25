@@ -20,6 +20,7 @@ from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
 from plimsoll_contracts.elements import element_name
 from plimsoll_contracts.errors import ErrorCode
+from plimsoll_contracts.policy import TargetPolicyUpdate
 from plimsoll_contracts.targets import (
     BLOCKED_NAMES,
     BLOCKED_NETWORKS,
@@ -75,25 +76,45 @@ async def current_policy(session: AsyncSession) -> sa.Row[Any] | None:
     return await repo.current(session)
 
 
+# What may be left out of a change, and then stays.
+KEPT = ("allowed_elements", "max_virtual_users", "max_duration_seconds", "projects_need_targets")
+
+
+def _said(row: Any | None) -> dict[str, Any]:
+    return {
+        "allowlist": list(row.allowlist) if row else [],
+        "allowedElements": list(row.allowed_elements) if row else [],
+        "maxVirtualUsers": row.max_virtual_users if row else None,
+        "maxDurationSeconds": row.max_duration_seconds if row else None,
+        "projectsNeedTargets": row.projects_need_targets if row else False,
+    }
+
+
 async def replace(
-    session: AsyncSession,
-    principal: AccessClaims,
-    allowlist: list[str],
-    allowed_elements: list[str] | None = None,
+    session: AsyncSession, principal: AccessClaims, body: TargetPolicyUpdate
 ) -> sa.Row[Any]:
-    validate_entries(allowlist)
+    validate_entries(body.allowlist)
     before = await repo.current(session)
-    if allowed_elements is None:
-        allowed_elements = list(before.allowed_elements) if before is not None else []
+    values = {name: getattr(body, name) for name in KEPT}
+    if before is not None:
+        # An older client that knows only of targets takes nothing else away.
+        for name in KEPT:
+            if name not in body.model_fields_set or (
+                name == "allowed_elements" and values[name] is None
+            ):
+                values[name] = getattr(before, name)
     # A name JMeter knows by two is one here, and is compared as that.
-    allowed_elements = sorted({element_name(name) for name in allowed_elements})
+    values["allowed_elements"] = sorted(
+        {element_name(name) for name in values["allowed_elements"] or []}
+    )
     row = await repo.insert_next_version(
         session,
         org_id=principal.organization_id,
         created_by=principal.user_id,
-        allowlist=allowlist,
-        allowed_elements=allowed_elements,
+        allowlist=body.allowlist,
+        **values,
     )
+    was, now = _said(before), _said(row)
     await audit.record(
         session,
         principal=principal,
@@ -102,12 +123,8 @@ async def replace(
         entity_id=uuid.UUID(str(row.id)),
         metadata={
             "version": row.version,
-            "entries": len(allowlist),
-            "allowlist": {"before": list(before.allowlist) if before else [], "after": allowlist},
-            "allowedElements": {
-                "before": list(before.allowed_elements) if before else [],
-                "after": allowed_elements,
-            },
+            "entries": len(body.allowlist),
+            **{name: {"before": was[name], "after": now[name]} for name in now},
         },
     )
     return row

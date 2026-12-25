@@ -20,7 +20,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.git.client import GitAccess, GitError, fetch_plan, resolve_ref
 from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan_file
-from plimsoll_api.services import credentials, performance_tests, pools, script_repos, target_policy
+from plimsoll_api.services import (
+    credentials,
+    limits,
+    performance_tests,
+    pools,
+    script_repos,
+    target_policy,
+)
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.performance_tests import WorkloadSpec
 from plimsoll_contracts.targets import judge, refused_elements
@@ -41,7 +48,12 @@ class PlanInput:
 class PreflightInput:
     requested_users: int
     plans: list[PlanInput] = field(default_factory=list)
+    # What the organisation and the project both permit.
     allowlist: list[str] = field(default_factory=list)
+    # Whether that is less than the organisation does, so that a refusal can say so.
+    project_targets: bool = False
+    # What this run would exceed, in words.
+    over_limits: list[str] = field(default_factory=list)
     allowed_elements: list[str] = field(default_factory=list)
     # Variable name -> stored value, for every VARIABLE credential in the
     # organisation. Values are used to resolve a target host and nothing else.
@@ -83,6 +95,8 @@ async def gather(
         )
 
     policy = await target_policy.current_policy(session)
+    project_id = document.row.project_id
+    allowlist = await limits.targets_for(session, project_id)
     try:
         free_capacity: int | None = await pools.capacity_for(
             session, configuration.generator_pool_id
@@ -95,7 +109,14 @@ async def gather(
     return PreflightInput(
         requested_users=configuration.virtual_users,
         plans=plans,
-        allowlist=list(policy.allowlist) if policy is not None else [],
+        allowlist=allowlist,
+        project_targets=policy is not None and set(allowlist) != set(policy.allowlist),
+        over_limits=await limits.problems(
+            session,
+            project_id,
+            users=configuration.virtual_users,
+            seconds=configuration.duration_seconds,
+        ),
         allowed_elements=list(policy.allowed_elements) if policy is not None else [],
         variables=await credentials.variables(session),
         free_capacity=free_capacity,
@@ -169,7 +190,14 @@ def _targets_check(summaries: list[PlanSummary], inputs: PreflightInput, *, bloc
     # rejects, and there is no permit-all state.
     reasons = []
     if rejected:
-        reasons.append("outside the target policy allowlist: " + ", ".join(rejected))
+        reasons.append(
+            (
+                "outside the targets this project may use: "
+                if inputs.project_targets
+                else "outside the target policy allowlist: "
+            )
+            + ", ".join(rejected)
+        )
     if unresolved:
         reasons.append("unresolved: " + ", ".join(unresolved))
     if reasons:
@@ -218,6 +246,12 @@ def _capacity_check(inputs: PreflightInput) -> Check:
         f"The test asks for {inputs.requested_users} virtual users; the pool has "
         f"{inputs.free_capacity} available.",
     )
+
+
+def _limits_check(inputs: PreflightInput) -> Check:
+    if inputs.over_limits:
+        return _failed("LIMITS", " ".join(inputs.over_limits))
+    return _passed("LIMITS", "Within what the project and the organisation may run.")
 
 
 @dataclass(frozen=True)
@@ -291,6 +325,7 @@ async def assess(inputs: PreflightInput) -> Assessment:
     checks.append(_variables_check(summaries, inputs, blocked=blocked))
     checks.append(_targets_check(summaries, inputs, blocked=blocked))
     checks.append(_elements_check(summaries, inputs, blocked=blocked))
+    checks.append(_limits_check(inputs))
     checks.append(_capacity_check(inputs))
 
     report = PreflightReport(

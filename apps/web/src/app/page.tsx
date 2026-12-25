@@ -1,13 +1,13 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Card, Empty, Status } from "@/components/ui";
 import { api, apiBase, readToken, signIn, signOut } from "@/lib/api";
-import type { Me, Page, Run } from "@/lib/types";
+import { TERMINAL, type Me, type Page, type Run } from "@/lib/types";
 
 function SignIn({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("");
@@ -109,7 +109,38 @@ function SignIn({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Runs() {
+/** For the moment when something is being hit that should not be. */
+function StopEverything({ running }: { running: number }) {
+  const queries = useQueryClient();
+  const stop = useMutation({
+    mutationFn: () => api.post<{ cancelled: string[] }>("/api/v1/runs/cancel-all"),
+    onSettled: () => queries.invalidateQueries({ queryKey: ["runs"] }),
+  });
+  if (running === 0 && !stop.data && !stop.isError) return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <button
+        className="rounded border border-fail/60 px-3 py-1.5 text-sm text-fail hover:bg-fail/10 disabled:opacity-50"
+        disabled={stop.isPending}
+        onClick={() => {
+          if (window.confirm("Stop every run of the organisation now? None will have a result."))
+            stop.mutate();
+        }}
+      >
+        {stop.isPending ? "Stopping…" : "Stop every run"}
+      </button>
+      <p role="status" className="text-sm text-muted">
+        {stop.isError
+          ? (stop.error as Error).message
+          : stop.data
+            ? `Stopped: ${stop.data.cancelled.length}.`
+            : ""}
+      </p>
+    </div>
+  );
+}
+
+function Runs({ mayStop }: { mayStop: boolean }) {
   const runs = useQuery({
     queryKey: ["runs"],
     // One request for the organisation's newest runs. This used to be a page
@@ -125,45 +156,50 @@ function Runs() {
   if (!runs.data) return <Empty>Loading…</Empty>;
   if (runs.data.items.length === 0) return <Empty>No runs yet.</Empty>;
 
+  const running = runs.data.items.filter((run) => !TERMINAL.has(run.status)).length;
+
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="text-left text-xs uppercase tracking-wide text-muted">
-          <th className="pb-2">Run</th>
-          <th className="pb-2">Status</th>
-          <th className="pb-2">SLA</th>
-          <th className="pb-2">Started</th>
-        </tr>
-      </thead>
-      <tbody className="font-mono">
-        {runs.data.items.map((run) => (
-          <tr key={run.id} className="border-t border-line">
-            <td className="py-2">
-              <Link
-                className="text-accent hover:underline"
-                href={`/runs/${run.id}`}
-              >
-                #{run.runNumber}
-              </Link>
-              {run.degraded ? (
-                <span className="ml-2 text-xs text-warn">degraded</span>
-              ) : null}
-            </td>
-            <td className="py-2">
-              <Status value={run.status} />
-            </td>
-            <td className="py-2">
-              {run.slaResult ? <Status value={run.slaResult} /> : "—"}
-            </td>
-            <td className="py-2 text-muted">
-              {run.startedAt
-                ? new Date(run.startedAt).toLocaleTimeString()
-                : "—"}
-            </td>
+    <>
+      {mayStop ? <StopEverything running={running} /> : null}
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs uppercase tracking-wide text-muted">
+            <th className="pb-2">Run</th>
+            <th className="pb-2">Status</th>
+            <th className="pb-2">SLA</th>
+            <th className="pb-2">Started</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody className="font-mono">
+          {runs.data.items.map((run) => (
+            <tr key={run.id} className="border-t border-line">
+              <td className="py-2">
+                <Link
+                  className="text-accent hover:underline"
+                  href={`/runs/${run.id}`}
+                >
+                  #{run.runNumber}
+                </Link>
+                {run.degraded ? (
+                  <span className="ml-2 text-xs text-warn">degraded</span>
+                ) : null}
+              </td>
+              <td className="py-2">
+                <Status value={run.status} />
+              </td>
+              <td className="py-2">
+                {run.slaResult ? <Status value={run.slaResult} /> : "—"}
+              </td>
+              <td className="py-2 text-muted">
+                {run.startedAt
+                  ? new Date(run.startedAt).toLocaleTimeString()
+                  : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
@@ -234,7 +270,7 @@ export default function Home() {
         </nav>
       </div>
       <Card>
-        <Runs />
+        <Runs mayStop={me.data !== undefined && me.data.orgRole !== "VIEWER"} />
       </Card>
     </main>
   );

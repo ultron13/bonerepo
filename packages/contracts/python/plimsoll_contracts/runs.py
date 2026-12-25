@@ -43,6 +43,11 @@ TERMINAL_GENERATOR_STATUSES = frozenset(
 )
 
 
+class RunsCancelled(BaseModel):
+    # Those this request ended. None the second time it is asked.
+    cancelled: list[uuid.UUID]
+
+
 class GeneratorView(BaseModel):
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
