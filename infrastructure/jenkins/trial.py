@@ -105,9 +105,10 @@ class Jenkins:
 
     def post(self, path: str) -> None:
         crumb = self.get("/crumbIssuer")
-        self.client.post(
-            path, headers={crumb["crumbRequestField"]: crumb["crumb"]}
-        ).raise_for_status()
+        answer = self.client.post(path, headers={crumb["crumbRequestField"]: crumb["crumb"]})
+        # It answers with a redirect to the page a person would see next.
+        if answer.is_error:
+            raise SystemExit(f"POST {path}: {answer.status_code}")
 
     def log(self, build: str) -> str:
         return self.client.get(f"{build}/consoleText").text
