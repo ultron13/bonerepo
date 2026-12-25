@@ -69,6 +69,21 @@ def test_a_controller_is_shown_and_not_counted_twice() -> None:
     assert any(r[1]["transaction"] == "Journey" for r in read)
 
 
+def test_a_group_alone_in_its_window_is_still_not_a_request() -> None:
+    """The last group of a run can begin in a window that none of its requests did. It
+    was counted, and Grafana had one request more than anybody else."""
+    rows = [_row("Pay", 10, 20), _row("Journey", 30, controller=True, late=5)]
+    read = [_read(line) for line in influx.window_lines(RUN, rows)]
+    whole = [r[2] for r in read if r[1]["transaction"] == "all"]
+    assert [fields["count"] for fields in whole] == [2, 0]
+    # No requests did not take no time.
+    assert "pct95.0" not in whole[1]
+
+    # Unless groups are all that the plan reports.
+    only = influx.window_lines(RUN, rows[1:], only_controllers=True)
+    assert [r[2]["count"] for r in map(_read, only) if r[1]["transaction"] == "all"] == [1]
+
+
 def test_a_name_cannot_write_a_line_of_its_own() -> None:
     [line] = [
         line

@@ -68,22 +68,28 @@ def _line(measurement: str, tags: dict[str, str], fields: dict[str, Any], at: da
     return f"{measurement}{named} {held} {int(at.timestamp() * 1000)}"
 
 
-def window_lines(run: RunTags, rows: Iterable[Any]) -> Iterator[str]:
-    """`rows` are whole windows: every transaction there is for each time."""
+def window_lines(
+    run: RunTags, rows: Iterable[Any], *, only_controllers: bool = False
+) -> Iterator[str]:
+    """`rows` are whole windows: every transaction there is for each time.
+
+    `only_controllers` is about the run and not a window. A plan that reports only
+    its groups has nothing else to count; a window of one that reports both can
+    still hold a group by itself, whose requests are in the windows around it.
+    """
     by_time: dict[datetime, list[Any]] = {}
     for row in rows:
         by_time.setdefault(row.time, []).append(row)
     who = {"application": run.application, "project": run.project, "run": run.run}
 
     for at, windows in sorted(by_time.items()):
-        # A controller's row covers requests that have rows of their own.
-        only_controllers = all((row.tags or {}).get("controller") for row in windows)
         whole = new_sketch()
         count = errors = total = highest = 0
         lowest: int | None = None
         for row in windows:
             sketch, tags = from_bytes(row.sketch), row.tags or {}
             yield from _transaction(who, row.entity_id, sketch, tags, at)
+            # A controller's row covers requests that have rows of their own.
             if only_controllers or not tags.get("controller"):
                 whole.add(sketch)
                 count += int(tags.get("count", 0))
@@ -93,10 +99,14 @@ def window_lines(run: RunTags, rows: Iterable[Any]) -> Iterator[str]:
                 low = int(tags.get("min", 0))
                 lowest = low if lowest is None else min(lowest, low)
         merged = {"count": count, "errorCount": errors, "total": total, "max": highest}
+        fields = _fields(whole, {**merged, "min": lowest or 0})
+        if not count:
+            # Still said, over whatever was sent before; but nothing took no time.
+            fields = {"count": 0, "countError": 0}
         yield _line(
             MEASUREMENT,
             {**who, "transaction": OVERALL, "statut": "all"},
-            {**_fields(whole, {**merged, "min": lowest or 0}), "hit": count},
+            {**fields, "hit": count},
             at,
         )
 
