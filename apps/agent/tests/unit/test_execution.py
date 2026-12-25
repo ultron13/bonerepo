@@ -3,6 +3,7 @@
 import asyncio
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -88,3 +89,28 @@ async def test_results_are_flushed_as_they_happen(engine: Path, tmp_path: Path) 
     assert "-Jjmeter.save.saveservice.autoflush=true" in arguments
     assert "-Jjmeter.save.saveservice.output_format=csv" in arguments
     assert os.fspath(tmp_path / "out" / "results.jtl") in arguments
+
+
+async def test_the_engine_is_told_the_secrets_and_nobody_else_is(
+    engine: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PLIMSOLL_RUN_TOKEN", "the-run-token")
+    _write(
+        engine,
+        f'echo "$@" > {tmp_path}/arguments; env > {tmp_path}/environment\n'
+        'while [ "$1" != -q ]; do shift; done\n'
+        # From a child, as the real wrapper starts a JVM.
+        f'(cat "$2") > {tmp_path}/told',
+    )
+    context = replace(_context(tmp_path), variables={"TOKEN": "x" * 200_000})
+    assert await execute(context, asyncio.Event()) is Outcome.COMPLETED
+    assert (tmp_path / "told").read_text() == f"TOKEN={'x' * 200_000}\n"
+    assert "TOKEN" not in (tmp_path / "arguments").read_text()
+    assert "the-run-token" not in (tmp_path / "environment").read_text()
+
+
+async def test_an_engine_that_never_reads_them_still_ends(engine: Path, tmp_path: Path) -> None:
+    _write(engine, "exit 1")
+    context = replace(_context(tmp_path), variables={"TOKEN": "x" * 200_000})
+    async with asyncio.timeout(5):
+        assert await execute(context, asyncio.Event()) is Outcome.FAILED

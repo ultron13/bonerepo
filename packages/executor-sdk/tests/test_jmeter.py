@@ -5,6 +5,8 @@ not fail, it silently runs the plan's own defaults instead of the workload the
 operator asked for.
 """
 
+import re
+from dataclasses import replace
 from pathlib import Path
 
 from plimsoll_executor.base import ExecutionContext, Outcome
@@ -22,7 +24,7 @@ CONTEXT = ExecutionContext(
 
 
 def test_the_command_is_headless_and_names_the_plan() -> None:
-    command = JMeterExecutor().command(CONTEXT)
+    command = JMeterExecutor().command(CONTEXT, "/dev/fd/9")
     assert command[0].endswith("jmeter")
     assert "-n" in command
     assert "-t" in command
@@ -30,26 +32,42 @@ def test_the_command_is_headless_and_names_the_plan() -> None:
 
 
 def test_the_workload_travels_as_properties() -> None:
-    command = JMeterExecutor().command(CONTEXT)
+    command = JMeterExecutor().command(CONTEXT, "/dev/fd/9")
     assert "-Jthreads=250" in command
     assert "-Jrampup=60" in command
     assert "-Jduration=600" in command
 
 
-def test_variables_travel_as_properties_too() -> None:
-    command = JMeterExecutor().command(CONTEXT)
-    assert "-JAPI_HOST=demo-target" in command
+def test_variables_travel_out_of_sight() -> None:
+    """JMeter writes every -J to its log with its value, and the log is an
+    artifact anybody who can read the run can download."""
+    command = JMeterExecutor().command(CONTEXT, "/dev/fd/9")
+    assert command[command.index("-q") + 1] == "/dev/fd/9"
+    assert not any("secret-value" in part or "API_TOKEN" in part for part in command)
+    assert JMeterExecutor().private_input(CONTEXT) == (
+        b"API\\u005fHOST=demo\\u002dtarget\nAPI\\u005fTOKEN=secret\\u002dvalue\n"
+    )
+
+
+def test_a_value_cannot_become_another_property() -> None:
+    awkward = replace(CONTEXT, variables={"A": " x\nthreads=9\\ é😀#!:="})
+    [line] = JMeterExecutor().private_input(awkward).decode("ascii").splitlines()
+    name, _, value = line.partition("=")
+    assert name == "A"
+    # As Java does: each unit back to UTF-16.
+    units = re.sub(r"\\u(....)", lambda found: chr(int(found[1], 16)), value)
+    assert units.encode("utf-16", "surrogatepass").decode("utf-16") == awkward.variables["A"]
 
 
 def test_the_jtl_is_written_where_the_agent_expects_it() -> None:
-    command = JMeterExecutor().command(CONTEXT)
+    command = JMeterExecutor().command(CONTEXT, "/dev/fd/9")
     assert command[command.index("-l") + 1] == "/out/results.jtl"
 
 
 def test_the_plan_is_never_rewritten() -> None:
     """No flag here edits the plan; a plan that runs on the platform and a plan
     that runs on a tester's laptop must be the same bytes."""
-    command = JMeterExecutor().command(CONTEXT)
+    command = JMeterExecutor().command(CONTEXT, "/dev/fd/9")
     assert not any(flag in command for flag in ("-J-", "--forceDeleteResultFile"))
     assert command.count("-t") == 1
 

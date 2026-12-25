@@ -26,18 +26,17 @@ DEADLINE_GRACE_SECONDS = 30
 KILL_AFTER_SECONDS = 30
 
 
-async def execute(context: ExecutionContext, stop: asyncio.Event) -> Outcome:
-    """Run the engine, and wind it down on request.
+def _tell(descriptor: int, content: bytes) -> None:
+    # An engine that ended without reading has already said what matters.
+    with contextlib.suppress(BrokenPipeError), os.fdopen(descriptor, "wb") as pipe:
+        pipe.write(content)
 
-    A stop is a graceful shutdown: JMeter is asked to finish, and its results
-    are kept. One that does not finish is killed. The duration is enforced here
-    and not left to the plan, because a plan that loops for ever and never reads
-    ${__P(duration)} would otherwise send traffic until somebody noticed.
-    """
-    executor = JMeterExecutor()
-    context.output_directory.mkdir(parents=True, exist_ok=True)
-    process = await asyncio.create_subprocess_exec(
-        *executor.command(context),
+
+async def _start(
+    command: list[str], context: ExecutionContext, private: int
+) -> asyncio.subprocess.Process:
+    return await asyncio.create_subprocess_exec(
+        *command,
         cwd=str(context.working_directory),
         # JMeter writes its own log through -j, which is uploaded as an
         # artifact. A pipe nothing drains fills and wedges the engine, so
@@ -49,9 +48,39 @@ async def execute(context: ExecutionContext, stop: asyncio.Event) -> Outcome:
         # running and reparented. Its own session makes the whole tree
         # addressable, and the group is what gets signalled below.
         start_new_session=True,
-        # The resolved variables reach the engine on argv inside this
-        # container, and are never written to disk.
-        env={**os.environ, "JVM_ARGS": os.environ.get("JVM_ARGS", DEFAULT_JVM_ARGS)},
+        pass_fds=[private],
+        # The plan is somebody else's program, and this agent's own settings --
+        # its run token among them -- are not something it needs.
+        env={
+            **{key: value for key, value in os.environ.items() if not key.startswith("PLIMSOLL_")},
+            "JVM_ARGS": os.environ.get("JVM_ARGS", DEFAULT_JVM_ARGS),
+        },
+    )
+
+
+async def execute(context: ExecutionContext, stop: asyncio.Event) -> Outcome:
+    """Run the engine, and wind it down on request.
+
+    A stop is a graceful shutdown: JMeter is asked to finish, and its results
+    are kept. One that does not finish is killed. The duration is enforced here
+    and not left to the plan, because a plan that loops for ever and never reads
+    ${__P(duration)} would otherwise send traffic until somebody noticed.
+    """
+    executor = JMeterExecutor()
+    context.output_directory.mkdir(parents=True, exist_ok=True)
+    # The stored values go through a pipe: not on a command line, which a process
+    # list shows, and not in a file, which outlives the reading of it.
+    reading, writing = os.pipe()
+    try:
+        process = await _start(executor.command(context, f"/dev/fd/{reading}"), context, reading)
+    except BaseException:
+        os.close(writing)
+        raise
+    finally:
+        os.close(reading)
+    # On its own, because an engine that never reads would hold up whoever writes.
+    telling = asyncio.create_task(
+        asyncio.to_thread(_tell, writing, executor.private_input(context))
     )
 
     ended_by_us = False
@@ -79,6 +108,7 @@ async def execute(context: ExecutionContext, stop: asyncio.Event) -> Outcome:
     finally:
         watcher.cancel()
         tell(signal.SIGKILL)
+        await telling
 
     if ended_by_us:
         # The engine exits non-zero because we signalled it, and an exit code

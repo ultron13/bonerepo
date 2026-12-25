@@ -109,10 +109,15 @@ authenticated principal.
 - Plans reference variables (`${DB_PASSWORD}`); they never contain credentials.
 - Resolution happens at run start, injected into the generator **in memory** —
   not written to disk, not baked into an image, not passed on a command line
-  where `ps` would show it.
+  where `ps` would show it and JMeter would log it. The engine reads them once,
+  through a pipe.
 - Storage is encrypted at rest with an external key: Vault, AWS Secrets Manager,
   Azure Key Vault, or Kubernetes Secrets depending on deployment.
-- Artifacts and logs are scrubbed of resolved secret values before upload.
+- Results, logs and error messages are scrubbed of those values before they leave
+  the generator: each is replaced by its name in brackets, as it was stored and as
+  a URL would carry it. Not covered: a value under four characters, one the plan
+  transforms (Basic authentication is one), and a transaction's *name*, which is
+  shown as the plan gives it. The hosts under test are left readable.
 - Secrets are never returned by the API, only referenced by ID.
 
 ## Generator isolation

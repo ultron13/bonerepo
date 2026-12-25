@@ -26,13 +26,17 @@ class ExecutionContext:
     threads: int
     ramp_up_seconds: int
     duration_seconds: int
-    # Resolved values, held in memory only. They reach the engine as process
-    # arguments inside the generator and are never written to disk.
+    # Resolved values, held in memory only. They are not in `command`, which a
+    # process list shows and an engine may log: see `private_input`.
     variables: dict[str, str] = field(default_factory=dict)
 
 
 class Executor(Protocol):
-    def command(self, context: ExecutionContext) -> list[str]: ...
+    def command(self, context: ExecutionContext, private: str) -> list[str]:
+        """`private` is a path the engine reads once, holding `private_input`."""
+        ...
+
+    def private_input(self, context: ExecutionContext) -> bytes: ...
 
     def artifacts(self, context: ExecutionContext) -> list[Path]: ...
 
