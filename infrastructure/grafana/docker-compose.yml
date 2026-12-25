@@ -1,5 +1,6 @@
 # Added to the development stack by `make grafana`: both generations of InfluxDB
 # that people run, and a Grafana that reads them.
+# Paths are from the first file compose is given, in infrastructure/docker.
 services:
   influxdb1:
     image: influxdb:1.11.8-alpine
@@ -34,8 +35,8 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
       GF_SECURITY_ADMIN_PASSWORD: plimsoll-dev-password
     volumes:
-      - ./datasources.yaml:/etc/grafana/provisioning/datasources/plimsoll.yaml:ro
-      - ./dashboards.yaml:/etc/grafana/provisioning/dashboards/plimsoll.yaml:ro
+      - ../grafana/datasources.yaml:/etc/grafana/provisioning/datasources/plimsoll.yaml:ro
+      - ../grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/plimsoll.yaml:ro
       - ../../examples/grafana:/var/lib/grafana/dashboards:ro
     depends_on:
       influxdb1: {condition: service_healthy}
