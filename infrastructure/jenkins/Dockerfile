@@ -6,7 +6,7 @@ COPY --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker:29-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/
 USER jenkins
 COPY infrastructure/jenkins/plugins.txt /usr/share/jenkins/ref/plugins.txt
-RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt --verbose=false \
+RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt \
     && jenkins-plugin-cli --list
 COPY infrastructure/jenkins/jenkins.yaml /usr/share/jenkins/jenkins.yaml
 ENV CASC_JENKINS_CONFIG=/usr/share/jenkins/jenkins.yaml \
