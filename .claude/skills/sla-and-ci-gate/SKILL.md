@@ -14,6 +14,8 @@ description: "Change SLA rules, thresholds, units, verdicts, or how a CI pipelin
 - An outcome's `actual` stays in the measured unit, for programs. Its `detail` and the web page speak the unit the rule was written in, for people.
 - `error_rate < 1` with no unit is refused: it means under 100%, which is always true.
 - Validate when a rule is written, never when it is read, so old rules stay readable.
+- Changing a test's rules writes them to the audit log, before and after. Loosening a limit is how a failing release passes, so keep that answerable.
+- The web form's metrics, units and words are in `apps/web/src/lib/rules.ts`. A new metric or unit goes there too. A rule's generated name must follow its numbers, or the results lie.
 - The `plimsoll` command (`packages/cli`) turns a run into an exit code in `plimsoll_cli/outcome.py`: 0 passed, 1 a limit was broken, 3 could not run, 4 inconclusive. Pipelines branch on these numbers, so none ever changes meaning. A new way for a run to end gets a case there and in `docs/cli.md`.
 - The command must never leave load behind: giving up, losing the control plane, and a cancelled build all cancel the run it started, and say so when they could not.
 - The demo test's rules must pass against the demo target, or the first thing a new user sees is a failure.

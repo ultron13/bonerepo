@@ -42,7 +42,8 @@ Every item above is delivered **through the API**, demonstrated by the
 integration suite and by the `curl` journey in the [README](../README.md).
 
 The web interface covers the same journey: creating a project, a repository, and
-a test, allowing targets, storing secrets, starting a run, and reading it.
+a test, allowing targets, storing secrets, changing a test and its limits,
+starting a run, and reading it.
 
 A Kubernetes runtime and a Helm chart exist ahead of schedule. CI completes a run
 through both on a throwaway cluster; neither has carried real traffic. The images
