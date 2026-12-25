@@ -315,9 +315,10 @@ CREATE TABLE baselines (
     id               UUID PRIMARY KEY,
     organization_id  UUID NOT NULL REFERENCES organizations(id),
     project_id       UUID NOT NULL REFERENCES projects(id),
+    performance_test_id  UUID NOT NULL UNIQUE REFERENCES performance_tests(id) ON DELETE CASCADE,
     run_id      UUID NOT NULL REFERENCES test_runs(id),
-    name        VARCHAR(255) NOT NULL,
-    description TEXT,
+    tolerance_percent  INT NOT NULL CHECK (tolerance_percent BETWEEN 1 AND 100),
+    gate        BOOLEAN NOT NULL DEFAULT FALSE,
     created_by  UUID REFERENCES users(id),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );

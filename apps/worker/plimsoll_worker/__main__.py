@@ -52,14 +52,15 @@ from plimsoll_api.repositories import pools as pools_repo
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.tokens import issue_agent_token
+from plimsoll_api.services import baselines, script_repos
 from plimsoll_api.services import results as results_service
-from plimsoll_api.services import script_repos
+from plimsoll_api.services.comparison import Side
 from plimsoll_api.services.sla import RuleOutcome, SlaResult, evaluate
 from plimsoll_api.storage import clear_expired, ensure_bucket, presign_get
 from plimsoll_contracts.agent import Command
+from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.metrics import percentile
 from plimsoll_contracts.performance_tests import SlaRuleSpec
-from plimsoll_contracts.results import RunMetricsResponse
 from plimsoll_contracts.runs import GeneratorStatus, RunStatus
 from plimsoll_worker.bundle import BundleRef, stage
 from plimsoll_worker.events import (
@@ -546,7 +547,7 @@ class Orchestrator:
 
     async def _judge(
         self, run: sa.Row[Any], org_id: uuid.UUID, *, degraded: bool, missing_samples: int
-    ) -> tuple[SlaResult, RunMetricsResponse]:
+    ) -> tuple[SlaResult, Side]:
         """Judge the run once, against merged data, from the rules it pinned.
 
         The snapshot's rules rather than the test's: a rule edited after the
@@ -557,11 +558,32 @@ class Orchestrator:
             for rule in run.configuration_snapshot.get("slaRules", [])
         ]
         async with session_for_org(org_id) as session:
-            measured = await results_service.for_run(session, run.id)
+            measured = await results_service.measured(session, run.id)
         return (
-            evaluate(rules, measured, degraded=degraded, missing_samples=missing_samples),
+            evaluate(rules, measured.results, degraded=degraded, missing_samples=missing_samples),
             measured,
         )
+
+    async def _hold_against_baseline(
+        self, run: sa.Row[Any], org_id: uuid.UUID, measured: Side
+    ) -> tuple[RunComparison | None, dict[str, Any] | None]:
+        """Compared with the run that was the baseline when this one started, and the
+        limit that makes, if it is to fail anything."""
+        pinned = run.configuration_snapshot.get("baseline")
+        if not pinned:
+            return None, None
+        async with session_for_org(org_id) as session:
+            before = await repo.get(session, uuid.UUID(pinned["runId"]))
+        old = baselines.side_of(before) if before is not None else None
+        said = None
+        if before is not None and old is not None:
+            said, _ = await asyncio.to_thread(
+                baselines.between, before, old, run, measured, int(pinned["tolerancePercent"])
+            )
+        if not pinned["gate"]:
+            return said, None
+        alike = before is not None and baselines.same_load(before, run)
+        return said, baselines.as_rule(said, pinned, alike=alike)
 
     async def _still_missing(self, run: sa.Row[Any], org_id: uuid.UUID) -> int | None:
         """How many measurements never arrived, or None while they still may.
@@ -615,6 +637,7 @@ class Orchestrator:
             verdict, measured = await self._judge(
                 run, org_id, degraded=degraded, missing_samples=missing
             )
+            comparison, gate = await self._hold_against_baseline(run, org_id, measured)
         except Exception:
             attempts = self._judging_failures.get(run.id, 0) + 1
             self._judging_failures[run.id] = attempts
@@ -626,7 +649,17 @@ class Orchestrator:
         else:
             outcome, detail = verdict.outcome.name, verdict.detail
             summary["sla"] = {"detail": detail, "rules": [_rule(item) for item in verdict.rules]}
-            summary[results_service.KEPT_RESULTS] = measured.model_dump(mode="json", by_alias=True)
+            summary[results_service.KEPT_RESULTS] = measured.results.model_dump(
+                mode="json", by_alias=True
+            )
+            summary[results_service.KEPT_STRETCHES] = measured.stretches
+            if comparison is not None:
+                summary[results_service.KEPT_COMPARISON] = comparison.model_dump(mode="json")
+            if gate is not None:
+                summary["sla"]["rules"].append(gate)
+                if gate["verdict"] != "PASS":
+                    outcome = "FAIL"
+
         self._judging_failures.pop(run.id, None)
         self._waiting_since.pop(run.id, None)
         if missing:

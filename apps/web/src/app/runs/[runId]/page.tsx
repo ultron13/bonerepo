@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { use, useState } from "react";
 
+import { Comparison } from "@/components/comparison";
 import { Card, Empty, Field, Status } from "@/components/ui";
 import { api } from "@/lib/api";
 import {
@@ -310,6 +311,8 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
           {sla.detail ? <p className="mt-3 text-xs text-warn">{sla.detail}</p> : null}
         </Card>
       ) : null}
+
+      {run.data?.status === "COMPLETED" ? <Comparison run={run.data} /> : null}
 
       <Card title={`Errors${errors.data ? ` · ${errors.data.total}` : ""}`}>
         {errors.data && errors.data.items.length > 0 ? (

@@ -1,6 +1,6 @@
 ---
 name: sla-and-ci-gate
-description: "Change SLA rules, thresholds, units, verdicts, or how a CI pipeline reads a run's pass or fail."
+description: "Change SLA rules, thresholds, baselines, run comparison, units, verdicts, or how a CI pipeline reads a run's pass or fail."
 ---
 
 # The verdict
@@ -9,6 +9,8 @@ description: "Change SLA rules, thresholds, units, verdicts, or how a CI pipelin
 
 - A gate that cannot see must not open. No samples is FAIL. A rule whose transaction produced no data is shown as SKIPPED and counts as broken at its own severity.
 - A degraded run is never a clean PASS.
+- A baseline is one more rule, made in `services/baselines.py` after the others. Not comparable is SKIPPED and FAIL, which the command reports as inconclusive.
+- `services/comparison.py` decides "worse". **Measure any change to it** both ways, on runs whose answer is known: false alarms on two of the same (at most 1 in 20) and how often a 30% slowdown is found. `apps/api/tests/unit/test_comparison.py` makes such runs. A gate that cries wolf is switched off.
 - Severity WARNING gives WARNING; ERROR gives FAIL. The run takes the worst.
 - Units are fixed in `plimsoll_contracts/performance_tests.py`: `ms`, `s`; `%`, `ratio`; `rps`, `tps`, `rpm`. An unknown one is refused when the rule is written.
 - An outcome's `actual` stays in the measured unit, for programs. Its `detail` and the web page speak the unit the rule was written in, for people.

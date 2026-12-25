@@ -29,6 +29,7 @@ def build_snapshot(
     target_policy_version: int,
     sla_rules: list[dict[str, Any]],
     pool: Any,
+    baseline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Everything the run needs, resolved, so nothing read after it starts
     comes from mutable configuration."""
@@ -50,6 +51,7 @@ def build_snapshot(
             {"ordinal": ordinal, "users": users} for ordinal, users in enumerate(allocation)
         ],
         "slaRules": sla_rules,
+        "baseline": baseline,
         "targetPolicyVersion": target_policy_version,
         "allowlist": inputs.allowlist,
         # The pool as it was when the run was accepted. Without this the

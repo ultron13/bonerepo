@@ -21,9 +21,11 @@ from hdrh.histogram import HdrHistogram
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.repositories import metrics as repo
+from plimsoll_api.services.comparison import Side, stretches
 from plimsoll_api.services.runs import require
 from plimsoll_contracts.metrics import WINDOW_SECONDS, from_bytes, new_sketch, percentile
 from plimsoll_contracts.results import RunMetricsResponse, TransactionSummary
+from plimsoll_contracts.runs import TERMINAL_RUN_STATUSES
 
 
 class _Merged:
@@ -32,6 +34,8 @@ class _Merged:
         self.count = self.errors = self.total = self.maximum = 0
         self.minimum: int | None = None
         self.windows: set[Any] = set()
+        self.began: list[float] = []
+        self.ended: list[float] = []
 
     def add(self, row: Any) -> None:
         tags = row.tags or {}
@@ -43,14 +47,20 @@ class _Merged:
         low = int(tags.get("min", 0))
         self.minimum = low if self.minimum is None else min(self.minimum, low)
         self.windows.add(row.time)
+        # A window from a generator older than these is known to its five seconds.
+        start = row.time.timestamp()
+        self.began.append(tags.get("began") or start)
+        self.ended.append(tags.get("ended") or start + WINDOW_SECONDS)
 
-    def summary(self, name: str, *, controller: bool = False) -> TransactionSummary:
-        # The span from the first window with a sample to the last, quiet ones
-        # between included. Counting only busy windows would credit a target
-        # with the throughput of the moments it was answering.
-        span = WINDOW_SECONDS
-        if self.windows:
-            span += int((max(self.windows) - min(self.windows)).total_seconds())
+    def span(self) -> float:
+        """From the first request to the end of the last, quiet times between
+        included: counting only the busy ones would credit a target with the
+        throughput of the moments it was answering."""
+        if not self.windows:
+            return 1.0
+        return max(max(self.ended) - min(self.began), 1.0)
+
+    def summary(self, name: str, span: float, *, controller: bool = False) -> TransactionSummary:
         return TransactionSummary(
             transaction=name,
             count=self.count,
@@ -69,6 +79,10 @@ class _Merged:
 
 
 KEPT_RESULTS = "results"
+KEPT_STRETCHES = "stretches"
+KEPT_COMPARISON = "comparison"
+# Too much for a list of runs, and of no use in one.
+KEPT = (KEPT_RESULTS, KEPT_STRETCHES, KEPT_COMPARISON)
 OVERALL = "All requests"
 
 
@@ -89,15 +103,18 @@ def summarise(run_id: uuid.UUID, rows: list[Any]) -> RunMetricsResponse:
         if row.entity_id in requests:
             overall.add(row)
 
+    # One span for all of them. Over its own, a request made once in an hour would
+    # look like one every few seconds.
+    span = overall.span()
     return RunMetricsResponse(
         run_id=run_id,
         total_samples=overall.count,
         total_errors=overall.errors,
         transactions=[
-            merged.summary(name, controller=name in controllers)
+            merged.summary(name, span, controller=name in controllers)
             for name, merged in sorted(grouped.items())
         ],
-        overall=overall.summary(OVERALL) if rows else None,
+        overall=overall.summary(OVERALL, span) if rows else None,
     )
 
 
@@ -105,10 +122,19 @@ async def for_run(session: AsyncSession, run_id: uuid.UUID) -> RunMetricsRespons
     # require() first: authorisation belongs to the run row, and a run that
     # does not exist has no results to describe.
     run = await require(session, run_id)
-    rows = await repo.windows_for_run(session, run_id)
     kept = (run.summary or {}).get(KEPT_RESULTS)
-    if not rows and kept:
+    if kept and run.status in TERMINAL_RUN_STATUSES:
+        # What it was judged on, and minutes of arithmetic already done.
         return RunMetricsResponse.model_validate(kept)
+    rows = await repo.windows_for_run(session, run_id)
     # Merging sketches is arithmetic over every window of the run: enough of it
     # that other requests would notice if it held the event loop.
     return await asyncio.to_thread(summarise, run_id, rows)
+
+
+async def measured(session: AsyncSession, run_id: uuid.UUID) -> Side:
+    """The run from its windows, with what comparing it later will need of them."""
+    rows = await repo.windows_for_run(session, run_id)
+    return await asyncio.to_thread(
+        lambda: Side(results=summarise(run_id, rows), stretches=stretches(rows))
+    )

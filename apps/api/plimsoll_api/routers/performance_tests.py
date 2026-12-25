@@ -9,8 +9,9 @@ from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.repositories import performance_tests as repo
 from plimsoll_api.security.permissions import Permission, requires
-from plimsoll_api.services import audit, preflight
+from plimsoll_api.services import audit, baselines, preflight
 from plimsoll_api.services import performance_tests as service
+from plimsoll_contracts.comparison import Baseline, BaselineInput
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 from plimsoll_contracts.performance_tests import (
     TestCreate,
@@ -139,3 +140,38 @@ async def validate_test(test_id: uuid.UUID, principal: CurrentPrincipal) -> Pref
             },
         )
     return report
+
+
+@router.get(
+    "/api/v1/tests/{test_id}/baseline",
+    response_model=Baseline | None,
+    dependencies=[Depends(requires(Permission.TEST_READ))],
+)
+async def get_baseline(test_id: uuid.UUID, session: TenantSession) -> Baseline | None:
+    """Null when nobody has chosen one."""
+    await service.require(session, test_id)
+    return await baselines.current(session, test_id)
+
+
+@router.put(
+    "/api/v1/tests/{test_id}/baseline",
+    response_model=Baseline,
+    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+)
+async def choose_baseline(
+    test_id: uuid.UUID, body: BaselineInput, principal: CurrentPrincipal, session: TenantSession
+) -> Baseline:
+    """The run every later one is held against. Runs already started keep theirs."""
+    return await baselines.choose(session, principal, test_id, body)
+
+
+@router.delete(
+    "/api/v1/tests/{test_id}/baseline",
+    status_code=204,
+    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+)
+async def forget_baseline(
+    test_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
+) -> Response:
+    await baselines.forget(session, principal, test_id)
+    return Response(status_code=204)

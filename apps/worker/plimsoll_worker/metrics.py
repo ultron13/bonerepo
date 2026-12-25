@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -47,6 +48,20 @@ class MergedWindow:
     total: int
     sketch: HdrHistogram
     controller: bool = False
+    began: float | None = None
+    ended: float | None = None
+
+
+def _widest(
+    choose: Callable[[float, float], float], one: float | None, other: float | None
+) -> float | None:
+    if one is None or other is None:
+        return one if other is None else other
+    return choose(one, other)
+
+
+def _time(said: str | None) -> float | None:
+    return float(said) if said else None
 
 
 def merge_batch(messages: list[dict[str, str]]) -> list[MergedWindow]:
@@ -76,6 +91,8 @@ def merge_batch(messages: list[dict[str, str]]) -> list[MergedWindow]:
         row.total += int(message["total"])
         row.minimum = min(row.minimum, int(message["min"]))
         row.maximum = max(row.maximum, int(message["max"]))
+        row.began = _widest(min, row.began, _time(message.get("began")))
+        row.ended = _widest(max, row.ended, _time(message.get("ended")))
     return list(merged.values())
 
 
@@ -172,6 +189,7 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
         merged = row.sketch
         count, errors, total = row.count, row.error_count, row.total
         minimum, maximum = row.minimum, row.maximum
+        began, ended = row.began, row.ended
         if existing is not None:
             merged = new_sketch()
             merged.add(from_bytes(existing.sketch))
@@ -182,6 +200,8 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
             total += int(previous.get("total", 0))
             minimum = min(minimum, int(previous.get("min", minimum)))
             maximum = max(maximum, int(previous.get("max", 0)))
+            began = _widest(min, began, previous.get("began"))
+            ended = _widest(max, ended, previous.get("ended"))
 
         tags = json.dumps(
             {
@@ -191,6 +211,8 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
                 "max": maximum,
                 "total": total,
                 "controller": row.controller,
+                "began": began,
+                "ended": ended,
             }
         )
         parameters = {
@@ -220,6 +242,8 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
                 total=total,
                 sketch=merged,
                 controller=row.controller,
+                began=began,
+                ended=ended,
             )
         )
         if existing is None:

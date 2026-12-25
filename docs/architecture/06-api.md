@@ -262,9 +262,11 @@ waits briefly; if nothing replies, that is itself the answer.
 
 ### Baselines, reports, admin
 ```http
-POST /projects/{projectId}/baselines
-GET  /projects/{projectId}/baselines
-GET  /runs/{id}/compare?baseline={baselineId}
+GET    /tests/{id}/baseline
+PUT    /tests/{id}/baseline
+DELETE /tests/{id}/baseline
+GET    /runs/{id}/comparison
+GET    /runs/{id}/comparison?with={runId}
 
 POST /runs/{id}/reports
 GET  /reports/{id}
@@ -278,6 +280,10 @@ DELETE /api-keys/{id}
 GET  /target-policy
 PUT  /target-policy
 ```
+
+A test has one baseline, or none. `PUT` takes `runId`, `tolerancePercent` (10) and
+`gate` (false: compare, and fail nothing). A comparison without `with` is the one
+made when the run ended, or `null`. Reports are not built.
 
 ### Result destinations
 

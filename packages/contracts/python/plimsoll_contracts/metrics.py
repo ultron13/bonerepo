@@ -112,6 +112,9 @@ class SketchWindow:
     total: int
     sketch: str
     controller: bool = False
+    # When its first sample began and its last one ended, by the generator's clock.
+    began: float | None = None
+    ended: float | None = None
 
     def as_message(self) -> dict[str, str]:
         return {
@@ -126,6 +129,8 @@ class SketchWindow:
             "total": str(self.total),
             "sketch": self.sketch,
             "controller": "1" if self.controller else "",
+            "began": "" if self.began is None else f"{self.began:.3f}",
+            "ended": "" if self.ended is None else f"{self.ended:.3f}",
         }
 
     @classmethod
@@ -142,4 +147,6 @@ class SketchWindow:
             total=int(payload["total"]),
             sketch=payload["sketch"],
             controller=bool(payload.get("controller")),
+            began=float(payload["began"]) if payload.get("began") else None,
+            ended=float(payload["ended"]) if payload.get("ended") else None,
         )

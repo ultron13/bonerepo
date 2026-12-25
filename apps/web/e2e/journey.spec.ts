@@ -63,7 +63,7 @@ test("a run's transactions carry percentiles", async ({ page }) => {
   const completed = page.getByRole("row").filter({ hasText: "COMPLETED" }).first();
   await completed.getByRole("link").click();
 
-  const results = page.getByRole("table").filter({ hasText: "Transaction" });
+  const results = page.getByRole("table").filter({ hasText: "Samples" });
   await expect(results).toBeVisible();
   await expect(results.getByRole("columnheader", { name: "p95" })).toBeVisible();
 
