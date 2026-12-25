@@ -288,6 +288,8 @@ curl -sX POST -H "$AUTH" \
 | [Decision records](docs/adr/) | Why things are the way they are |
 | [Pipelines](docs/cli.md) | The `plimsoll` command and its exit codes |
 | [Roadmap](docs/roadmap.md) | Scope per release |
+| [Tools](docs/tools.md) | What it is built on, and what was not chosen |
+| [How the team works](docs/team.md) | Roles, steps, and what done means |
 
 ## Contributing
 

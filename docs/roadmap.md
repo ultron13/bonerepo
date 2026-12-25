@@ -60,65 +60,99 @@ The database carries `organization_id` and row-level security from the first
 migration — the *plumbing* for multi-tenancy is present, the product surface for
 managing multiple organisations is not.
 
-## v0.2 — Regression detection
+## v0.2 — Results a team can act on
 
-The release that makes the platform useful in a pipeline.
+Built, and in a release or on its way into the next:
 
-First, in this order, because each makes the ones after it worth more:
+- [x] `plimsoll test run --wait`, with exit codes and JUnit XML (0.1.1)
+- [x] API keys with scopes and expiry; runs started once however often asked
+- [x] Webhooks, single sign-on, the audit log, roles beyond two
+- [x] A run stops itself when its target keeps failing (0.1.3)
+- [x] Jenkins, results in InfluxDB and Grafana, any PostgreSQL, Azure and Google
+      storage (0.1.3)
+- [x] No measurement is lost with several workers, and a run says when one is missing
+- [x] Baselines and comparison, tolerant of ordinary noise between runs
 
-1. **Built, in 0.1.1:** [`plimsoll test run --wait`](cli.md), with
-   separate exit codes for "too slow", "could not run" and "inconclusive", and
-   JUnit XML. A pipeline must not confuse a slow release with a broken test.
-2. **Built, in 0.1.3:** stop a run by itself when the target's error
-   rate stays high, and fail it
-   ([execution plane](architecture/02-execution-plane.md#stopping-a-failing-target)).
-3. An inconclusive verdict when the generators, not the target, were the limit.
-4. A warning when a CSV file is copied to several generators, which then all use
-   the same users.
-5. Baselines and comparison, tolerant of ordinary noise between runs.
+### Next, in this order
 
-The full list:
+Wrong results and ways round a control come first, then what a team needs every day.
+Each line under a story is a test.
 
-- Baselines: mark a completed run as a baseline
-- Run comparison with regression highlighting
-- Per-transaction drill-down, backed by raw artifacts rather than a transaction table
-- API keys with scopes
-- CI-triggered runs with `Idempotency-Key`
-- Webhooks: `run.started`, `run.completed`, `run.failed`, `sla.failed` —
-  managed via the subscription API, with rotatable HMAC secrets
-- GitHub App credential for script repositories; run verdicts posted back to
-  the pinned commit as check runs
-- Data distribution modes for CSV files — shared, partitioned, unique-per-VU
-  ([execution plane](architecture/02-execution-plane.md))
-- Plan static analysis in `verify`: risky JMX elements flagged, with a
-  per-organisation element policy ([security](architecture/05-security.md))
-- `plimsoll` CLI: `test run --wait` and `run wait` are built; `login` and
-  `run status` are not
-- `plimsoll plan lint` — plan hygiene checks, runnable as a pre-commit hook or
-  CI step in the script repository and packaged as a GitHub Action
-  ([script repositories](architecture/07-script-repos.md))
-- Tester-facing guide: writing JMeter plans for Plimsoll
-- Full audit log
+**1. Limits on where a run can connect, made by the network** (architect, SecOps)
+*As a platform owner, I know that a test reaches what its organisation allowed and
+nothing else, whatever is inside the plan.*
 
-Degraded runs cannot become baselines, and are flagged in every comparison.
+- Two runs at once each reach their own target and not the other's, on Kubernetes and
+  on Docker
+- A plan with a kind of element nobody has classified is refused before it starts, and
+  again by the generator
+- An administrator can allow a named kind of element, and doing so is audited
+
+**2. Security events that can be seen** (SecOps, DevOps)
+*As a security team, we notice an attack, and see who did what.*
+
+- A failed sign-in, a throttled caller, a replayed session and a refused target each
+  make one event, one count, and no secret in either
+- What an API key did names the key
+- A receiver that is away for an hour misses nothing
+
+**3. Say when the generators were the limit** (performance)
+*As a release owner, I do not blame the application for a generator that was
+overloaded.*
+
+- A generator starved of CPU makes the run inconclusive, exit 4, naming it and when
+- A healthy run at the same load is not affected
+- A generator whose clock is wrong is corrected or flagged
+
+**4. The steady part of a run** (performance)
+*As a performance engineer, I judge the load I asked for and not the climb to it.*
+
+- Limits and baselines use what was measured after the ramp, and the page says so
+- Both figures are shown
+
+**5. Charts** (developer, performance)
+*As an engineer, I see when it went wrong, not only that it did.*
+
+- Response times, errors, throughput and active users over time, live and afterwards
+- Reloading during a run keeps what was already drawn
+- An eight-hour run opens in under three seconds
+
+**6. Data that is not shared by accident** (developer)
+*As a tester, every virtual user has its own account.*
+
+- A file split over three generators gives each different rows, and all of them
+- "Unique" refuses to start with fewer rows than users
+- A setting that is not supported is refused, never ignored
+
+**7. Load shapes** (developer, performance)
+*As a tester, I ask for fifty requests a second, or steps, or a spike.*
+
+- A target that stalls for ten seconds is still sent fifty a second, and the 99th
+  percentile shows the stall
+
+Then: a one-user check run that shows why an assertion failed; plan lint; run
+verdicts on the pinned commit in GitHub; a guide to writing plans.
 
 ## v0.3 — Team platform
 
-- Full RBAC matrix, organisation and project roles
-- Multi-tenancy product surface
-- OIDC single sign-on — moved ahead of v1.0, because SSO gates enterprise
-  pilots rather than production hardening
-- Kubernetes deployment via Helm chart — the production runtime gets a
-  first-class install path
-- Audit-log streaming: webhook, syslog, or S3 export into the SIEMs
-  enterprises already run
-- Capacity-planning guide with measured generator sizing tables
-- Scheduling: one-time, daily, weekly, cron
-- Reports: executive summary, performance summary, SLA, comparison — HTML, PDF, CSV, JSON
+- **Project roles and limits.** Somebody without a membership gets "not found" for
+  another project's tests, runs and files. A project's users and monthly user-hours
+  have a ceiling, checked when a run starts
+- **Reports and sign-off.** One file that opens offline, for people without an
+  account, with the same numbers as the API. Accepting a result needs a permission
+  and a reason, and cannot be edited afterwards
+- **Notifications**: Slack, Teams and email, with what broke and a link, and never a
+  secret
+- **Schedules and reservations.** With two workers, or one restarted at that moment,
+  a schedule starts exactly one run. Two people asking for the last slot: one gets it
+- **Measured scale.** A benchmark anybody can repeat. 10,000 users for an hour with
+  every measurement accounted for, before anybody writes "10,000"; the same again for
+  50,000
+- **Watching Plimsoll**: alerts, dashboards, and the lag of its own pipeline
+- **Audit log and webhooks in the browser**
 - Trend views: a metric across the last N runs of a test, not just one run
   against one baseline. Slow drift is invisible in a single diff and obvious in
   a line
-- Notifications: email, Slack, Microsoft Teams, webhook
 - Global search and saved filters
 - Tags across projects, tests, and runs
 
@@ -140,17 +174,15 @@ Enterprise pilots ask these questions during procurement, not after.
 
 ### Adoption
 
-- Migration guides: from LoadRunner concepts, from hand-rolled distributed
+- Migration guides: from commercial suites, from hand-rolled distributed
   JMeter, from hosted load-testing services
 - `plimsoll import` — the helper [ADR-0002](adr/0002-git-sourced-scripts.md)
   promises for teams whose plans are not yet in Git
 
 ## v0.4 — Beyond one engine
 
-- A second executor — k6 or Locust — specifically to flush JMeter-shaped
+- A second executor, k6 ([ADR-0009](adr/0009-k6-as-the-second-engine.md), proposed), specifically to flush JMeter-shaped
   assumptions out of the `Executor` interface
-- Step and spike ramp profiles via `jpgc-casutg`
-- Throughput and arrival-rate workload models
 - External generators: BYO hosts outside any container runtime
 - Monitor plugins: Prometheus and OpenTelemetry
 - Correlating transactions with target-side traces
@@ -201,6 +233,25 @@ as a pilot. Grouped by the question each item answers.
 - **Corporate proxy support**, documented and tested, for Git clone and the
   agent's outbound WebSocket
 - Documented upgrade path and API stability guarantee
+
+## Where it can be better, and where it is not
+
+Better, for a team that wants to run it itself: no charge for each user or hour; data
+that never leaves; every result tied to a commit, a load and a pool; a verdict that
+tells a slow release from a broken test; targets refused unless allowed; ordinary
+JMeter plans in your own Git, so leaving is easy.
+
+Not better today: number of protocols, recording, load from many regions run by
+somebody else, proven scale, and a support contract.
+
+## Not planned
+
+- **A recorder or a script editor.** JMeter has one.
+- **Every protocol ever made**, desktop applications included.
+- **Our own monitoring or dashboards.** We read from and send to those that exist.
+- **A worldwide load network.** It costs money, invites abuse, and is the opposite of
+  self-hosted.
+- **A model that decides pass or fail.**
 
 ## Later
 
