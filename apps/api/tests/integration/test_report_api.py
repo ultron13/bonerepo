@@ -1,3 +1,6 @@
+import csv
+import io
+
 import httpx
 import pytest
 
@@ -32,3 +35,18 @@ def test_another_kind_or_another_run_is_refused(
     nobody = "00000000-0000-0000-0000-000000000001"
     assert admin_client.get(f"/api/v1/runs/{nobody}/report").status_code == 404
     assert httpx.get(admin_client.base_url.join(path)).status_code == 401
+
+
+def test_the_spreadsheet_has_the_numbers_the_api_has(
+    admin_client: httpx.Client, completed_run: str
+) -> None:
+    answer = admin_client.get(f"/api/v1/runs/{completed_run}/report", params={"format": "csv"})
+    assert answer.status_code == 200, answer.text
+    assert answer.headers["content-type"] == "text/csv; charset=utf-8"
+    assert answer.headers["content-disposition"].endswith('.csv"')
+    whole, *rows = csv.DictReader(io.StringIO(answer.text.removeprefix("\ufeff")))
+    metrics = admin_client.get(f"/api/v1/runs/{completed_run}/metrics").json()
+    assert int(whole["Requests"]) == metrics["totalSamples"]
+    assert [(row["Transaction"], int(row["95th percentile (ms)"])) for row in rows] == [
+        (item["transaction"], item["p95"]) for item in metrics["transactions"]
+    ]

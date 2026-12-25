@@ -29,7 +29,7 @@ another way, the last section says so and why.
 | Limits for a project: targets, users, duration | Built |
 | Environments | Partly. A project has one name for it. Several, each with its own targets: later |
 | Create and edit tests; users, duration, ramp-up | Built |
-| Copy a test | Next |
+| Copy a test | Built |
 | History of a test's settings | Partly. Every run keeps the settings it ran with; the test keeps only the latest |
 | Ramp-down, steps, spikes, fixed request rate | Next, as load shapes |
 | Approval before a run | Later. Two pairs of eyes on a run above a size |
@@ -70,7 +70,7 @@ another way, the last section says so and why.
 | Trend over many runs | Later |
 | CPU, memory, network and disk of the system under test | Later, read from Prometheus |
 | Reports: PDF, HTML | Built |
-| Reports: CSV, for a spreadsheet | Next |
+| Reports: CSV, for a spreadsheet | Built |
 
 ## Telling people
 

@@ -74,7 +74,7 @@ function readable(bytes: number): string {
 
 function Report({ run }: { run: Run }) {
   const save = useMutation({
-    mutationFn: (format: "pdf" | "html") =>
+    mutationFn: (format: "pdf" | "html" | "csv") =>
       api.save(
         `/api/v1/runs/${run.id}/report?format=${format}`,
         `plimsoll-run-${run.runNumber}.${format}`,
@@ -83,7 +83,7 @@ function Report({ run }: { run: Run }) {
   return (
     <div>
       <div className="flex gap-2">
-        {(["pdf", "html"] as const).map((format) => (
+        {(["pdf", "html", "csv"] as const).map((format) => (
           <button
             key={format}
             className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"

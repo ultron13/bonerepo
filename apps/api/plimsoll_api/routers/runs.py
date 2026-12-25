@@ -319,23 +319,26 @@ async def get_run_comparison(
 @router.get(
     "/api/v1/runs/{run_id}/report",
     response_class=Response,
-    responses={200: {"content": {"text/html": {}, "application/pdf": {}}}},
+    responses={200: {"content": {"text/html": {}, "application/pdf": {}, "text/csv": {}}}},
     dependencies=[Depends(requires(Permission.TEST_READ))],
 )
 async def get_run_report(
     run_id: uuid.UUID,
     principal: CurrentPrincipal,
-    kind: Annotated[Literal["html", "pdf"], Query(alias="format")] = "html",
+    kind: Annotated[Literal["html", "pdf", "csv"], Query(alias="format")] = "html",
 ) -> Response:
-    """One file about a finished run, for people who cannot sign in."""
+    """One file about a finished run, for people who cannot sign in, or for a spreadsheet."""
     # Setting a page is seconds of work, and nobody needs many.
     await refuse_if_over_rate("reports", str(principal.organization_id), REPORTS_PER_MINUTE)
     async with session_for_org(principal.organization_id) as session:
         facts = await reporting.gather(session, run_id)
-    html = await asyncio.to_thread(reporting.as_html, facts)
-    if kind == "html":
+    if kind == "csv":
+        body, media = reporting.as_csv(facts).encode(), "text/csv; charset=utf-8"
+    elif kind == "html":
+        html = await asyncio.to_thread(reporting.as_html, facts)
         body, media = html.encode(), "text/html; charset=utf-8"
     else:
+        html = await asyncio.to_thread(reporting.as_html, facts)
         async with PDFS_AT_ONCE:
             body, media = await asyncio.to_thread(reporting.as_pdf, html), "application/pdf"
     return Response(
