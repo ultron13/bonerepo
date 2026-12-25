@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import binascii
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,12 +13,15 @@ MIN_JWT_SECRET_BYTES = 32
 CREDENTIAL_KEY_BYTES = 32
 # Published in this repository, and so known to everyone. A deployment that
 # starts with one of these has no secret at all.
+SECRETS = ("jwt_secret", "credential_key", "instance_token", "s3_secret_key", "azure_account_key")
 PUBLISHED_VALUES = {
     "development-only-secret-change-me",
     "change-me-to-at-least-32-bytes-of-entropy",
     "ZGV2ZWxvcG1lbnQtb25seS1rZXktMzItYnl0ZXMhISE=",
     "development-only-instance-token",
     "plimsoll_dev_secret",
+    # Microsoft's, for its emulator.
+    "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==",
 }
 
 
@@ -41,7 +45,6 @@ class Settings(BaseSettings):
     # row-level security off, so a serving process has no business holding it.
     migration_database_url: str = ""
     redis_url: str
-    s3_endpoint: str
     jwt_secret: str
     # Encrypts the credentials table. No default: a built-in key is the same as
     # no encryption, discovered later.
@@ -103,20 +106,31 @@ class Settings(BaseSettings):
     # security does not care what created the row.
     instance_token: str = ""
 
-    # Defaults exist so a unit test can build the application without them.
-    # The compose values are the same because this is the development store; a
-    # deployment sets all of them.
-    s3_access_key: str = "plimsoll"
-    # The development store's password, the same value compose sets. Unlike
-    # credential_key, a deployment that forgets to override this fails at
-    # connect rather than quietly running without protection.
-    s3_secret_key: str = "plimsoll_dev_secret"  # noqa: S105 - development default
+    # Whose object storage. Everything about a run that is a file goes there.
+    storage: Literal["s3", "azure", "gcs"] = "s3"
+    # The bucket, or in Azure the container. The older name is still read.
+    storage_bucket: str = ""
+
+    # Empty is Amazon's own. Any other store that speaks S3 has an address.
+    s3_endpoint: str = ""
+    # Empty finds the identity of the pod or the machine. Except in development,
+    # where these are the ones compose gives its store.
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
     s3_bucket: str = "plimsoll-artifacts"
     s3_region: str = "us-east-1"
     # Where a presigned URL is signed for when it will be used from outside the
     # compose network -- a browser, or a test on the host. Empty means the
     # internal endpoint serves both, which is true of a real deployment.
     s3_public_endpoint: str = ""
+
+    # https://<account>.blob.core.windows.net
+    azure_account_url: str = ""
+    # Empty finds the identity of the pod or the machine, which is the better way.
+    azure_account_key: str = ""
+
+    # Empty is Google's own.
+    gcs_endpoint: str = ""
 
     # Origins the browser interface is served from. An explicit list, never a
     # wildcard: this API is reached with a bearer token, and a permissive
@@ -160,8 +174,28 @@ class Settings(BaseSettings):
         return self.environment == DEVELOPMENT
 
     @property
+    def bucket(self) -> str:
+        return self.storage_bucket or self.s3_bucket
+
+    @property
     def git_allowed_host_set(self) -> set[str]:
         return {host.lower() for host in _split(self.git_allowed_hosts)}
+
+    @model_validator(mode="after")
+    def _store_is_named(self) -> Settings:
+        if self.is_development and self.s3_endpoint and not self.s3_access_key:
+            self.s3_access_key = "plimsoll"
+            self.s3_secret_key = self.s3_secret_key or "plimsoll_dev_secret"
+        if self.storage == "azure" and not self.azure_account_url:
+            raise ValueError(
+                "PLIMSOLL_STORAGE is azure, so set PLIMSOLL_AZURE_ACCOUNT_URL to "
+                "https://<account>.blob.core.windows.net"
+            )
+        if bool(self.s3_access_key) != bool(self.s3_secret_key):
+            raise ValueError(
+                "Set both PLIMSOLL_S3_ACCESS_KEY and PLIMSOLL_S3_SECRET_KEY, or neither"
+            )
+        return self
 
     @model_validator(mode="after")
     def _safe_outside_development(self) -> Settings:
@@ -171,7 +205,7 @@ class Settings(BaseSettings):
         problems = []
         if len(self.jwt_secret.encode()) < MIN_JWT_SECRET_BYTES:
             problems.append(f"PLIMSOLL_JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes")
-        for name in ("jwt_secret", "credential_key", "instance_token", "s3_secret_key"):
+        for name in SECRETS:
             if getattr(self, name) in PUBLISHED_VALUES:
                 problems.append(
                     f"PLIMSOLL_{name.upper()} is a sample value published in the repository"

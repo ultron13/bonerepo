@@ -43,6 +43,17 @@ helm lint "$CHART"
 helm template plim "$CHART" -n plimsoll --set ingress.enabled=true \
   --set ingress.host=plimsoll.example.com > "$WORK/ingress.yaml"
 grep -q 'path: /ws' "$WORK/ingress.yaml"
+# The other clouds' settings, which this cluster cannot run.
+helm template plim "$CHART" --set storage.kind=azure --set storage.azureAccountUrl=https://a.test \
+  --set 'serviceAccounts.podLabels.azure\.workload\.identity/use=true' \
+  --set 'serviceAccounts.annotations.azure\.workload\.identity/client-id=abc' > "$WORK/azure.yaml"
+[ "$(grep -c 'azure.workload.identity/use: true' "$WORK/azure.yaml")" = 2 ]
+[ "$(grep -c 'azure.workload.identity/client-id: abc' "$WORK/azure.yaml")" = 2 ]
+! grep -q PLIMSOLL_S3_ENDPOINT "$WORK/azure.yaml"
+helm template plim "$CHART" --set storage.kind=gcs | grep -A1 'PLIMSOLL_STORAGE$' | grep -q gcs
+if helm template plim "$CHART" --set storage.kind=azure > /dev/null 2>&1; then
+  echo "An Azure install without an account was accepted" >&2; exit 1
+fi
 
 echo "== Images"
 build() { docker build -q -f "infrastructure/docker/$1.Dockerfile" -t "$2:$TAG" . >/dev/null; }

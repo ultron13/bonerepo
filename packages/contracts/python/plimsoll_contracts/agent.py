@@ -123,3 +123,5 @@ class ArtifactUrl(BaseModel):
     type: Literal["artifact_url"] = "artifact_url"
     name: str
     url: str
+    # To be sent with it. Azure refuses an upload that does not say what kind it is.
+    headers: dict[str, str] = Field(default_factory=dict)

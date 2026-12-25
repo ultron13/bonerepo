@@ -61,7 +61,7 @@ class Link:
         self._registered: asyncio.Future[dict[str, Any]] = (
             asyncio.get_running_loop().create_future()
         )
-        self._replies: dict[str, asyncio.Future[str]] = {}
+        self._replies: dict[str, asyncio.Future[tuple[str, dict[str, str]]]] = {}
         self._drained = asyncio.Event()
         self._drained.set()
         self._last_contact = time.monotonic()
@@ -112,7 +112,10 @@ class Link:
             await asyncio.wait_for(self._drained.wait(), within)
         return self._drained.is_set()
 
-    async def artifact_url(self, name: str, *, attempts: int = 3) -> str | None:
+    async def artifact_url(
+        self, name: str, *, attempts: int = 3
+    ) -> tuple[str, dict[str, str]] | None:
+        """Where to put it, and the headers to put it with."""
         for _ in range(attempts):
             reply = self._replies[name] = asyncio.get_running_loop().create_future()
             await self._transmit({"type": "artifact_url_request", "name": name})
@@ -189,7 +192,7 @@ class Link:
         elif kind == "artifact_url":
             reply = self._replies.pop(str(message.get("name")), None)
             if reply is not None and not reply.done():
-                reply.set_result(str(message["url"]))
+                reply.set_result((str(message["url"]), dict(message.get("headers") or {})))
         command = message.get("command")
         if command:
             self._obey(Command(command))

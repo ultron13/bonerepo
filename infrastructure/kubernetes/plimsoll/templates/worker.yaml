@@ -13,6 +13,9 @@ spec:
       labels:
         {{- include "plimsoll.labels" . | nindent 8 }}
         app.kubernetes.io/component: worker
+        {{- with .Values.serviceAccounts.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
       serviceAccountName: {{ .Release.Name }}-worker
       # The worker finishes the tick it is on and exits; a shorter grace period

@@ -88,9 +88,10 @@ async def upload_artifacts(link: Link, directory: Path, scrubber: Scrubber) -> l
         size = await asyncio.to_thread(_size, path, scrubber)
         for attempt in range(UPLOAD_ATTEMPTS):
             # A fresh link each time: they expire, and a long upload may be why.
-            url = await link.artifact_url(path.name)
-            if url is None:
+            answer = await link.artifact_url(path.name)
+            if answer is None:
                 continue
+            url, wanted = answer
             try:
                 async with httpx.AsyncClient(timeout=300) as client:
                     response = await client.put(
@@ -98,7 +99,7 @@ async def upload_artifacts(link: Link, directory: Path, scrubber: Scrubber) -> l
                         content=_chunks(path, scrubber),
                         # Object stores refuse a body whose length they are not
                         # told, and a stream does not announce its own.
-                        headers={"Content-Length": str(size)},
+                        headers={**wanted, "Content-Length": str(size)},
                     )
                 response.raise_for_status()
                 break

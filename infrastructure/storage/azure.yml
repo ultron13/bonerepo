@@ -1,0 +1,18 @@
+# The development stack, keeping its files in Azure Blob Storage. Microsoft's own
+# emulator, with the account and key it is published with.
+x-store: &store
+  PLIMSOLL_STORAGE: azure
+  PLIMSOLL_AZURE_ACCOUNT_URL: http://azurite.localhost:10000/devstoreaccount1
+  PLIMSOLL_AZURE_ACCOUNT_KEY: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+services:
+  store:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    # The name has a dot in it, which it would take for an account's own address.
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --disableProductStyleUrl
+    ports: ["127.0.0.1:10000:10000"]
+    networks:
+      # One name for this machine and for the containers: a signature covers it.
+      default: {aliases: [azurite.localhost]}
+      generators: {aliases: [azurite.localhost]}
+  api: {environment: *store}
+  worker: {environment: *store}

@@ -54,7 +54,7 @@ from plimsoll_api.security.tokens import issue_agent_token
 from plimsoll_api.services import results as results_service
 from plimsoll_api.services import script_repos
 from plimsoll_api.services.sla import RuleOutcome, SlaResult, evaluate
-from plimsoll_api.storage import ensure_bucket, presign_get
+from plimsoll_api.storage import clear_expired, ensure_bucket, presign_get
 from plimsoll_contracts.agent import Command
 from plimsoll_contracts.metrics import percentile
 from plimsoll_contracts.performance_tests import SlaRuleSpec
@@ -304,7 +304,7 @@ class Orchestrator:
         except Exception:
             await self._fail(run, org_id, "The plan could not be fetched from its repository.")
             raise
-        bundle_url = presign_get(bundle.key, seconds=ttl)
+        bundle_url = await asyncio.to_thread(presign_get, bundle.key, seconds=ttl)
 
         specs = [
             GeneratorSpec(
@@ -893,6 +893,9 @@ async def _maintain(orchestrator: Orchestrator, stopping: asyncio.Event) -> None
             if removed:
                 logger.info("cleared %d finished sign-in session(s)", removed)
             await purge_receipts()
+            removed = await asyncio.to_thread(clear_expired)
+            if removed:
+                logger.info("cleared %d artifact(s) past their retention", removed)
             removed = await purge_metrics()
             if removed:
                 logger.info("cleared %d metric window(s) past their retention", removed)

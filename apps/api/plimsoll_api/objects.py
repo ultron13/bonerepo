@@ -1,7 +1,7 @@
 """Copy the bucket out to a directory, or back.
 
-Backup and restore need to move artifacts through whatever S3-compatible store
-a deployment uses, and the one tool certain to be able to talk to it is the
+Backup and restore need to move artifacts through whatever store a deployment
+uses, S3 or Azure or Google, and the one tool certain to be able to talk to it is the
 application itself.
 
     python -m plimsoll_api.objects export /tmp/objects

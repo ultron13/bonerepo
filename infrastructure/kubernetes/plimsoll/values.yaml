@@ -59,7 +59,26 @@ generators:
   # to. Required, unless `egress` already covers it.
   objectStoreEgress: []
 
+# Where plans and results are kept. docs/storage.md has what each cloud needs.
+storage:
+  # s3 (Amazon, and any store that speaks its protocol), azure, or gcs.
+  kind: s3
+  # The bucket, or in Azure the container.
+  bucket: plimsoll-artifacts
+  # azure: https://<account>.blob.core.windows.net
+  azureAccountUrl: ""
+
+# The cloud identity of the API and the worker, instead of a key in the secret.
+# Amazon:  annotations: { eks.amazonaws.com/role-arn: arn:aws:iam::... }
+# Google:  annotations: { iam.gke.io/gcp-service-account: name@project.iam... }
+# Azure:   annotations: { azure.workload.identity/client-id: ... }
+#          podLabels:   { azure.workload.identity/use: "true" }
+serviceAccounts:
+  annotations: {}
+  podLabels: {}
+
 config:
+  # Used when storage.bucket is empty.
   s3Bucket: plimsoll-artifacts
   s3Region: us-east-1
   # Where a browser reaches the object store, when that is not where pods do.

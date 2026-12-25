@@ -290,7 +290,7 @@ async def download_artifact(
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such artifact.")
     # Signed for the public endpoint: this link is followed by a browser or a
     # CLI outside the cluster, not by an agent inside it.
-    url = storage.presign_get_public(matches[0]["key"], filename=name)
+    url = await asyncio.to_thread(storage.presign_get_public, matches[0]["key"], filename=name)
     if "application/json" in accept:
         return JSONResponse({"url": url})
     return RedirectResponse(url, status_code=302)

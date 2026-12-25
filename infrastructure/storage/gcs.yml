@@ -1,0 +1,15 @@
+# The development stack, keeping its files in Google Cloud Storage: an emulator,
+# which does not check signatures.
+x-store: &store
+  PLIMSOLL_STORAGE: gcs
+  PLIMSOLL_GCS_ENDPOINT: http://gcs.localhost:4443
+services:
+  store:
+    image: fsouza/fake-gcs-server:1.52.2
+    command: ["-scheme", "http", "-port", "4443", "-backend", "memory", "-public-host", "gcs.localhost:4443"]
+    ports: ["127.0.0.1:4443:4443"]
+    networks:
+      default: {aliases: [gcs.localhost]}
+      generators: {aliases: [gcs.localhost]}
+  api: {environment: *store}
+  worker: {environment: *store}

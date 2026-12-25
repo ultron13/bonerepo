@@ -25,21 +25,37 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 - name: PLIMSOLL_CREDENTIAL_KEYS_RETIRED
   valueFrom:
     secretKeyRef: { name: {{ .Values.existingSecret }}, key: credentialKeysRetired, optional: true }
+- name: PLIMSOLL_STORAGE
+  value: {{ .Values.storage.kind | quote }}
+- name: PLIMSOLL_STORAGE_BUCKET
+  value: {{ .Values.storage.bucket | quote }}
+{{- if eq .Values.storage.kind "azure" }}
+- name: PLIMSOLL_AZURE_ACCOUNT_URL
+  value: {{ required "storage.azureAccountUrl is needed for storage.kind azure" .Values.storage.azureAccountUrl | quote }}
+- name: PLIMSOLL_AZURE_ACCOUNT_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.existingSecret }}, key: azureAccountKey, optional: true }
+{{- else if eq .Values.storage.kind "s3" }}
+{{- /* All optional: without an address it is Amazon's own, and without keys the
+       pod's identity is used. */}}
 - name: PLIMSOLL_S3_ENDPOINT
   valueFrom:
-    secretKeyRef: { name: {{ .Values.existingSecret }}, key: s3Endpoint }
+    secretKeyRef: { name: {{ .Values.existingSecret }}, key: s3Endpoint, optional: true }
 - name: PLIMSOLL_S3_ACCESS_KEY
   valueFrom:
-    secretKeyRef: { name: {{ .Values.existingSecret }}, key: s3AccessKey }
+    secretKeyRef: { name: {{ .Values.existingSecret }}, key: s3AccessKey, optional: true }
 - name: PLIMSOLL_S3_SECRET_KEY
   valueFrom:
-    secretKeyRef: { name: {{ .Values.existingSecret }}, key: s3SecretKey }
-- name: PLIMSOLL_S3_BUCKET
-  value: {{ .Values.config.s3Bucket | quote }}
+    secretKeyRef: { name: {{ .Values.existingSecret }}, key: s3SecretKey, optional: true }
 - name: PLIMSOLL_S3_REGION
   value: {{ .Values.config.s3Region | quote }}
 - name: PLIMSOLL_S3_PUBLIC_ENDPOINT
   value: {{ .Values.config.s3PublicEndpoint | quote }}
+{{- else if ne .Values.storage.kind "gcs" }}
+{{- fail "storage.kind must be s3, azure or gcs" }}
+{{- end }}
+- name: PLIMSOLL_S3_BUCKET
+  value: {{ .Values.config.s3Bucket | quote }}
 - name: PLIMSOLL_ARTIFACT_RETENTION_DAYS
   value: {{ .Values.config.artifactRetentionDays | quote }}
 - name: PLIMSOLL_GIT_ALLOWED_HOSTS

@@ -70,7 +70,7 @@ flowchart TB
         WEB["web · Next.js"] --> API["api · FastAPI"]
         API --> PG[("PostgreSQL")]
         API --> REDIS[("Redis Streams")]
-        API --> S3[("S3-compatible store")]
+        API --> S3[("S3, Azure Blob or<br/>Google Cloud Storage")]
         REDIS --> WORKER["worker<br/>orchestrator · metrics · reports"]
         WORKER --> PG
     end

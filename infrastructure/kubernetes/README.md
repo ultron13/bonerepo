@@ -83,6 +83,17 @@ new pods start and a failed migration fails the release. Running them from an
 init container would instead run them once per replica, concurrently, against
 one database.
 
+## Whichever cloud
+
+Nothing in the chart belongs to one provider. It needs a Kubernetes that enforces
+NetworkPolicy, PostgreSQL 15 or later, something that speaks Redis's protocol, and
+somewhere to keep files: Amazon S3 or anything like it, Azure Blob Storage, or
+Google Cloud Storage. [Storage](../../docs/storage.md) says what each needs, and how
+to use the pod's own identity in place of a key.
+
+The secret above is for a store that speaks S3. Leave out its three `s3` entries
+when the pod's identity is used, or for Azure and Google.
+
 ## Two namespaces
 
 Generators are created in `plimsoll-generators`, not alongside the control
