@@ -20,11 +20,11 @@ credentials:
           - string:
               scope: GLOBAL
               id: plimsoll-api-key
-              secret: ${PLIMSOLL_API_KEY}
+              secret: ${TRIAL_PLIMSOLL_KEY}
           - string:
               scope: GLOBAL
               id: target-api-token
-              secret: ${TARGET_API_TOKEN}
+              secret: ${TRIAL_TARGET_TOKEN}
 jobs:
   - script: |
       ['through-plimsoll': 'Jenkinsfile', 'jmeter-alone': 'Jenkinsfile.jmeter'].each { name, script ->

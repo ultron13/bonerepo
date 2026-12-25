@@ -10,8 +10,10 @@ services:
       # the host's Docker, which looks for the workspace on the host.
       JENKINS_HOME: ${PLIMSOLL_JENKINS_HOME:?use make jenkins}
       JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?use make jenkins}
-      PLIMSOLL_API_KEY: ${PLIMSOLL_API_KEY:?use make jenkins}
-      TARGET_API_TOKEN: ${TARGET_API_TOKEN:?use make jenkins}
+      # Not the names the pipelines use. Jenkins leaves out of a step's container
+      # whatever its own process has by the same name and value.
+      TRIAL_PLIMSOLL_KEY: ${PLIMSOLL_API_KEY:?use make jenkins}
+      TRIAL_TARGET_TOKEN: ${TARGET_API_TOKEN:?use make jenkins}
     group_add: ["${PLIMSOLL_DOCKER_GID:-0}"]
     volumes:
       - ${PLIMSOLL_JENKINS_HOME}:${PLIMSOLL_JENKINS_HOME}
