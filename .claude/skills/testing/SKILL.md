@@ -16,6 +16,7 @@ Behaviour changes and their tests go in the same commit.
 
 - Put pure logic where a unit test can reach it: verdicts, parsing, allocation, target matching.
 - Use integration tests for what only a real service shows: row-level security, locks, stream redelivery, containers.
+- Build a made-up record with the code that makes the real one (`WorkloadSpec(...).model_dump()`), not by hand. A test and the code that share a wrong field name agree with each other.
 - Watch a new test fail first. When fixing a bug, reproduce it before touching the code.
 - Test the refusal as well as the success.
 - Wait for a condition, never for a fixed time.
