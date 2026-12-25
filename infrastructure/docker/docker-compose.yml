@@ -6,7 +6,7 @@ name: plimsoll
 services:
   postgres:
     # The stock image, because a managed PostgreSQL is no more than this.
-    image: postgres:16.14-alpine
+    image: postgres:19.0-alpine
     environment:
       POSTGRES_DB: plimsoll
       POSTGRES_PASSWORD: postgres_dev
@@ -33,7 +33,7 @@ services:
   # Anything that speaks S3 will do, and a deployment points at its own. This
   # replaced MinIO, whose public images were withdrawn.
   objectstore:
-    image: chrislusf/seaweedfs:4.56
+    image: chrislusf/seaweedfs:4.58
     command:
       - server
       - -dir=/data
