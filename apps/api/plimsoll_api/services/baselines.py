@@ -32,7 +32,8 @@ from plimsoll_contracts.runs import RunStatus
 
 # Enough for a line in a build log.
 SHOWN_REASONS = 3
-LOAD = ("virtual_users", "duration_seconds", "ramp_up_seconds")
+# As a run keeps them.
+LOAD = ("virtualUsers", "durationSeconds", "rampUpSeconds")
 
 
 async def current(session: AsyncSession, test_id: uuid.UUID) -> Baseline | None:
@@ -126,9 +127,10 @@ def side_of(run: Any) -> Side | None:
 
 
 def same_load(one: Any, other: Any) -> bool:
+    # Asked for and not looked for: a name that is not there would be equal to itself.
     return all(
-        one.configuration_snapshot["workload"].get(name)
-        == other.configuration_snapshot["workload"].get(name)
+        one.configuration_snapshot["workload"][name]
+        == other.configuration_snapshot["workload"][name]
         for name in LOAD
     )
 

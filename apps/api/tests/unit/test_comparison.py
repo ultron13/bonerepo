@@ -8,11 +8,12 @@ from typing import Any
 
 import pytest
 
-from plimsoll_api.services.baselines import as_rule, between, sentence
+from plimsoll_api.services.baselines import as_rule, between, same_load, sentence
 from plimsoll_api.services.comparison import Side, compare, stretches
 from plimsoll_api.services.results import summarise
 from plimsoll_contracts.comparison import Change, RunComparison
 from plimsoll_contracts.metrics import new_sketch, to_bytes
+from plimsoll_contracts.performance_tests import WorkloadSpec
 
 START = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
@@ -117,13 +118,11 @@ def test_more_users_are_not_a_change_in_throughput() -> None:
 
 
 def _row(number: int, **workload: int) -> Any:
+    # Written as a run writes it, so that a name read from it is a name that is there.
+    load = {"virtual_users": 10, "duration_seconds": 300, "ramp_up_seconds": 0, **workload}
+    asked = WorkloadSpec(generator_pool_id=uuid.uuid4(), **load)
     snapshot = {
-        "workload": {
-            "virtual_users": 10,
-            "duration_seconds": 300,
-            "ramp_up_seconds": 0,
-            **workload,
-        },
+        "workload": asked.model_dump(mode="json"),
         "plans": [{"planPath": "a.jmx"}],
         "generators": [{}],
         "pool": {"image": "x"},
@@ -135,6 +134,12 @@ def _row(number: int, **workload: int) -> Any:
         degraded=False,
         configuration_snapshot=snapshot,
     )
+
+
+def test_a_different_load_is_noticed() -> None:
+    assert same_load(_row(1), _row(2))
+    for changed in ("virtual_users", "duration_seconds", "ramp_up_seconds"):
+        assert not same_load(_row(1), _row(2, **{changed: 60}))
 
 
 def _said(after: Side, **workload: int) -> tuple[RunComparison, Any, Any]:
