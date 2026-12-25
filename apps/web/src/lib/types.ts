@@ -67,6 +67,19 @@ export interface Destination {
   createdAt: string;
 }
 
+export interface Channel {
+  id: string;
+  name: string;
+  kind: "slack" | "teams" | "email";
+  /** Enough to know it by. A webhook's address is a key to it, and is not shown. */
+  shown: string;
+  projectId: string | null;
+  tell: "PROBLEMS" | "EVERYTHING";
+  lastSentAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+}
+
 export interface PerformanceTest {
   id: string;
   projectId: string;

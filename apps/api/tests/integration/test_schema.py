@@ -38,6 +38,8 @@ EXPECTED_TABLES = {
     "metric_receipts",
     "result_destinations",
     "result_exports",
+    "notification_channels",
+    "notifications",
 }
 
 

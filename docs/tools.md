@@ -21,7 +21,7 @@ to operate for the sake of a few.
 | Load shapes | JMeter's Open Model group; **Custom Thread Groups** plugin for steps and spikes | Apache-2.0 | Next, with plugins locked by checksum |
 | Slow drift over many runs | **Apache Otava** | Apache-2.0, checked; still incubating | For trends, behind our own interface |
 | PDF reports | **WeasyPrint**, from the same HTML as the page | BSD, checked | Next |
-| Slack, Teams, email | **Apprise**, limited to those three | BSD-2, checked | Next |
+| Slack, Teams, email | **Apprise**, limited to those three | BSD-2, checked | [In use](operations.md#telling-people) |
 | Schedules | PostgreSQL and the worker we have | — | Next. Not Airflow or Temporal: one more service each |
 | Stand-ins for other people's systems | **WireMock**, one per run | Apache-2.0, checked | Later |
 

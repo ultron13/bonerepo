@@ -95,6 +95,18 @@ config:
   resultExportAllowPrivateAddresses: false
   webhookAllowPrivateAddresses: false
 
+# The mail server for notifications by email. Its user and password are smtpUser and
+# smtpPassword in the secret. Without a host, only Slack and Teams can be told.
+mail:
+  host: ""
+  port: 587
+  # starttls, ssl, or none for a relay on your own network.
+  security: starttls
+  from: Plimsoll <plimsoll@example.com>
+  # Domains that may be written to, separated by commas. Empty is any, and then an
+  # administrator of any organisation can have this server write to anybody.
+  onlyTo: ""
+
 # For the Prometheus Operator. Turn these on only where it is installed: without it
 # the cluster does not know what they are, and refuses the release.
 metrics:

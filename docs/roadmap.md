@@ -72,6 +72,7 @@ Built, and in a release or on its way into the next:
       storage (0.1.3)
 - [x] No measurement is lost with several workers, and a run says when one is missing
 - [x] Baselines and comparison, tolerant of ordinary noise between runs
+- [x] Notifications: Slack, Teams and email
 - [x] Limits on where a run can connect, made by the network
   ([ADR-0010](adr/0010-the-network-decides-where-a-run-connects.md))
 
@@ -133,8 +134,6 @@ verdicts on the pinned commit in GitHub; a guide to writing plans.
 - **Reports and sign-off.** One file that opens offline, for people without an
   account, with the same numbers as the API. Accepting a result needs a permission
   and a reason, and cannot be edited afterwards
-- **Notifications**: Slack, Teams and email, with what broke and a link, and never a
-  secret
 - **Schedules and reservations.** With two workers, or one restarted at that moment,
   a schedule starts exactly one run. Two people asking for the last slot: one gets it
 - **Measured scale.** A benchmark anybody can repeat. 10,000 users for an hour with
