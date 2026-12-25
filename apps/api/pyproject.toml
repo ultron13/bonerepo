@@ -17,8 +17,12 @@ dependencies = [
     "cryptography>=43.0",
     "defusedxml>=0.7",
     "pyyaml>=6.0",
-    # Signing presigned URLs, and the control plane's own object transfers.
+    # Signing presigned URLs, and the control plane's own object transfers: one for
+    # each cloud, and only the one that is chosen is loaded.
     "boto3>=1.34",
+    "azure-storage-blob>=12.20",
+    "azure-identity>=1.17",
+    "google-cloud-storage>=2.17",
     # The platform measures other systems; it has to be measurable itself.
     "prometheus-client>=0.21",
     # Alembic runs synchronously, so the image needs the sync driver too.

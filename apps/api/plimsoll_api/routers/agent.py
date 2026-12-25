@@ -133,6 +133,11 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                     for name, value in stored.items()
                     if wanted is None or name in wanted
                 }
+                bundle_url = await asyncio.to_thread(
+                    storage.presign_get,
+                    storage.bundle_key(claims.run_id),
+                    seconds=int(workload["durationSeconds"]) + 600,
+                )
                 await websocket.send_text(
                     Registered(
                         desired_state=run.status,
@@ -143,10 +148,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         plan_path=plan["planPath"],
                         # Signed per registration rather than stored: a
                         # presigned URL expires and configuration does not.
-                        bundle_url=storage.presign_get(
-                            storage.bundle_key(claims.run_id),
-                            seconds=int(workload["durationSeconds"]) + 600,
-                        ),
+                        bundle_url=bundle_url,
                         bundle_sha256=snapshot.get("bundleSha256", ""),
                         allowlist=snapshot.get("allowlist", []),
                         variables=resolved,
@@ -211,10 +213,13 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                     # where it lands, and refuses a name that tries to choose.
                     await websocket.send_text(Accepted().model_dump_json())
                     continue
+                # Off the loop: signing for an identity can mean asking the cloud for
+                # something to sign with.
+                upload = await asyncio.to_thread(storage.presign_put, key)
                 await websocket.send_text(
-                    ArtifactUrl(name=request.name, url=storage.presign_put(key)).model_dump_json(
-                        by_alias=True
-                    )
+                    ArtifactUrl(
+                        name=request.name, url=upload.url, headers=upload.headers
+                    ).model_dump_json(by_alias=True)
                 )
 
             elif kind == "state":

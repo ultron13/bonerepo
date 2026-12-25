@@ -49,6 +49,7 @@ docs/
 | `make chart-test` | Install the Helm chart in a throwaway cluster and run a test (needs `kind`, `helm`, `kubectl`) |
 | `make jenkins-test` | Run the example pipelines on a Jenkins in Docker (requires `make dev`) |
 | `make grafana-test` | Send results to InfluxDB and read them in Grafana (requires `make dev`) |
+| `make storage-test` | Load tests with their files in Azure's and Google's emulators (requires `make dev`) |
 | `make lint` | `ruff`, `eslint`, `prettier` |
 | `make typecheck` | `mypy` and `tsc --noEmit` |
 | `make migrate` | `alembic upgrade head` |

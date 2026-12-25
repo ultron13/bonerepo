@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down
+.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down storage-test
 
 UV := uv run
 # The group that owns the Docker socket, read where it is known rather than
@@ -149,3 +149,8 @@ grafana-test: grafana
 
 grafana-down:
 	$(GRAFANA_COMPOSE) rm -sfv influxdb1 influxdb2 grafana
+
+# Load tests with their files in Azure, then in Google Cloud: an emulator of each.
+# One of them: make storage-test STORE=azure
+storage-test:
+	./infrastructure/storage/test.sh $(STORE)

@@ -13,9 +13,14 @@ spec:
       labels:
         {{- include "plimsoll.labels" . | nindent 8 }}
         app.kubernetes.io/component: api
+        {{- with .Values.serviceAccounts.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
       # Longer than the server is given to finish what it is answering.
       terminationGracePeriodSeconds: 40
+      # For its cloud identity. The cluster's own token is not given to it.
+      serviceAccountName: {{ .Release.Name }}-api
       automountServiceAccountToken: false
       {{- include "plimsoll.podSecurity" . | nindent 6 }}
       containers:

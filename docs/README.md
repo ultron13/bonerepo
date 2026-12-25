@@ -18,6 +18,7 @@ Read in order the first time.
 
 - [Load tests in a pipeline](cli.md): Jenkins, GitHub Actions, GitLab
 - [Results in Grafana and other tools](results-elsewhere.md)
+- [Where files are kept](storage.md): Amazon, Azure, Google, or your own
 - [Operations](operations.md)
 
 ## Decision records

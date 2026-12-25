@@ -56,8 +56,7 @@ get_settings.cache_clear()
 db_session.get_engine.cache_clear()
 db_session._session_factory.cache_clear()
 secrets.get_key_provider.cache_clear()
-storage._client.cache_clear()
-storage._public_client.cache_clear()
+storage.get_store.cache_clear()
 
 
 @pytest.fixture(autouse=True)

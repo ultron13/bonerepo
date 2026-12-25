@@ -64,7 +64,7 @@ flowchart TB
 
     API --> PG[("PostgreSQL<br/>metadata & time series")]
     API --> REDIS[("Redis Streams<br/>queue, live tail, locks")]
-    API --> S3[("S3-compatible<br/>artifacts & reports")]
+    API --> S3[("Object storage<br/>artifacts & reports")]
 
     REDIS --> WORKER["worker<br/>orchestrator · metrics · scheduler · reports"]
     WORKER --> PG
@@ -107,7 +107,7 @@ Not all ship at once. See [the roadmap](../roadmap.md) for what lands when.
 | Database | PostgreSQL 16 | |
 | Time series | An ordinary table in the same database | Any managed PostgreSQL will do — [ADR-0008](../adr/0008-any-postgresql-will-do.md) |
 | Queue & cache | Redis Streams | Valkey locally. Behind a `MessageBus` interface |
-| Object storage | S3-compatible; SeaweedFS locally | Artifacts and reports only |
+| Object storage | S3 or anything like it, Azure Blob, or Google Cloud Storage; SeaweedFS locally | Artifacts and reports only. [Choosing one](../storage.md) |
 | Load engine | Apache JMeter | Apache-2.0, no licence friction |
 | Agent | Python | Ships in the generator image |
 | Runtimes | Docker locally, Kubernetes in production | Identical image |
