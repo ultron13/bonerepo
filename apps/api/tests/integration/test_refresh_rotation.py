@@ -79,13 +79,16 @@ async def test_reusing_a_consumed_token_revokes_the_family(
         assert second is not None
 
     async with session_for_org(org_id) as session:
-        with pytest.raises(RefreshRejected):
+        with pytest.raises(RefreshRejected) as theft:
             await rotate(session, first)
+    # What somebody is told of. Trying again tells them nothing new.
+    assert theft.value.replayed
 
     # The whole family is dead, so the token that was valid a moment ago fails too.
     async with session_for_org(org_id) as session:
-        with pytest.raises(RefreshRejected):
+        with pytest.raises(RefreshRejected) as after:
             await rotate(session, second)
+    assert not after.value.replayed
 
 
 async def test_an_unknown_token_is_rejected(user: tuple[uuid.UUID, uuid.UUID]) -> None:

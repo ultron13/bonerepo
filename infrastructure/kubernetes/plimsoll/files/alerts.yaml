@@ -1,0 +1,86 @@
+# What to be woken for, and what to look at in the morning. `critical` is the first.
+#
+# The chart installs these with `metrics.prometheusRule.enabled`. Without Kubernetes,
+# give this file to Prometheus as it is, under `rule_files`. What to do about each is in
+# docs/operations.md, under the same names. `make alerts-test` runs their tests.
+groups:
+  - name: plimsoll
+    rules:
+      - alert: PlimsollNoWorker
+        # Above nothing: the API shares the code, and shows this number at zero.
+        expr: absent(plimsoll_worker_last_tick_timestamp > 0)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: No worker is running
+          description: Nothing starts, stops or judges a run. Load that is already running goes on until its own end.
+
+      - alert: PlimsollWorkerStalled
+        expr: time() - (plimsoll_worker_last_tick_timestamp > 0) > 120
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Worker {{ $labels.instance }} has stopped working"
+          description: It has not finished a pass for {{ $value | humanizeDuration }}. Restarting it is safe.
+
+      - alert: PlimsollResultsLost
+        expr: increase(plimsoll_metric_messages_dropped_total[15m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: Measurements could not be written
+          description: The runs they belonged to end as incomplete and do not pass. The worker's log says why.
+
+      - alert: PlimsollResultsBehind
+        expr: max(plimsoll_ingestion_behind_seconds) > 30
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: Results are {{ $value | humanizeDuration }} behind
+          description: Verdicts wait for them. Add a worker, or look at the database.
+
+      - alert: PlimsollWorkerFailing
+        expr: sum by (stage) (increase(plimsoll_worker_failures_total[15m])) > 10
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The worker keeps failing at: {{ $labels.stage }}"
+
+      - alert: PlimsollRunsIncomplete
+        expr: sum(increase(plimsoll_runs_ended_total{outcome="incomplete"}[1h])) >= 3
+        labels: { severity: warning }
+        annotations:
+          summary: Several runs in an hour lost generators or measurements
+          description: Look for generators that were evicted, or ran out of memory or CPU.
+
+      - alert: PlimsollApiErrors
+        expr: |
+          sum(rate(plimsoll_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(plimsoll_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests to the API fail"
+          description: Ask /readyz which dependency is away.
+
+      - alert: PlimsollApiSlow
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(plimsoll_http_request_seconds_bucket[10m]))) > 2.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "One request in twenty to the API takes over {{ $value | humanizeDuration }}"
+
+      - alert: PlimsollSignInsRefused
+        expr: sum(increase(plimsoll_auth_failures_total{reason=~"password|throttled"}[10m])) > 50
+        labels: { severity: warning }
+        annotations:
+          summary: Somebody may be guessing passwords
+          description: "{{ $value | humanize }} sign-ins were refused in ten minutes."
+
+      - alert: PlimsollSessionReplayed
+        expr: increase(plimsoll_auth_failures_total{reason="replayed"}[10m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: A session that was already used was presented again
+          description: Somebody may have a copy of a user's session. That session has been ended.

@@ -140,7 +140,6 @@ verdicts on the pinned commit in GitHub; a guide to writing plans.
 - **Measured scale.** A benchmark anybody can repeat. 10,000 users for an hour with
   every measurement accounted for, before anybody writes "10,000"; the same again for
   50,000
-- **Watching Plimsoll**: alerts, dashboards, and the lag of its own pipeline
 - **Audit log and webhooks in the browser**
 - Trend views: a metric across the last N runs of a test, not just one run
   against one baseline. Slow drift is invisible in a single diff and obvious in

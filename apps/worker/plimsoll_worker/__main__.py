@@ -42,8 +42,11 @@ from plimsoll_api.messaging import (
     run_channel,
 )
 from plimsoll_api.observability import (
+    INGESTION_BEHIND,
+    INGESTION_UNFINISHED,
     METRIC_MESSAGES_DROPPED,
     METRIC_WINDOWS,
+    RUNS_ENDED,
     WORKER_DECISIONS,
     WORKER_FAILURES,
     mark_tick,
@@ -126,6 +129,7 @@ SERVE_PORT = int(os.environ.get("PLIMSOLL_WORKER_PORT", "9100"))
 # run by any margin that matters.
 GRACE_SECONDS = 900
 RECLAIM_AFTER = timedelta(seconds=60)
+LOOK_AT_BACKLOG_SECONDS = 5
 # Every sample a generator sends is on the ingestion stream before it reports
 # that it has finished, but the metrics loop may not have read it yet. The
 # verdict waits until the stream is empty, or for this long on a busy one.
@@ -723,6 +727,9 @@ class Orchestrator:
             # Cancelled in the meantime. That ending stands, and has already
             # been announced by whoever decided it.
             return True
+        incomplete = degraded or missing > 0
+        ended = {"PASS": "passed", "WARNING": "warning"}.get(outcome, "failed")
+        RUNS_ENDED.labels(outcome="incomplete" if incomplete else ended).inc()
         await announce_run(
             org_id=org_id,
             run_id=run.id,
@@ -758,6 +765,7 @@ class Orchestrator:
                 },
             )
         if moved is not None:
+            RUNS_ENDED.labels(outcome="could_not_run").inc()
             await announce_run(
                 org_id=org_id,
                 run_id=run.id,
@@ -1057,8 +1065,13 @@ async def _ingest_metrics(bus: RedisStreamBus, consumer: str, stopping: asyncio.
     run that generated load and lost a window is degraded reporting, not a
     failed test.
     """
-    next_reclaim = 0.0
+    next_reclaim = next_look = 0.0
     while not stopping.is_set():
+        if (now := asyncio.get_running_loop().time()) >= next_look:
+            next_look = now + LOOK_AT_BACKLOG_SECONDS
+            behind, unfinished = await bus.backlog(METRICS_INGESTION, METRICS_GROUP)
+            INGESTION_BEHIND.set(behind)
+            INGESTION_UNFINISHED.set(unfinished)
         deliveries = await bus.read(
             METRICS_INGESTION,
             METRICS_GROUP,

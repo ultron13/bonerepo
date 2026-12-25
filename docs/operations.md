@@ -307,16 +307,27 @@ included.
 | `GET /healthz` (worker, :9100) | Liveness — unhealthy when reconciliation stalls |
 | `GET /metrics` (worker, :9100) | Ticks, decisions, failures, windows written |
 
-The alert worth having is on `plimsoll_worker_last_tick_timestamp`. A worker
-that has stopped reconciling looks exactly like an idle one from outside, and
-that number is the only thing that distinguishes them. Restarting a stalled
-worker is safe: it reads its state from the database, and a run abandoned
-part-way through provisioning is adopted by whoever comes next.
+### Being told
 
-The second is on `plimsoll_metric_messages_dropped_total`. Anything above zero is
-a measurement that could not be written, and the run it belonged to says so: it
-ends degraded, `summary.missingSamples` holds how many, and `plimsoll` exits 4,
-for inconclusive.
+[`alerts.yaml`](../infrastructure/kubernetes/plimsoll/files/alerts.yaml) has the
+alerts worth having. With the Prometheus Operator, turn on
+`metrics.podMonitor.enabled` and `metrics.prometheusRule.enabled` in the chart.
+Without it, give Prometheus the file under `rule_files`, and point it at port 8000 of
+the API and port 9100 of the worker. For Grafana, import
+[`plimsoll-health.json`](../examples/grafana/plimsoll-health.json).
+
+| Alert | What to do |
+| --- | --- |
+| `PlimsollNoWorker` | Nothing starts, stops or judges a run. Start one. Generators end their load by themselves, on time |
+| `PlimsollWorkerStalled` | Restart it. It reads its state from the database, and half-made runs are adopted by whoever comes next |
+| `PlimsollResultsLost` | The worker's log names the run and the reason. That run says it is incomplete: `summary.missingSamples` holds how many, and `plimsoll` exits 4. Its `results.jtl` files are whole |
+| `PlimsollResultsBehind` | Look at the database first, then add a worker |
+| `PlimsollWorkerFailing` | The stage says where. The log has the error |
+| `PlimsollRunsIncomplete` | Look for generators that were evicted or killed for memory: `kubectl -n plimsoll-generators get events` |
+| `PlimsollApiErrors` | `/readyz` says which dependency is away |
+| `PlimsollApiSlow` | Usually the database. The dashboard says since when |
+| `PlimsollSignInsRefused` | The throttle is already slowing it. Find the address in the proxy's log, and block it there |
+| `PlimsollSessionReplayed` | That session is over already. Ask whose it was, reset their password, and read what they did in the audit log |
 
 **Versions up to 0.1.3 lose measurements when two workers run**, which is what the
 Helm chart starts by default, and do not say so. The worker's log says

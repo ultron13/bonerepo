@@ -48,6 +48,9 @@ jobs:
         working-directory: apps/web
         run: npm ci --no-audit --no-fund
 
+      - name: Alerts
+        run: make alerts-test
+
       - name: Lint
         run: |
           uv run ruff check .

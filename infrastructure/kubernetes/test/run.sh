@@ -55,6 +55,11 @@ if helm template plim "$CHART" --set storage.kind=azure > /dev/null 2>&1; then
   echo "An Azure install without an account was accepted" >&2; exit 1
 fi
 
+helm template plim "$CHART" --set metrics.podMonitor.enabled=true \
+  --set metrics.prometheusRule.enabled=true > "$WORK/metrics.yaml"
+grep -q 'kind: PodMonitor' "$WORK/metrics.yaml"
+grep -q 'alert: PlimsollResultsLost' "$WORK/metrics.yaml"
+
 echo "== Images"
 build() { docker build -q -f "infrastructure/docker/$1.Dockerfile" -t "$2:$TAG" . >/dev/null; }
 build api "$REGISTRY/plimsoll-api"

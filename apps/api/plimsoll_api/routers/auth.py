@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Cookie, Request, Response
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import AnonymousSession, CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
+from plimsoll_api.observability import AUTH_FAILURES
 from plimsoll_api.repositories import users as user_repo
 from plimsoll_api.security.throttle import (
     client_address,
@@ -18,6 +21,8 @@ from plimsoll_api.services.auth import AuthenticationFailed, authenticate
 from plimsoll_api.services.refresh import RefreshRejected, organization_for, revoke, rotate
 from plimsoll_contracts.auth import LoginRequest, MeResponse, TokenResponse
 from plimsoll_contracts.errors import ErrorCode
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -48,10 +53,15 @@ async def login(
     address = client_address(request)
     # Before the password is checked, so a throttled request does not take as
     # long as a real one and become a way to learn which accounts exist.
-    await refuse_if_throttled(body.email, address)
+    try:
+        await refuse_if_throttled(body.email, address)
+    except PlimsollError:
+        AUTH_FAILURES.labels(reason="throttled").inc()
+        raise
     try:
         access, refresh, ttl = await authenticate(session, body.email, body.password)
     except AuthenticationFailed as exc:
+        AUTH_FAILURES.labels(reason="password").inc()
         await record_failure(body.email, address)
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
     await record_success(body.email)
@@ -83,6 +93,9 @@ async def refresh_tokens(
             new_token, user_id, rotated_org = await rotate(session, plimsoll_refresh)
         except RefreshRejected as exc:
             rejected = exc
+            if exc.replayed:
+                AUTH_FAILURES.labels(reason="replayed").inc()
+                logger.warning("a used session token was presented again; the session is ended")
         else:
             profile = await user_repo.get_profile(session, user_id)
     if rejected is not None:

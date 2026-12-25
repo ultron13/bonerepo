@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down storage-test secrets-test workflows-test
+.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down storage-test secrets-test workflows-test alerts-test
 
 UV := uv run
 # The group that owns the Docker socket, read where it is known rather than
@@ -161,3 +161,8 @@ secrets-test:
 
 workflows-test:
 	uvx zizmor@1.33.1 .github
+
+# The alerts, on made-up numbers, by Prometheus' own tool.
+alerts-test:
+	docker run --rm -v "$(CURDIR)/infrastructure:/infrastructure:ro" --entrypoint promtool \
+		prom/prometheus:v3.17.0 test rules /infrastructure/prometheus/alerts.test.yaml
