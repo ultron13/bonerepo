@@ -13,11 +13,15 @@ Skipped when no cluster is reachable, so `make test-int` stays a single command.
 
 from __future__ import annotations
 
+import asyncio
+import os
+import shutil
+import subprocess
 import uuid
 
 import pytest
 
-from plimsoll_worker.runtime.base import GeneratorSpec
+from plimsoll_worker.runtime.base import Egress, GeneratorSpec
 from plimsoll_worker.runtime.kubernetes import KubernetesRuntime, pod_name
 
 pytestmark = pytest.mark.integration
@@ -189,3 +193,57 @@ async def client_rbac_present(api: object) -> None:
     await client.RbacAuthorizationV1Api(api.api_client).read_namespaced_role(  # type: ignore[attr-defined]
         "plim-generators", NAMESPACE
     )
+
+
+def _reaches(pod: str, address: str, port: int) -> bool:
+    connect = f"import socket; socket.create_connection(('{address}', {port}), timeout=4)"
+    asked = [shutil.which("kubectl") or "kubectl", "-n", NAMESPACE, "exec", pod, "--"]
+    return (
+        subprocess.run([*asked, "python3.12", "-c", connect], capture_output=True).returncode == 0  # noqa: S603
+    )
+
+
+async def test_two_runs_reach_their_own_targets_and_not_each_others() -> None:
+    demo, fixture = os.environ.get("DEMO_ADDRESS"), os.environ.get("FIXTURE_ADDRESS")
+    image = os.environ.get("GENERATOR_IMAGE")
+    if not (demo and fixture and image):
+        pytest.skip("needs the targets that make chart-test sets up")
+    runtime = await _runtime()
+    # Both are what the operator allows somebody to reach. Neither is everybody's.
+    runtime._permitted = [{"cidr": f"{demo}/32"}, {"cidr": f"{fixture}/32"}]
+    runs = {uuid.uuid4(): (demo, 8080), uuid.uuid4(): (fixture, 80)}
+    try:
+        for run_id, (address, _) in runs.items():
+            await runtime.provision(
+                [
+                    GeneratorSpec(
+                        run_id=run_id,
+                        ordinal=0,
+                        image=image,
+                        network="",
+                        environment={"PLIMSOLL_SLEEP_FOREVER": "1"},
+                        memory_limit="256m",
+                        cpu_limit=0.1,
+                    )
+                ]
+            )
+            await runtime.limit_egress(run_id, [], Egress([address], [], []))
+        for run_id in runs:
+            handles = await runtime.find_by_run(run_id)
+            for _ in range(60):
+                api = await runtime._core()
+                pod = await api.read_namespaced_pod(handles[0].external_ref, NAMESPACE)
+                if pod.status.phase == "Running":
+                    break
+                await asyncio.sleep(2)
+        # New rules take a moment to arrive.
+        await asyncio.sleep(5)
+        for run_id in runs:
+            for other, (address, port) in runs.items():
+                reached = await asyncio.to_thread(_reaches, pod_name(run_id, 0), address, port)
+                assert reached is (other == run_id), (address, port, reached)
+    finally:
+        for run_id in runs:
+            await runtime.teardown(await runtime.find_by_run(run_id))
+    left = await (await runtime._networking()).list_namespaced_network_policy(NAMESPACE)
+    assert not [item for item in left.items if any(str(r) in item.metadata.name for r in runs)]

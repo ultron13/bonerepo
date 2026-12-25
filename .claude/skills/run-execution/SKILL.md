@@ -10,6 +10,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 ## What must stay true
 
 - **No virtual users in the API process.**
+- **Limits before load.** `limit_egress` returns before START is sent, or the run fails and says why. It is asked again on every tick, and adds addresses without taking any away.
 - **Generators never restart.** A lost one is lost capacity: the run fails or is marked degraded, never quietly topped up.
 - **Every run ends.** Each non-terminal state needs a deadline. Ask what happens if this message never arrives.
 - **A generator's status only moves forwards.** It runs before the worker has recorded its container, and says READY once. A write that takes that back strands the run in STARTING.

@@ -337,6 +337,24 @@ signing secret, a malformed key, or any sample value from this repository.
 | `PLIMSOLL_TRUST_PROXY_HEADERS` | `true` only behind a proxy that sets `X-Forwarded-For`; otherwise callers choose their own address |
 | `PLIMSOLL_RUNS_PER_MINUTE` | Runs an organisation may start each minute. 30 |
 | `PLIMSOLL_REQUESTS_PER_MINUTE` | Requests one caller may make each minute. 1200 |
+| `PLIMSOLL_GUARD_IMAGE` | Docker only. The image of the containers that keep generators to their targets. The worker's own, unless it cannot tell which that is |
+
+## Where runs may connect
+
+Each run reaches what its organisation permits and nothing else, and does not start
+if that cannot be arranged ([ADR-0010](adr/0010-the-network-decides-where-a-run-connects.md)).
+
+| The run says | Do this |
+| --- | --- |
+| "No target is within what this cluster lets generators reach" | Widen `generators.egress` in the chart. For a Service in the cluster, also permit its pods' network as a target |
+| "The worker may not create network policies" | Upgrade the chart together with the images |
+| "The run's network limits could not be applied" (Docker) | The host's kernel needs iptables support. The rest of the message is iptables' own |
+| Connections refused at once, to a host you permitted by a suffix | Permit it by its exact name |
+
+On Kubernetes, look at one with
+`kubectl -n plimsoll-generators get networkpolicy plimsoll-run-<run id> -o yaml`. On
+Docker, `docker ps --filter label=plimsoll.guards` lists the containers that hold the
+rules. Do not remove one: the rules stay, and stop following a target that moves.
 
 ## When something stops
 

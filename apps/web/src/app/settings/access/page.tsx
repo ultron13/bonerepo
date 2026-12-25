@@ -75,6 +75,68 @@ function Targets() {
   );
 }
 
+/** Elements a plan may use although Plimsoll does not know what they do. */
+function Elements() {
+  const queries = useQueryClient();
+  const [name, setName] = useState("");
+  const policy = useQuery({
+    queryKey: ["target-policy"],
+    queryFn: () => api.get<TargetPolicy>("/api/v1/target-policy"),
+  });
+  const permitted = policy.data?.allowedElements ?? [];
+  const replace = useMutation({
+    mutationFn: (next: string[]) =>
+      api.put("/api/v1/target-policy", {
+        allowlist: policy.data?.allowlist ?? [],
+        allowedElements: next,
+      }),
+    onSuccess: () => queries.invalidateQueries({ queryKey: ["target-policy"] }),
+  });
+
+  return (
+    <Card title="Permitted plan elements">
+      <p className="mb-4 text-sm text-muted">
+        JMeter&apos;s own elements need no permission. A plugin, a program to start, or another plan
+        to load does, by the name that a refused test shows. Whatever it is, it reaches only the
+        permitted targets above.
+      </p>
+      {permitted.length > 0 ? (
+        <ul className="mb-6 divide-y divide-line">
+          {permitted.map((item) => (
+            <li key={item} className="flex items-baseline justify-between gap-4 py-2">
+              <span className="break-all font-mono text-sm text-slate-200">{item}</span>
+              <button
+                className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                aria-label={`Remove ${item}`}
+                disabled={replace.isPending}
+                onClick={() => replace.mutate(permitted.filter((other) => other !== item))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {policy.data ? (
+        <Form
+          submit="Permit element"
+          onSubmit={async () => {
+            await replace.mutateAsync([...permitted, name.trim()]);
+            setName("");
+          }}
+        >
+          <Input
+            label="Element"
+            value={name}
+            onChange={setName}
+            placeholder="kg.apc.jmeter.timers.VariableThroughputTimer"
+          />
+        </Form>
+      ) : null}
+    </Card>
+  );
+}
+
 function Secrets() {
   const queries = useQueryClient();
   const [name, setName] = useState("");
@@ -157,6 +219,7 @@ export default function AccessPage() {
         <h1 className="mt-1 text-xl font-semibold text-slate-100">Targets and secrets</h1>
       </div>
       <Targets />
+      <Elements />
       <Secrets />
     </main>
   );

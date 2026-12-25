@@ -54,6 +54,9 @@ def build_snapshot(
         "baseline": baseline,
         "targetPolicyVersion": target_policy_version,
         "allowlist": inputs.allowlist,
+        "allowedElements": inputs.allowed_elements,
+        # With the allowlist, where the run's network lets its generators go.
+        "targets": assessment.targets,
         # The pool as it was when the run was accepted. Without this the
         # image, the runtime and the sizing were read live at provision time,
         # minutes later: a pool edited in that window changed what executed,

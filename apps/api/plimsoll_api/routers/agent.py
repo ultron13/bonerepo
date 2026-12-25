@@ -151,6 +151,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         bundle_url=bundle_url,
                         bundle_sha256=snapshot.get("bundleSha256", ""),
                         allowlist=snapshot.get("allowlist", []),
+                        allowed_elements=snapshot.get("allowedElements", []),
                         variables=resolved,
                     ).model_dump_json(by_alias=True)
                 )

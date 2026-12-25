@@ -34,6 +34,8 @@ spec:
             {{- include "plimsoll.env" . | nindent 12 }}
             - name: PLIMSOLL_GENERATOR_NAMESPACE
               value: {{ .Values.generators.namespace }}
+            - name: PLIMSOLL_GENERATOR_EGRESS
+              value: {{ .Values.generators.egress | toJson | quote }}
             # The full name: generators are in another namespace.
             - name: PLIMSOLL_INTERNAL_API_URL
               value: http://{{ .Release.Name }}-api.{{ .Release.Namespace }}.svc

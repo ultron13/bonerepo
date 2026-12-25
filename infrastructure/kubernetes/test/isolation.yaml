@@ -1,6 +1,9 @@
 # Stands where a generator stands -- same namespace, label and image -- and says
 # what it can reach. NetworkPolicy is accepted by clusters that ignore it, so
 # the only way to know is to try.
+#
+# It belongs to no run, so it has no target: a run's own policy opens those, and
+# test_kubernetes_cluster.py tries that.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -32,7 +35,7 @@ spec:
           for host, port, expected in [
               ("plim-api.plimsoll.svc", 80, True),
               ("objectstore.backing.svc", 8333, True),
-              ("demo-target.backing.svc", 8080, True),
+              ("demo-target.backing.svc", 8080, False),
               ("postgres.backing.svc", 5432, False),
               ("redis.backing.svc", 6379, False),
               ("plim-web.plimsoll.svc", 80, False),

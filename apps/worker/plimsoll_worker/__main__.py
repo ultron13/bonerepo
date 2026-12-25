@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import sqlalchemy as sa
 from sqlalchemy.exc import InterfaceError, OperationalError
@@ -56,12 +57,13 @@ from plimsoll_api.services import baselines, script_repos
 from plimsoll_api.services import results as results_service
 from plimsoll_api.services.comparison import Side
 from plimsoll_api.services.sla import RuleOutcome, SlaResult, evaluate
-from plimsoll_api.storage import clear_expired, ensure_bucket, presign_get
+from plimsoll_api.storage import bundle_key, clear_expired, ensure_bucket, presign_get
 from plimsoll_contracts.agent import Command
 from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.metrics import percentile
 from plimsoll_contracts.performance_tests import SlaRuleSpec
-from plimsoll_contracts.runs import GeneratorStatus, RunStatus
+from plimsoll_contracts.runs import TERMINAL_GENERATOR_STATUSES, GeneratorStatus, RunStatus
+from plimsoll_contracts.targets import reachable
 from plimsoll_worker.bundle import BundleRef, stage
 from plimsoll_worker.events import (
     RUN_COMPLETED,
@@ -86,7 +88,7 @@ from plimsoll_worker.reconciler import (
     is_silent,
     lost_fraction,
 )
-from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec
+from plimsoll_worker.runtime.base import Egress, GeneratorHandle, GeneratorSpec, LimitsNotApplied
 from plimsoll_worker.runtime.docker import DockerRuntime
 from plimsoll_worker.runtime.kubernetes import KubernetesRuntime
 from plimsoll_worker.safety import (
@@ -174,6 +176,8 @@ class Orchestrator:
         self._bus = get_bus()
         self._judging_failures: dict[uuid.UUID, int] = {}
         self._waiting_since: dict[uuid.UUID, float] = {}
+        # The API and the object store, as a generator knows them.
+        self._control: list[str] = []
 
     def runtime(self, name: str) -> Any:
         """Built once each and kept: a client carries a connection pool, and
@@ -254,6 +258,12 @@ class Orchestrator:
         if decision is Decision.PROVISION:
             await self._provision(run, org_id, view)
         elif decision is Decision.START:
+            # Before the word to start, and not after it.
+            try:
+                await self._limit_egress(run, org_id, generators)
+            except LimitsNotApplied as exc:
+                await self._fail(run, org_id, str(exc))
+                return True
             await self._command(run.id, org_id, RunStatus.RUNNING, Command.START)
         elif decision is Decision.MARK_LOST:
             await self._mark_lost(run.id, org_id, view)
@@ -275,7 +285,34 @@ class Orchestrator:
             return True
         elif decision is Decision.FINISH:
             return await self._complete(run, org_id, view)
+        elif decision is Decision.WAIT and run.status == RunStatus.RUNNING:
+            # A target that has moved is let through at its new address. A failure
+            # here leaves the limits that were there, and is tried again.
+            with contextlib.suppress(LimitsNotApplied):
+                await self._limit_egress(run, org_id, generators)
         return False
+
+    async def _limit_egress(
+        self, run: sa.Row[Any], org_id: uuid.UUID, generators: list[sa.Row[Any]]
+    ) -> None:
+        snapshot = run.configuration_snapshot
+        # A run accepted before its targets were kept names them nowhere. What it
+        # may reach is then what its organisation permits by name.
+        hosts, networks = reachable(snapshot.get("targets") or [], snapshot.get("allowlist") or [])
+        if not self._control:
+            # Asked of the store and not of a setting: each cloud's is somewhere else.
+            store = await asyncio.to_thread(presign_get, bundle_key(run.id), seconds=60)
+            found = {urlsplit(address).hostname for address in (INTERNAL_API_URL, store)}
+            self._control = sorted(filter(None, found))
+        await (await self._runtime_for(run, org_id)).limit_egress(
+            run.id,
+            [
+                GeneratorHandle(ordinal=row.ordinal, external_ref=row.external_ref)
+                for row in generators
+                if row.external_ref and row.status not in TERMINAL_GENERATOR_STATUSES
+            ],
+            Egress(hosts=hosts, networks=networks, control=self._control),
+        )
 
     async def _provision(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> None:
         async with session_for_org(org_id) as session:

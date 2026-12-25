@@ -23,7 +23,7 @@ from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan_file
 from plimsoll_api.services import credentials, performance_tests, pools, script_repos, target_policy
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.performance_tests import WorkloadSpec
-from plimsoll_contracts.targets import judge
+from plimsoll_contracts.targets import judge, refused_elements
 from plimsoll_contracts.validation import Check, CheckStatus, PreflightReport
 
 
@@ -42,6 +42,7 @@ class PreflightInput:
     requested_users: int
     plans: list[PlanInput] = field(default_factory=list)
     allowlist: list[str] = field(default_factory=list)
+    allowed_elements: list[str] = field(default_factory=list)
     # Variable name -> stored value, for every VARIABLE credential in the
     # organisation. Values are used to resolve a target host and nothing else.
     variables: dict[str, str] = field(default_factory=dict)
@@ -95,6 +96,7 @@ async def gather(
         requested_users=configuration.virtual_users,
         plans=plans,
         allowlist=list(policy.allowlist) if policy is not None else [],
+        allowed_elements=list(policy.allowed_elements) if policy is not None else [],
         variables=await credentials.variables(session),
         free_capacity=free_capacity,
     )
@@ -180,6 +182,23 @@ def _targets_check(summaries: list[PlanSummary], inputs: PreflightInput, *, bloc
     return _passed("TARGET_ALLOWED", "Permitted by the target policy: " + ", ".join(allowed))
 
 
+def _elements_check(
+    summaries: list[PlanSummary], inputs: PreflightInput, *, blocked: bool
+) -> Check:
+    refused = sorted(
+        {said for item in summaries for said in refused_elements(item, inputs.allowed_elements)}
+    )
+    if refused:
+        return _failed(
+            "PLAN_ELEMENTS",
+            "; ".join(refused) + ". An administrator can permit one by name, under Targets "
+            "and secrets.",
+        )
+    if blocked or not summaries:
+        return _skipped("PLAN_ELEMENTS", "Not attempted: not every plan was read.")
+    return _passed("PLAN_ELEMENTS", "Made only of elements that are known or permitted.")
+
+
 def _workload_check(summaries: list[PlanSummary], *, blocked: bool) -> Check:
     problems = [problem for summary in summaries for problem in summary.workload_problems]
     if problems:
@@ -217,6 +236,8 @@ class Assessment:
     # The stored variables each plan reads. A generator is sent these and no
     # others: it runs a stranger's plan, and the rest are none of its business.
     variables: dict[int, list[str]] = field(default_factory=dict)
+    # The hosts the plans name, as they were when that was permitted.
+    targets: list[str] = field(default_factory=list)
 
 
 async def assess(inputs: PreflightInput) -> Assessment:
@@ -269,6 +290,7 @@ async def assess(inputs: PreflightInput) -> Assessment:
     checks.append(_workload_check(summaries, blocked=blocked))
     checks.append(_variables_check(summaries, inputs, blocked=blocked))
     checks.append(_targets_check(summaries, inputs, blocked=blocked))
+    checks.append(_elements_check(summaries, inputs, blocked=blocked))
     checks.append(_capacity_check(inputs))
 
     report = PreflightReport(
@@ -278,6 +300,13 @@ async def assess(inputs: PreflightInput) -> Assessment:
         report=report,
         resolved=resolved,
         variables={index: summary.variables for index, summary in read.items()},
+        targets=sorted(
+            {
+                host
+                for summary in summaries
+                for host in judge(summary, inputs.variables, inputs.allowlist).allowed
+            }
+        ),
     )
 
 

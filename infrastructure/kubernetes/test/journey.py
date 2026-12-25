@@ -38,7 +38,9 @@ def main(base_url: str) -> int:
     signed_in = call("POST", "auth/login", email=email, password=created["adminTemporaryPassword"])
     client.headers["Authorization"] = f"Bearer {signed_in['accessToken']}"
 
-    call("PUT", "target-policy", allowlist=["demo-target"])
+    # The Service's name, and the pod's address behind it: a cluster's network sees
+    # only the second.
+    call("PUT", "target-policy", allowlist=["demo-target", f"{os.environ['DEMO_ADDRESS']}/32"])
     for name, secret in (("API_HOST", "demo-target"), ("API_TOKEN", "not-a-real-token")):
         call("POST", "credentials", name=name, kind="VARIABLE", secret=secret)
     pool = call(

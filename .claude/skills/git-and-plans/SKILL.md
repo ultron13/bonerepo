@@ -23,3 +23,4 @@ description: "Change how Plimsoll reads script repositories, resolves Git refs, 
 - Parse XML safely, and limit its size.
 
 A parser change needs a real plan fixture in the tests, not only a fragment.
+- Elements are matched by JMeter's saved name, short or full (`element_name`). The lists in `elements.py` come from its `saveservice.properties`; go through them again with each JMeter version.

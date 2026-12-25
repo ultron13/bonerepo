@@ -315,6 +315,7 @@ export interface Credential {
 export interface TargetPolicy {
   version: number;
   allowlist: string[];
+  allowedElements: string[];
 }
 
 export interface ApiKey {

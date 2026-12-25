@@ -101,10 +101,12 @@ kubectl -n plimsoll create secret generic plimsoll \
 
 echo "== Install"
 address() { kubectl -n backing get pod "$1" -o jsonpath='{.status.podIP}'; }
+DEMO_ADDRESS="$(address demo-target)" FIXTURE_ADDRESS="$(address script-fixture)"
+export DEMO_ADDRESS FIXTURE_ADDRESS GENERATOR_IMAGE="$REGISTRY/plimsoll-generator:$TAG"
 helm install plim "$CHART" -n plimsoll --set image.tag="$TAG" \
   --set config.gitAllowedHosts=script-fixture.backing.svc \
   --set "generators.objectStoreEgress[0].cidr=$(address objectstore)/32" \
-  --set "generators.egress[0].cidr=$(address demo-target)/32" \
+  --set "generators.egress[0].cidr=$DEMO_ADDRESS/32" \
   --wait --timeout 6m
 # The demo plan names its target "demo-target", so both namespaces that look
 # the name up have to be able to.

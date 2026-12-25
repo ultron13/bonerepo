@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 from jmeter_plans import http, plan, user_defined
 
+from plimsoll_contracts.elements import CONTAINED, element_name
 from plimsoll_contracts.jmx import PlanParseError, parse_plan, parse_plan_file
+from plimsoll_contracts.targets import reachable, refused_elements
 
 CSV = (
     '<CSVDataSet testclass="CSVDataSet" testname="Users">'
@@ -95,10 +97,77 @@ def test_every_set_of_defaults_is_checked() -> None:
     assert _hosts(plan(http(""), defaults)) == ["first.example", "second.example"]
 
 
-def test_scripts_and_unknown_samplers_are_named() -> None:
-    script = '<JSR223Sampler testclass="JSR223Sampler" testname="Sneaky"/><hashTree/>'
-    exotic = '<KafkaSampler testclass="com.acme.KafkaSampler" testname="Topic"/><hashTree/>'
-    assert [item.name for item in parse_plan(plan(script + exotic)).risky] == ["Sneaky", "Topic"]
+def _elements(*names: str) -> str:
+    return "".join(f'<{n} testclass="{n}" testname="Odd"/><hashTree/>' for n in names)
+
+
+def test_what_goes_somewhere_the_plan_does_not_say_is_named() -> None:
+    found = parse_plan(plan(_elements("JSR223Sampler", "JDBCDataSource", "BackendListener")))
+    assert {item.testclass for item in found.risky} == {
+        "JSR223Sampler",
+        "JDBCDataSource",
+        "BackendListener",
+    }
+    assert found.refused == []
+    # A script in a field that looks like a value.
+    field = http().replace("demo-target", "demo-target${__groovy(1)}")
+    assert [item.name for item in parse_plan(plan(field)).risky] == ["__groovy"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["com.acme.KafkaSampler", "SystemSampler", "IncludeController", "SomethingNew"],
+)
+def test_what_nobody_has_looked_at_needs_permission_by_name(name: str) -> None:
+    summary = parse_plan(plan(http() + _elements(name)))
+    assert [item.testclass for item in summary.refused] == [name]
+    assert len(refused_elements(summary, [])) == 1
+    assert "'Odd'" in refused_elements(summary, [])[0]
+    assert refused_elements(summary, ["Another"]) != []
+    assert refused_elements(summary, [name]) == []
+
+
+def test_an_ordinary_plan_needs_no_permission() -> None:
+    ordinary = _elements(
+        "TransactionController", "CookieManager", "CSVDataSet", "ConstantTimer",
+        "JSONPostProcessor", "ResponseAssertion", "ResultCollector", "DebugSampler",
+    )  # fmt: skip
+    summary = parse_plan(plan(http() + ordinary))
+    assert (summary.refused, summary.risky) == ([], [])
+
+
+def test_a_class_is_the_same_by_its_full_name() -> None:
+    full = "org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy"
+    text = plan(
+        http("other.example").replace('testclass="HTTPSamplerProxy"', f'testclass="{full}"')
+    )
+    assert "other.example" in _hosts(text)
+    assert parse_plan(text).refused == []
+    assert element_name("org.apache.jmeter.protocol.jdbc.config.DataSourceElement") in CONTAINED
+
+
+def test_defaults_and_fixed_addresses_are_hosts_too() -> None:
+    defaults = (
+        '<ConfigTestElement testclass="ConfigTestElement">'
+        '<stringProp name="TCPSampler.server">tcp.example</stringProp>'
+        "</ConfigTestElement><hashTree/>"
+        '<DNSCacheManager testclass="DNSCacheManager">'
+        '<collectionProp name="DNSCacheManager.hosts">'
+        '<elementProp name="demo-target" elementType="StaticHost">'
+        '<stringProp name="StaticHost.Address">203.0.113.9</stringProp></elementProp>'
+        "</collectionProp></DNSCacheManager><hashTree/>"
+    )
+    assert set(_hosts(plan(http(), defaults))) == {"demo-target", "tcp.example", "203.0.113.9"}
+
+
+def test_what_the_network_is_told() -> None:
+    hosts, networks = reachable(
+        ["shop.example.com", "203.0.113.7"],
+        [".example.com", "Login.Example.org", "10.20.0.0/16", "localhost"],
+    )
+    # A suffix cannot be listed, and a blocked name is never let through.
+    assert hosts == ["203.0.113.7", "login.example.org", "shop.example.com"]
+    assert networks == ["10.20.0.0/16"]
 
 
 def test_a_plan_that_ignores_the_workload_says_so() -> None:

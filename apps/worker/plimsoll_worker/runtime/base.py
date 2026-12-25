@@ -37,6 +37,23 @@ class GeneratorState:
     exit_code: int | None = None
 
 
+@dataclass(frozen=True)
+class Egress:
+    """Where one run's generators may connect, besides back to the control plane."""
+
+    # Names or addresses. Looked up where the generators are, and again while they
+    # run: a load balancer that grows under load is at new addresses.
+    hosts: list[str]
+    # CIDRs.
+    networks: list[str]
+    # The API and the object store, as the generators know them.
+    control: list[str]
+
+
+class LimitsNotApplied(Exception):
+    """The run must not start. The message is for whoever started it."""
+
+
 class GeneratorRuntime(Protocol):
     async def provision(self, specs: list[GeneratorSpec]) -> list[GeneratorHandle]: ...
 
@@ -50,5 +67,15 @@ class GeneratorRuntime(Protocol):
         ...
 
     async def status(self, handles: list[GeneratorHandle]) -> list[GeneratorState]: ...
+
+    async def limit_egress(
+        self, run_id: uuid.UUID, handles: list[GeneratorHandle], egress: Egress
+    ) -> None:
+        """Let these generators connect to that and to nothing else.
+
+        In place when this returns, which is before the run is told to start. Asked
+        again on every tick while it runs, so asking twice costs next to nothing.
+        """
+        ...
 
     async def teardown(self, handles: list[GeneratorHandle]) -> None: ...

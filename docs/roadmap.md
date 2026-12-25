@@ -72,23 +72,15 @@ Built, and in a release or on its way into the next:
       storage (0.1.3)
 - [x] No measurement is lost with several workers, and a run says when one is missing
 - [x] Baselines and comparison, tolerant of ordinary noise between runs
+- [x] Limits on where a run can connect, made by the network
+  ([ADR-0010](adr/0010-the-network-decides-where-a-run-connects.md))
 
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. Limits on where a run can connect, made by the network** (architect, SecOps)
-*As a platform owner, I know that a test reaches what its organisation allowed and
-nothing else, whatever is inside the plan.*
-
-- Two runs at once each reach their own target and not the other's, on Kubernetes and
-  on Docker
-- A plan with a kind of element nobody has classified is refused before it starts, and
-  again by the generator
-- An administrator can allow a named kind of element, and doing so is audited
-
-**2. Security events that can be seen** (SecOps, DevOps)
+**1. Security events that can be seen** (SecOps, DevOps)
 *As a security team, we notice an attack, and see who did what.*
 
 - A failed sign-in, a throttled caller, a replayed session and a refused target each
@@ -96,7 +88,7 @@ nothing else, whatever is inside the plan.*
 - What an API key did names the key
 - A receiver that is away for an hour misses nothing
 
-**3. Say when the generators were the limit** (performance)
+**2. Say when the generators were the limit** (performance)
 *As a release owner, I do not blame the application for a generator that was
 overloaded.*
 
@@ -104,27 +96,27 @@ overloaded.*
 - A healthy run at the same load is not affected
 - A generator whose clock is wrong is corrected or flagged
 
-**4. The steady part of a run** (performance)
+**3. The steady part of a run** (performance)
 *As a performance engineer, I judge the load I asked for and not the climb to it.*
 
 - Limits and baselines use what was measured after the ramp, and the page says so
 - Both figures are shown
 
-**5. Charts** (developer, performance)
+**4. Charts** (developer, performance)
 *As an engineer, I see when it went wrong, not only that it did.*
 
 - Response times, errors, throughput and active users over time, live and afterwards
 - Reloading during a run keeps what was already drawn
 - An eight-hour run opens in under three seconds
 
-**6. Data that is not shared by accident** (developer)
+**5. Data that is not shared by accident** (developer)
 *As a tester, every virtual user has its own account.*
 
 - A file split over three generators gives each different rows, and all of them
 - "Unique" refuses to start with fewer rows than users
 - A setting that is not supported is refused, never ignored
 
-**7. Load shapes** (developer, performance)
+**6. Load shapes** (developer, performance)
 *As a tester, I ask for fifty requests a second, or steps, or a spike.*
 
 - A target that stalls for ten seconds is still sent fifty a second, and the 99th

@@ -11,6 +11,12 @@ blocking the loop that is also serving heartbeats.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
+import logging
+import os
+import socket
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -19,7 +25,15 @@ import docker
 from docker.errors import DockerException, ImageNotFound, NotFound
 from docker.types import LogConfig
 
-from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec, GeneratorState
+from plimsoll_api.config import get_settings
+from plimsoll_worker.guard import READY
+from plimsoll_worker.runtime.base import (
+    Egress,
+    GeneratorHandle,
+    GeneratorSpec,
+    GeneratorState,
+    LimitsNotApplied,
+)
 
 # Room for the JVM heap the agent asks for -- one gigabyte by default -- plus
 # JMeter's own overhead and the sample buffer, with headroom. A pool driving
@@ -29,13 +43,19 @@ DEFAULT_MEMORY_LIMIT = "2g"
 DEFAULT_CPU_LIMIT = 2.0
 PIDS_LIMIT = 16_384
 
+logger = logging.getLogger("plimsoll.worker")
+
 RUN_LABEL = "plimsoll.run"
 ORDINAL_LABEL = "plimsoll.ordinal"
+# On the container that keeps a generator to its targets: which one.
+GUARD_LABEL = "plimsoll.guards"
+GUARD_SECONDS = 60
 
 
 class DockerRuntime:
     def __init__(self) -> None:
         self._client = docker.from_env()
+        self._guarded: set[uuid.UUID] = set()
 
     def _create(self, spec: GeneratorSpec) -> str:
         container = self._client.containers.run(
@@ -169,7 +189,90 @@ class DockerRuntime:
     async def status(self, handles: list[GeneratorHandle]) -> list[GeneratorState]:
         return [await asyncio.to_thread(self._inspect, handle) for handle in handles]
 
+    def _guard_image(self) -> str:
+        """This worker's own, which has what the guard needs and no stranger built."""
+        if named := os.environ.get("PLIMSOLL_GUARD_IMAGE"):
+            return named
+        try:
+            return str(self._client.containers.get(socket.gethostname()).attrs["Image"])
+        except (DockerException, KeyError) as exc:
+            raise LimitsNotApplied(
+                "The worker cannot tell which image it runs from. Set PLIMSOLL_GUARD_IMAGE to it."
+            ) from exc
+
+    def _guards_of(self, generator: str) -> list[Any]:
+        return list(
+            self._client.containers.list(all=True, filters={"label": f"{GUARD_LABEL}={generator}"})
+        )
+
+    def _guard(self, handle: GeneratorHandle, image: str, asked: str) -> None:
+        # One left by a worker that died, or by a try that failed: replaced, and the
+        # rules it made stay until the new one's.
+        for old in self._guards_of(handle.external_ref):
+            old.remove(force=True)
+        guard = self._client.containers.run(
+            image,
+            ["python", "-m", "plimsoll_worker.guard"],
+            detach=True,
+            network_mode=f"container:{handle.external_ref}",
+            environment={"PLIMSOLL_GUARD": asked},
+            labels={GUARD_LABEL: handle.external_ref},
+            # Changing this one network's rules, and nothing else at all.
+            user="0",
+            cap_drop=["ALL"],
+            cap_add=["NET_ADMIN"],
+            security_opt=["no-new-privileges"],
+            read_only=True,
+            tmpfs={"/run": "size=1m"},
+            mem_limit="128m",
+            pids_limit=32,
+            restart_policy=cast("Any", {"Name": "no"}),
+            log_config=LogConfig(type=LogConfig.types.JSON, config={"max-size": "1m"}),
+        )
+        deadline = time.monotonic() + GUARD_SECONDS
+        while time.monotonic() < deadline:
+            guard.reload()
+            said = guard.logs().decode(errors="replace").strip()
+            if READY in said.splitlines():
+                return
+            if guard.status in ("exited", "dead"):
+                raise LimitsNotApplied(
+                    "The run's network limits could not be applied: "
+                    + (said.splitlines()[-1][:300] if said else "the guard ended without a word.")
+                )
+            time.sleep(0.2)
+        raise LimitsNotApplied("The run's network limits took too long to apply.")
+
+    async def limit_egress(
+        self, run_id: uuid.UUID, handles: list[GeneratorHandle], egress: Egress
+    ) -> None:
+        # Once: the guard goes on looking names up by itself.
+        if run_id in self._guarded:
+            return
+        if not get_settings().generator_network_limits:
+            logger.warning(
+                "run %s may connect anywhere: PLIMSOLL_GENERATOR_NETWORK_LIMITS is off", run_id
+            )
+            self._guarded.add(run_id)
+            return
+        asked = json.dumps(
+            {"hosts": egress.hosts, "networks": egress.networks, "control": egress.control}
+        )
+        try:
+            image = await asyncio.to_thread(self._guard_image)
+            await asyncio.gather(
+                *(asyncio.to_thread(self._guard, handle, image, asked) for handle in handles)
+            )
+        except DockerException as exc:
+            raise LimitsNotApplied(
+                f"The run's network limits could not be applied: {str(exc)[:300]}"
+            ) from exc
+        self._guarded.add(run_id)
+
     def _remove(self, handle: GeneratorHandle) -> None:
+        for guard in self._guards_of(handle.external_ref):
+            with contextlib.suppress(DockerException):
+                guard.remove(force=True)
         try:
             self._client.containers.get(handle.external_ref).remove(force=True)
         except (NotFound, DockerException):

@@ -11,7 +11,7 @@ import ipaddress
 import socket
 
 from plimsoll_contracts.jmx import PlanSummary
-from plimsoll_contracts.targets import is_blocked, judge
+from plimsoll_contracts.targets import is_blocked, judge, refused_elements
 
 
 class TargetRefused(Exception):
@@ -19,7 +19,11 @@ class TargetRefused(Exception):
 
 
 def refuse_disallowed(
-    summary: PlanSummary, *, allowlist: list[str], variables: dict[str, str]
+    summary: PlanSummary,
+    *,
+    allowlist: list[str],
+    variables: dict[str, str],
+    allowed_elements: list[str] | None = None,
 ) -> list[str]:
     """Raises rather than reporting: this is the last gate before traffic.
     Returns the hosts that passed."""
@@ -31,6 +35,8 @@ def refuse_disallowed(
             "These targets are not permitted by the organisation's policy: "
             + (", ".join(refused) or "the plan names no target")
         )
+    if refused := refused_elements(summary, allowed_elements or []):
+        raise TargetRefused("These elements are not permitted: " + "; ".join(refused) + ".")
     return verdict.allowed
 
 
