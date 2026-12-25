@@ -12,7 +12,8 @@ import logging
 import os
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from plimsoll_agent.errors import ErrorFolder
 from plimsoll_agent.execution import execute
 from plimsoll_agent.jtl import JtlReader
 from plimsoll_agent.plan import prepare
+from plimsoll_agent.scrub import Scrubber
 from plimsoll_agent.targets import TargetRefused, refuse_blocked_addresses, refuse_disallowed
 from plimsoll_contracts.agent import AgentState, Command
 from plimsoll_contracts.jmx import PlanParseError, parse_plan_file
@@ -54,25 +56,36 @@ def _files_in(directory: Path) -> list[Path]:
     return sorted(path for path in directory.iterdir() if path.is_file())
 
 
-async def _chunks(path: Path) -> AsyncIterator[bytes]:
+def _read(path: Path) -> Iterator[bytes]:
+    with path.open("rb") as handle:
+        while chunk := handle.read(UPLOAD_CHUNK_BYTES):
+            yield chunk
+
+
+async def _chunks(path: Path, scrubber: Scrubber) -> AsyncIterator[bytes]:
     """Read off the loop and never whole: a JTL can be larger than the memory
     this container was given."""
-    handle = await asyncio.to_thread(path.open, "rb")
-    try:
-        while chunk := await asyncio.to_thread(handle.read, UPLOAD_CHUNK_BYTES):
-            yield chunk
-    finally:
-        await asyncio.to_thread(handle.close)
+    chunks = scrubber.stream(_read(path))
+    while (chunk := await asyncio.to_thread(next, chunks, None)) is not None:
+        yield chunk
 
 
-async def upload_artifacts(link: Link, directory: Path) -> list[str]:
+def _size(path: Path, scrubber: Scrubber) -> int:
+    """How long it will be once scrubbed. Found by doing it: a cleaned copy
+    could need more room than the container was given."""
+    if not scrubber:
+        return path.stat().st_size
+    return sum(len(chunk) for chunk in scrubber.stream(_read(path)))
+
+
+async def upload_artifacts(link: Link, directory: Path, scrubber: Scrubber) -> list[str]:
     """Returns what could not be uploaded. That is a warning, not a lost run:
     the load happened, and refusing to record it because a log did not transfer
     would destroy more than it protects.
     """
     failed: list[str] = []
     for path in await asyncio.to_thread(_files_in, directory):
-        size = (await asyncio.to_thread(path.stat)).st_size
+        size = await asyncio.to_thread(_size, path, scrubber)
         for attempt in range(UPLOAD_ATTEMPTS):
             # A fresh link each time: they expire, and a long upload may be why.
             url = await link.artifact_url(path.name)
@@ -82,7 +95,7 @@ async def upload_artifacts(link: Link, directory: Path) -> list[str]:
                 async with httpx.AsyncClient(timeout=300) as client:
                     response = await client.put(
                         url,
-                        content=_chunks(path),
+                        content=_chunks(path, scrubber),
                         # Object stores refuse a body whose length they are not
                         # told, and a stream does not announce its own.
                         headers={"Content-Length": str(size)},
@@ -116,6 +129,7 @@ async def _fold_while_running(
     faults: ErrorFolder,
     results: Path,
     finished: asyncio.Event,
+    scrubber: Scrubber,
 ) -> None:
     """Tail the JTL beside JMeter and ship each window as it closes.
 
@@ -129,7 +143,7 @@ async def _fold_while_running(
     def absorb(text: str) -> None:
         for sample in reader.feed(text):
             folder.record(sample)
-            faults.record(sample)
+            faults.record(replace(sample, message=scrubber.text(sample.message)))
 
     try:
         while True:
@@ -155,7 +169,7 @@ async def _fold_while_running(
             await asyncio.to_thread(handle.close)
 
 
-async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[str, str]]:
+async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[str, str], Scrubber]:
     """Fetch the bundle and refuse anything the policy does not permit.
 
     Both happen before a single request leaves this container.
@@ -183,11 +197,15 @@ async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[s
     )
     await asyncio.to_thread(refuse_blocked_addresses, hosts)
     runnable = await asyncio.to_thread(prepare, plan_file, summary.undefined)
-    return runnable, variables
+    return runnable, variables, Scrubber(variables, known=hosts)
 
 
 async def _generate(
-    link: Link, registered: dict[str, Any], plan_file: Path, variables: dict[str, str]
+    link: Link,
+    registered: dict[str, Any],
+    plan_file: Path,
+    variables: dict[str, str],
+    scrubber: Scrubber,
 ) -> Outcome:
     finished = asyncio.Event()
     folding = asyncio.create_task(
@@ -199,6 +217,7 @@ async def _generate(
             ErrorFolder(),
             OUTPUT / RESULTS_NAME,
             finished,
+            scrubber,
         )
     )
     try:
@@ -247,7 +266,7 @@ async def run_agent() -> int:
             return 1
 
         try:
-            plan_file, variables = await _prepare(link, registered)
+            plan_file, variables, scrubber = await _prepare(link, registered)
         except (BundleError, TargetRefused) as exc:
             # Refused before any traffic is generated, and said out loud: an
             # operator has to know which target or which digest was wrong.
@@ -259,10 +278,10 @@ async def run_agent() -> int:
 
         await link.report(AgentState.RUNNING)
         try:
-            outcome = await _generate(link, registered, plan_file, variables)
+            outcome = await _generate(link, registered, plan_file, variables, scrubber)
         except OSError as exc:
             return await _conclude(link, AgentState.FAILED, f"JMeter could not be started: {exc}")
-        missing = await upload_artifacts(link, OUTPUT)
+        missing = await upload_artifacts(link, OUTPUT, scrubber)
         if outcome is not Outcome.COMPLETED:
             return await _conclude(
                 link, AgentState.FAILED, "JMeter exited with an error; see jmeter.log."

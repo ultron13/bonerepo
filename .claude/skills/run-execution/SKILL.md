@@ -34,4 +34,6 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 
 `runtime/docker.py` and `runtime/kubernetes.py` implement `runtime/base.py`. Change both or explain why not. Containers drop every capability, set no-new-privileges, and have CPU, memory and process limits. A pod gets no service-account token. Names derive from run and ordinal, so a repeated create collides instead of doubling the load.
 
+Stored values reach JMeter through a pipe (`private_input`), never `-J`: JMeter logs every `-J` with its value, and the log is an artifact. Anything new that leaves a generator as text goes through `scrub.py` first.
+
 An agent is outside the trust boundary. Take the organisation and run from its token, never from a frame, and never give it a database, Redis or object-store credential.
