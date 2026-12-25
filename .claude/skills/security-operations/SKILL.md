@@ -1,0 +1,32 @@
+---
+name: security-operations
+description: "Work as Plimsoll's SecOps: security events, alerts, audit trail and SIEM feed, incident response, a leaked key, a vulnerability report, dependency or workflow scanning, or the supply chain of a release."
+---
+
+# Seeing it, and answering
+
+`security-review` is about not letting it happen. This is about noticing and answering.
+
+## Events
+
+- A refusal is an event as much as a change: a failed sign-in, a throttled caller, a refused target, a replayed refresh token.
+- Log it, count it, and audit it when it has an organisation. Write the audit row in its own transaction if the request is about to be rolled back.
+- Never put an email, address, token or run id in a metric label. Say who by id, and for a key by the key's id.
+- An event nobody can receive is not detection. A new one gets a line in `docs/operations.md` saying what to do about it.
+
+## Incidents
+
+1. **Stop load first**, if any is going where it should not: cancel the runs, then block the generators' way out.
+2. **Leaked key:** revoke it, read what it did in `GET /api/v1/audit-logs`, cancel its runs, issue a narrower one that expires, find the leak.
+3. **Unauthorised target:** keep the run's snapshot, commit and logs, tell the owner of that system, add the case to the policy's tests.
+4. **Vulnerable dependency:** is it reachable? Patch, release, publish an advisory. An exception has an owner and an end date.
+5. **A release that is not ours, or signing misused:** disable the workflow, revoke tokens, name the bad digests, publish a new version. Never overwrite one.
+6. Never delete evidence. Afterwards, a test that would have caught it.
+
+## Supply chain
+
+- Actions by commit hash, images and jars by checksum. Workflow tokens read only, except the job that publishes. `docs/releasing.md` has the rest.
+- One scanner for one job; `docs/tools.md` says which.
+- A report from outside arrives through GitHub's private reporting. Check that it is switched on.
+- **This repository is public.** An unfixed hole is told to the owner privately. It does not go in an issue, a pull request, a commit message or a skill until the fix is out.
+- Scan and attack only the local stack.

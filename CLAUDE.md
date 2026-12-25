@@ -31,7 +31,7 @@ images/
   demo-target/    Sample system under test for the seeded demo
 examples/         Pipelines and dashboards to copy
 infrastructure/
-  docker/ kubernetes/ terraform/
+  docker/ kubernetes/ postgres/ grafana/ jenkins/ storage/
 docs/
   architecture/   The specification
   adr/            Architecture decision records
@@ -62,6 +62,7 @@ Docker installed. Treat anything that breaks that as a release blocker.
 
 `.claude/skills/` holds one skill per kind of work here. Use the one that fits
 before starting, and update it in the same commit when a change makes it wrong.
+`docs/team.md` says which role asks what, and what done means.
 
 ## Conventions
 

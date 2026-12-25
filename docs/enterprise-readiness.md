@@ -467,17 +467,11 @@ the change, then the gates.
 Written plainly, because a list of everything that is done and nothing that is
 not would be the least useful part of this document.
 
-**A load test has never run end to end on Kubernetes.** The chart applies to a
-real API server, the runtime creates, sizes, finds and removes pods on one,
-and the RBAC boundary is asserted by asking the cluster. What has not happened
-is a run going all the way through on a cluster, because that needs the
-generator image on the nodes. The launcher is verified; the journey through it
-is not, and the probe paths that shipped wrong are a reminder of the
-difference between a manifest that applies and a deployment that works.
+**No real traffic has run through Kubernetes.** CI installs the chart on a throwaway
+cluster and completes a load test through it on every change, with a handful of users.
 
-**`infrastructure/terraform` is empty.** The Helm chart installs the control
-plane; nothing here provisions the cluster, the database, or the object store
-underneath it.
+**Nothing here provisions** the cluster, the database, or the object store. The Helm
+chart installs the control plane onto what you have.
 
 **`PROJECT_ADMIN` from the data model does not exist.** Organisation roles run
 from `VIEWER` to `ORG_ADMIN`; project-scoped roles need a project resolved on
