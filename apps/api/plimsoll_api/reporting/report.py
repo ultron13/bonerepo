@@ -10,7 +10,6 @@ escapes them all, and whatever sets the page may fetch nothing.
 
 from __future__ import annotations
 
-import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -32,10 +31,6 @@ from plimsoll_api.services import runs as runs_service
 from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.results import RunMetricsResponse
-
-# Each says every step it takes, and what of a style sheet it does not know.
-for _noisy in ("weasyprint", "weasyprint.progress", "fontTools"):
-    logging.getLogger(_noisy).setLevel(logging.ERROR)
 
 # What fits on a page and is read. The rest is on the run's page.
 MOST_ERRORS = 10

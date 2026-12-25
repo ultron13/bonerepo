@@ -1,5 +1,7 @@
 """The page people without an account are sent."""
 
+import subprocess
+import sys
 import uuid
 from typing import Any
 
@@ -84,3 +86,14 @@ def test_a_run_that_measured_nothing_still_has_a_report() -> None:
     html = as_html(_facts(results=None, rules=[], targets=[], what="could not run"))
     assert "could not run" in html
     assert "Results" not in html
+
+
+def test_loading_the_api_prints_nothing() -> None:
+    """`make contracts` reads what a program that imports it prints."""
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import plimsoll_api.main"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert loaded.stdout == ""
