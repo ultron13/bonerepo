@@ -77,6 +77,9 @@ class TestRun(Base):
     status: Mapped[str] = mapped_column(String(50), nullable=False)
     # UI | API | SCHEDULE | WEBHOOK
     trigger_source: Mapped[str] = mapped_column(String(50), nullable=False)
+    # The schedule, and which of its times: unique together, in migration 0022.
+    schedule_id: Mapped[uuid.UUID | None] = mapped_column(PgUUID(as_uuid=True), nullable=True)
+    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     initiated_by: Mapped[uuid.UUID | None] = mapped_column(

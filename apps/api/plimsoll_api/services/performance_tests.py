@@ -131,6 +131,17 @@ async def require(session: AsyncSession, test_id: uuid.UUID) -> TestDocument:
     return await _document(session, row)
 
 
+async def require_live(session: AsyncSession, test_id: uuid.UUID) -> TestDocument:
+    """One that may still be run. Deleting keeps the row, for the sake of its runs."""
+    document = await require(session, test_id)
+    project = await projects_service.require(session, document.row.project_id)
+    if document.row.status == "ARCHIVED":
+        raise PlimsollError(ErrorCode.NOT_FOUND, "This test was deleted.")
+    if project.status == "ARCHIVED":
+        raise PlimsollError(ErrorCode.NOT_FOUND, "The project of this test was deleted.")
+    return document
+
+
 async def update(
     session: AsyncSession, principal: AccessClaims, test_id: uuid.UUID, body: TestUpdate
 ) -> TestDocument:

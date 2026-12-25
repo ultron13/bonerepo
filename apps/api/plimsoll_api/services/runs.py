@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +20,15 @@ from plimsoll_contracts.performance_tests import WorkloadSpec
 from plimsoll_contracts.runs import TERMINAL_RUN_STATUSES, RunStatus
 
 TRIGGER_API = "API"
+TRIGGER_SCHEDULE = "SCHEDULE"
+
+
+@dataclass(frozen=True)
+class Scheduled:
+    """Which schedule, and which of its times. There is one run for the two."""
+
+    schedule_id: uuid.UUID
+    due: datetime
 
 
 def build_snapshot(
@@ -78,6 +89,7 @@ async def create(
     principal: AccessClaims,
     test_id: uuid.UUID,
     snapshot: dict[str, Any],
+    scheduled: Scheduled | None = None,
 ) -> Any:
     test = await tests_repo.get(session, test_id)
     if test is None:
@@ -91,7 +103,9 @@ async def create(
         test_id=test_id,
         run_number=run_number,
         initiated_by=principal.user_id,
-        trigger_source=TRIGGER_API,
+        trigger_source=TRIGGER_SCHEDULE if scheduled else TRIGGER_API,
+        schedule_id=scheduled.schedule_id if scheduled else None,
+        scheduled_for=scheduled.due if scheduled else None,
         snapshot=snapshot,
     )
     await repo.insert_generators(
@@ -111,6 +125,7 @@ async def create(
             "runNumber": run_number,
             "generators": len(snapshot["generators"]),
             "commits": [plan["commitSha"] for plan in snapshot["plans"]],
+            **({"scheduleId": str(scheduled.schedule_id)} if scheduled else {}),
         },
     )
     return row

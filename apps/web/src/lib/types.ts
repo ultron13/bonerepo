@@ -102,6 +102,23 @@ export interface PerformanceTest {
   version: number;
 }
 
+export interface Schedule {
+  id: string;
+  testId: string;
+  /** Null when it is for one moment only, which `at` is. */
+  cron: string | null;
+  at: string | null;
+  timezone: string;
+  enabled: boolean;
+  /** The next few. The first may have passed, while it is being tried again. */
+  upcoming: string[];
+  runsAs: string;
+  lastRunId: string | null;
+  /** Why the last one did not start, or null if it did. */
+  lastError: string | null;
+  lastErrorAt: string | null;
+}
+
 export interface GeneratorView {
   ordinal: number;
   status: string;

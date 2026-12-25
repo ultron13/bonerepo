@@ -63,14 +63,18 @@ async def insert(
     initiated_by: uuid.UUID | None,
     trigger_source: str,
     snapshot: dict[str, Any],
+    schedule_id: uuid.UUID | None = None,
+    scheduled_for: datetime | None = None,
 ) -> sa.Row[Any]:
     return (
         await session.execute(
             sa.text(
                 "INSERT INTO test_runs "
                 "(id, organization_id, project_id, performance_test_id, run_number, status, "
-                " trigger_source, initiated_by, configuration_snapshot) "
+                " trigger_source, initiated_by, schedule_id, scheduled_for, "
+                " configuration_snapshot) "
                 "VALUES (:id, :org, :project, :test, :number, 'QUEUED', :trigger, :by, "
+                "        CAST(:schedule AS uuid), CAST(:due AS timestamptz), "
                 "        CAST(:snapshot AS jsonb)) " + _RETURNING
             ),
             {
@@ -81,6 +85,8 @@ async def insert(
                 "number": run_number,
                 "trigger": trigger_source,
                 "by": initiated_by,
+                "schedule": schedule_id,
+                "due": scheduled_for,
                 "snapshot": json.dumps(snapshot),
             },
         )

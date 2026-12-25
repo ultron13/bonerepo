@@ -80,6 +80,7 @@ def create_app() -> FastAPI:
         pools,
         projects,
         runs,
+        schedules,
         script_repos,
         target_policy,
         users,
@@ -104,6 +105,7 @@ def create_app() -> FastAPI:
     app.include_router(target_policy.router)
     app.include_router(script_repos.router)
     app.include_router(performance_tests.router)
+    app.include_router(schedules.router)
     app.include_router(runs.router)
     app.include_router(agent.router)
     app.include_router(live.router)

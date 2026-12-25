@@ -59,6 +59,14 @@ def ended(run: Any) -> tuple[str, bool, list[str]]:
     return what, problem, [_flat(line) for line in lines if line]
 
 
+def not_started(*, test: str, project: str, when: str, reason: str, link: str) -> Message:
+    return Message(
+        title=f"{_flat(test)}, the run of {when}, did not start",
+        body="\n".join([_flat(reason), "", f"{_flat(project)}: {link}"]),
+        problem=True,
+    )
+
+
 def about(run: Any, *, test: str, project: str, link: str) -> Message:
     what, problem, lines = ended(run)
     return Message(

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { use, useState } from "react";
 
 import { Form, Input, Select } from "@/components/form";
+import { Schedules } from "@/components/schedules";
 import { Card, Empty } from "@/components/ui";
 import { api } from "@/lib/api";
 import { describe, METRICS, OPERATORS, startingAt, unitOf } from "@/lib/rules";
@@ -439,6 +440,7 @@ export default function TestPage({ params }: { params: Promise<{ testId: string 
             <legend className="sr-only">Load and limits</legend>
             <Editor test={test.data} repos={repos.data.items} pools={pools.data.items} />
           </fieldset>
+          <Schedules testId={testId} mayEdit={mayEdit} />
         </>
       ) : error ? (
         <p className="py-6 text-center text-sm text-fail">{error.message}</p>

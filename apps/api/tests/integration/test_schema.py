@@ -40,6 +40,7 @@ EXPECTED_TABLES = {
     "result_exports",
     "notification_channels",
     "notifications",
+    "schedules",
 }
 
 

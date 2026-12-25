@@ -203,6 +203,11 @@ POST /runs/{id}/stop
 POST /runs/{id}/cancel
 POST /runs/cancel-all           # every run of the organisation, now
 
+GET    /tests/{id}/schedules
+POST   /tests/{id}/schedules    # {"cron": "0 2 * * *", "timezone": "Europe/Berlin"} or {"at": "..."}
+PATCH  /schedules/{id}          # {"enabled": false}
+DELETE /schedules/{id}
+
 GET  /runs/{id}/metrics
 GET  /runs/{id}/transactions    # later slice
 GET  /runs/{id}/errors

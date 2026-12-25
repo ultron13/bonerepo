@@ -18,6 +18,8 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 - **A verdict waits for its measurements.** A run is judged when what its generators say they measured is stored, or after `MISSING_LIMIT_SECONDS` as incomplete, which a pipeline reads as inconclusive.
 - **Stop and cancel are idempotent**, and say 200 when repeated.
 - **Stopping early is judged window by window**, never by the average: refused connections come far faster than answers, so a short outage would outvote a minute of good service.
+- **One way to start.** `apps/api/plimsoll_api/services/starting.py` is it, for a person, a pipeline and a schedule. Checks and limits belong there, not in the router.
+- **A schedule starts one run for each of its times.** `(schedule_id, scheduled_for)` is unique; the claim in `apps/worker/plimsoll_worker/schedules.py` only saves work. When it is due is `apps/api/plimsoll_api/scheduling.py`, which is pure: test the days the clocks change there.
 - **The snapshot is the input.** Execute from `configuration_snapshot`, never from the test as it is now.
 
 ## Failure cases to test

@@ -32,6 +32,10 @@ dependencies = [
     # Reports: one page for a browser, and the same page as a PDF.
     "weasyprint>=70",
     "jinja2>=3.1",
+    # When a schedule is next due, right on the days the clocks change.
+    "cronsim>=2.6",
+    # The time zones themselves: a slim image has none.
+    "tzdata",
 ]
 
 [build-system]

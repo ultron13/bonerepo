@@ -13,30 +13,19 @@ from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
-from plimsoll_api.messaging import RUNS_EXECUTION, get_bus, run_channel
+from plimsoll_api.messaging import get_bus, run_channel
 from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.reporting import report as reporting
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.permissions import Permission, requires
 from plimsoll_api.security.throttle import refuse_if_over_rate
-from plimsoll_api.security.tokens import AccessClaims
-from plimsoll_api.services import (
-    baselines,
-    idempotency,
-    limits,
-    performance_tests,
-    pools,
-    preflight,
-    results,
-    target_policy,
-)
+from plimsoll_api.services import baselines, idempotency, results, starting
 from plimsoll_api.services import runs as service
 from plimsoll_contracts.agent import Command
 from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
-from plimsoll_contracts.performance_tests import WorkloadSpec
 from plimsoll_contracts.results import ErrorGroup, RunErrorsResponse, RunMetricsResponse
 from plimsoll_contracts.runs import (
     GeneratorView,
@@ -104,6 +93,10 @@ async def start_run(
     await refuse_if_over_rate(
         "runs", str(principal.organization_id), get_settings().runs_per_minute
     )
+
+    async def start() -> RunResponse:
+        return _response(await starting.start(test_id, principal, ref))
+
     return await idempotency.once(
         principal.organization_id,
         idempotency_key,
@@ -111,66 +104,8 @@ async def start_run(
         # Without a ref, as it always was: a key may be older than this server.
         f"{test_id}@{ref}" if ref else str(test_id),
         RunResponse,
-        lambda: _start(test_id, principal, ref),
+        start,
     )
-
-
-async def _start(test_id: uuid.UUID, principal: AccessClaims, ref: str | None) -> RunResponse:
-    async with session_for_org(principal.organization_id) as session:
-        inputs = await preflight.gather(session, test_id, ref)
-        document = await performance_tests.require(session, test_id)
-        workload = WorkloadSpec.model_validate(document.row.configuration)
-        pool = await pools.require(session, workload.generator_pool_id)
-        policy = await target_policy.current_policy(session)
-        sla_rules = [rule.model_dump(mode="json") for rule in document.sla_rules]
-        baseline = await baselines.current(session, test_id)
-
-    assessment = await preflight.assess(inputs)
-    if not assessment.report.ok:
-        raise PlimsollError(
-            ErrorCode.TEST_NOT_RUNNABLE,
-            "This test cannot run yet.",
-            {"checks": [check.model_dump(mode="json") for check in assessment.report.checks]},
-        )
-
-    async with session_for_org(principal.organization_id) as session:
-        # Asked again, alone: another run may have started while Git was read.
-        await limits.claim(
-            session,
-            principal.organization_id,
-            document.row.project_id,
-            users=workload.virtual_users,
-            seconds=workload.duration_seconds,
-        )
-        allocation = await pools.claim(session, workload.generator_pool_id, workload.virtual_users)
-        snapshot = service.build_snapshot(
-            inputs,
-            assessment,
-            workload=workload,
-            allocation=allocation,
-            target_policy_version=policy.version if policy is not None else 0,
-            sla_rules=sla_rules,
-            pool=pool,
-            baseline=baseline.model_dump(mode="json") if baseline else None,
-        )
-        row = await service.create(session, principal, test_id, snapshot)
-
-    # After the commit: a transaction is never held open across a network call.
-    try:
-        await get_bus().publish(
-            RUNS_EXECUTION,
-            {"runId": str(row.id), "organizationId": str(principal.organization_id)},
-        )
-    # Any broker failure is the same failure: the run is not going to be picked up.
-    except Exception as exc:
-        async with session_for_org(principal.organization_id) as session:
-            await repo.transition(session, row.id, expected=["QUEUED"], to="FAILED", ended=True)
-            await repo.set_summary(session, row.id, {"error": "The run could not be queued."})
-        raise PlimsollError(
-            ErrorCode.INTERNAL, "The run could not be queued; nothing was started."
-        ) from exc
-
-    return _response(row)
 
 
 @router.get(

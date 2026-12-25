@@ -33,7 +33,7 @@ another way, the last section says so and why.
 | History of a test's settings | Partly. Every run keeps the settings it ran with; the test keeps only the latest |
 | Ramp-down, steps, spikes, fixed request rate | Next, as load shapes |
 | Approval before a run | Later. Two pairs of eyes on a run above a size |
-| Schedules | Next |
+| Schedules: once, or again and again | Built |
 
 ## Scripts
 

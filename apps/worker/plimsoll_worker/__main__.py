@@ -102,6 +102,7 @@ from plimsoll_worker.safety import (
     stop_reason,
     sustained_errors,
 )
+from plimsoll_worker.schedules import start_due
 from plimsoll_worker.serving import serve
 from plimsoll_worker.webhooks import deliver as deliver_event
 
@@ -120,6 +121,7 @@ SHUTDOWN_GRACE_SECONDS = 20
 # Hourly. Nothing here is urgent, and a loop that runs often costs a query.
 EXPORT_INTERVAL_SECONDS = 5
 NOTIFY_INTERVAL_SECONDS = 5
+SCHEDULE_INTERVAL_SECONDS = 5
 MAINTENANCE_INTERVAL_SECONDS = 3600
 # Short and flat: the broker is on the same private network, and the useful
 # behaviour is to be waiting when it returns rather than to have backed off.
@@ -982,6 +984,18 @@ async def _notify(stopping: asyncio.Event) -> None:
             await asyncio.wait_for(stopping.wait(), timeout=NOTIFY_INTERVAL_SECONDS)
 
 
+async def _start_schedules(stopping: asyncio.Event) -> None:
+    working: set[asyncio.Task[None]] = set()
+    try:
+        while not stopping.is_set():
+            await start_due(working)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stopping.wait(), timeout=SCHEDULE_INTERVAL_SECONDS)
+    finally:
+        if working:
+            await asyncio.wait(working, timeout=SHUTDOWN_GRACE_SECONDS - 5)
+
+
 async def _survive_the_broker(
     name: str, stopping: asyncio.Event, body: Callable[[], Awaitable[None]]
 ) -> None:
@@ -1252,6 +1266,7 @@ async def main() -> None:
         ),
         _survive_the_broker("exports", stopping, lambda: _export_results(stopping)),
         _survive_the_broker("notifications", stopping, lambda: _notify(stopping)),
+        _survive_the_broker("schedules", stopping, lambda: _start_schedules(stopping)),
         serve(SERVE_PORT, stopping),
     )
     try:
