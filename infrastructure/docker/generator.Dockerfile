@@ -40,6 +40,9 @@ RUN apt-get update \
 #   HttpClient 5           fetching remote XML schemas; HTTP samplers use 4
 # What it does load is replaced by the release that fixed the known faults,
 # checked against images/generator/jars.sha512 in this repository.
+#
+# Maven Central turns away a shared address that asks too often, as CI runners do,
+# so Google's copy of it comes second. As above, the checksums are what is trusted.
 COPY images/generator/jars.txt images/generator/jars.sha512 /tmp/
 RUN cd /opt/jmeter/lib \
     && rm -f neo4j-java-driver-*.jar ext/*bolt*.jar tika-*.jar freemarker-*.jar batik-*.jar \
@@ -47,8 +50,11 @@ RUN cd /opt/jmeter/lib \
     && while read -r artifact version path; do \
          test -n "$artifact" || continue; \
          rm -f "$artifact"-[0-9]*.jar; \
-         curl -fsSL --retry 3 -O \
-           "https://repo1.maven.org/maven2/$path/$artifact/$version/$artifact-$version.jar"; \
+         for mirror in https://repo1.maven.org/maven2 \
+                       https://maven-central.storage-download.googleapis.com/maven2; do \
+           curl -fsSL --retry 2 -O \
+             "$mirror/$path/$artifact/$version/$artifact-$version.jar" && break; \
+         done; \
        done < /tmp/jars.txt \
     && sha512sum -c /tmp/jars.sha512
 

@@ -1,6 +1,6 @@
 [project]
 name = "plimsoll-cli"
-version = "0.1.2"
+version = "0.1.3"
 description = "Start a Plimsoll load test from a pipeline and gate on the result."
 readme = "README.md"
 license = "Apache-2.0"
