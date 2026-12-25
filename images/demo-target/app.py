@@ -2,13 +2,15 @@
 
 A static response would produce a degenerate distribution and make the merged
 percentile demonstration in slice 4 meaningless, so each endpoint has its own
-latency band and a small error rate.
+latency band and a small error rate. The latency is random and the errors are not:
+a short run that happened to have none looked like Plimsoll losing them.
 """
 
 from __future__ import annotations
 
 import asyncio
 import random
+from collections import Counter
 
 from fastapi import FastAPI, HTTPException
 
@@ -19,7 +21,10 @@ LATENCY_PROFILE_MS: dict[str, tuple[int, int]] = {
     "checkout": (120, 900),
 }
 
-ERROR_RATE = 0.01
+# One request in this many fails, counted for each endpoint.
+FAIL_EVERY = 100
+
+_served: Counter[str] = Counter()
 
 app = FastAPI(title="Plimsoll demo target")
 
@@ -27,7 +32,8 @@ app = FastAPI(title="Plimsoll demo target")
 async def _serve(name: str) -> dict[str, str]:
     low, high = LATENCY_PROFILE_MS[name]
     await asyncio.sleep(random.uniform(low, high) / 1000)  # noqa: S311
-    if random.random() < ERROR_RATE:  # noqa: S311
+    _served[name] += 1
+    if _served[name] % FAIL_EVERY == 0:
         raise HTTPException(status_code=500, detail="Simulated downstream failure.")
     return {"transaction": name, "status": "ok"}
 

@@ -38,9 +38,7 @@ def test_failures_reach_the_api_as_counted_groups(admin_client: httpx.Client) ->
 
     That grouping compresses is proven where it can be: `test_errors.py` folds
     fifty identical failures into one group with a count of fifty. Repeating
-    that here would depend on the demo target's one-percent failure rate
-    producing two of the *same* fault in one short run -- two coin flips, and a
-    test that fails for reasons unrelated to the code.
+    that here would depend on how many of the *same* fault one short run meets.
 
     What this asserts instead holds every time: failures reach the API, they
     arrive as groups whose counts add up to the total, and they collapse into
@@ -62,7 +60,11 @@ def test_failures_reach_the_api_as_counted_groups(admin_client: httpx.Client) ->
 
     total = int(str(body["total"]))
     groups = list(body["items"])  # type: ignore[call-overload]
-    assert total > 0, "the demo target injects failures; none were recorded"
+    # It fails one request in a hundred at each endpoint, and this run makes
+    # about two hundred at each.
+    metrics = admin_client.get(f"/api/v1/runs/{run_id}/metrics").json()
+    assert total > 0, ("the demo target injects failures; none were recorded", metrics)
+    assert total == metrics["totalErrors"], (groups, metrics)
     # Counts are real, not placeholders.
     assert sum(int(group["count"]) for group in groups) == total, groups
     # The plan drives three transactions, so three faults is the ceiling. One
