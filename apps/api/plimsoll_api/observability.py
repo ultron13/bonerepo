@@ -32,6 +32,10 @@ AUTH_FAILURES = Counter(
     "Sign-in attempts refused, by reason.",
     ["reason"],
 )
+# Each there from the start, at nothing. A series that begins at one has not risen,
+# as far as an alert on its rise can tell.
+for _reason in ("password", "throttled", "replayed"):
+    AUTH_FAILURES.labels(reason=_reason)
 
 WORKER_TICKS = Counter(
     "plimsoll_worker_ticks_total",
@@ -59,6 +63,22 @@ METRIC_MESSAGES_DROPPED = Counter(
     "plimsoll_metric_messages_dropped_total",
     "Messages from generators that could not be written. Anything but zero is lost results.",
 )
+INGESTION_BEHIND = Gauge(
+    "plimsoll_ingestion_behind_seconds",
+    "How old the next measurement to be read is. The live view and verdicts wait for it.",
+)
+INGESTION_UNFINISHED = Gauge(
+    "plimsoll_ingestion_unfinished_messages",
+    "Measurements read by some worker and not yet written.",
+)
+RUNS_ENDED = Counter(
+    "plimsoll_runs_ended_total",
+    "Runs that ended, by how. Incomplete ones lost measurements or generators.",
+    ["outcome"],
+)
+RUN_OUTCOMES = ("passed", "warning", "failed", "incomplete", "could_not_run")
+for _outcome in RUN_OUTCOMES:
+    RUNS_ENDED.labels(outcome=_outcome)
 
 
 _last_tick = 0.0

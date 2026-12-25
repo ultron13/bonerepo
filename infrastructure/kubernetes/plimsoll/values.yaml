@@ -95,6 +95,15 @@ config:
   resultExportAllowPrivateAddresses: false
   webhookAllowPrivateAddresses: false
 
+# For the Prometheus Operator. Turn these on only where it is installed: without it
+# the cluster does not know what they are, and refuses the release.
+metrics:
+  podMonitor: { enabled: false }
+  # The alerts in files/alerts.yaml. docs/operations.md says what to do about each.
+  prometheusRule: { enabled: false }
+  # What your Prometheus selects by, often `release: kube-prometheus-stack`.
+  labels: {}
+
 # Every value here is a reference to a secret that already exists. The chart
 # creates no secrets: a password in values.yaml ends up in Git, in `helm get
 # values`, and in every CI log that renders the chart.

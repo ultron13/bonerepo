@@ -15,6 +15,7 @@ description: "Work on Docker images, compose, GitHub Actions, the Helm chart, re
 - The migration job alone holds the owner's database URL.
 - Workers may be more than one since a run has one writer at a time. Up to 0.1.3 they may not: results were lost.
 - The chart works with other tools and installs none. `docs/tools.md` says which.
+- An alert says what to do in `docs/operations.md`, under its own name, and has a case in `infrastructure/prometheus/alerts.test.yaml`: one where it fires, one where it stays quiet. `make alerts-test`. A counter with labels is made at zero when the process starts, or its first event is not a rise.
 - `make chart-test` installs the chart in a throwaway cluster and runs a load test through it. Run it, or let CI, before saying that a chart change works. Reading YAML is not a test.
 
 ## Any cloud

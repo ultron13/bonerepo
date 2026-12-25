@@ -4,6 +4,7 @@ At-least-once delivery is the property the worker is built on, so the test that
 matters most here is that an unacknowledged message comes back.
 """
 
+import asyncio
 import uuid
 from datetime import timedelta
 
@@ -111,3 +112,18 @@ async def test_a_stream_does_not_grow_without_bound(
     # it between radix nodes, so this is bounded rather than exact. Four
     # hundred entries against a cap of twenty is far outside that slack.
     assert length < 400, f"nothing was trimmed: {length} entries survived 400 writes"
+
+
+async def test_the_backlog_says_how_far_behind_the_group_is(stream: str) -> None:
+    bus = RedisStreamBus()
+    assert await bus.backlog(stream, "g") == (0.0, 0)
+    await bus.ensure_group(stream, "g")
+    await bus.publish(stream, {"n": "1"})
+    [first] = await bus.read(stream, "g", "c", count=1, block_ms=100)
+    assert await bus.backlog(stream, "g") == (0.0, 1)
+    await bus.acknowledge(stream, "g", first)
+    await asyncio.sleep(0.3)
+    await bus.publish(stream, {"n": "2"})
+    behind, unfinished = await bus.backlog(stream, "g")
+    assert 0.2 < behind < 5
+    assert unfinished == 0

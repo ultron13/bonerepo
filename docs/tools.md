@@ -30,7 +30,7 @@ to operate for the sake of a few.
 | Need | Choice | Notes |
 | --- | --- | --- |
 | Dashboards | **Grafana**, **InfluxDB** | [Built](results-elsewhere.md) |
-| Watching Plimsoll itself | **Prometheus**, through its operator | Metrics exist; alerts and dashboards are next |
+| Watching Plimsoll itself | **Prometheus**, through its operator | [Built](operations.md#being-told): metrics, ten alerts and a Grafana dashboard |
 | Traces and logs | **OpenTelemetry** Collector, to any store | One setting, off by default |
 | PostgreSQL on Kubernetes | **CloudNativePG**, or the cloud's own | Example only |
 | Secrets on Kubernetes | **External Secrets** | The chart already takes an existing secret |

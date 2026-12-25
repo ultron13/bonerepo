@@ -1,0 +1,60 @@
+# promtool's own tests: each alert, on what it is for and on what it must let be.
+rule_files: [../kubernetes/plimsoll/files/alerts.yaml]
+evaluation_interval: 1m
+
+tests:
+  - name: A healthy installation is quiet
+    interval: 1m
+    input_series:
+      - { series: 'plimsoll_worker_last_tick_timestamp{instance="a"}', values: "1+60x60" }
+      - { series: 'plimsoll_worker_last_tick_timestamp{instance="api"}', values: "0x60" }
+      - { series: 'plimsoll_metric_messages_dropped_total{instance="a"}', values: "0x60" }
+      - { series: 'plimsoll_ingestion_behind_seconds{instance="a"}', values: "0 40 0x58" }
+      - { series: 'plimsoll_runs_ended_total{outcome="incomplete"}', values: "0 1x59" }
+      - { series: 'plimsoll_runs_ended_total{outcome="failed"}', values: "0+1x60" }
+      - { series: 'plimsoll_http_requests_total{status="200"}', values: "0+600x60" }
+      - { series: 'plimsoll_http_requests_total{status="500"}', values: "0+6x60" }
+      - { series: 'plimsoll_http_request_seconds_bucket{le="0.1"}', values: "0+600x60" }
+      - { series: 'plimsoll_http_request_seconds_bucket{le="+Inf"}', values: "0+600x60" }
+      - { series: 'plimsoll_auth_failures_total{reason="password"}', values: "0+1x60" }
+      - { series: 'plimsoll_auth_failures_total{reason="replayed"}', values: "0x60" }
+      - { series: 'plimsoll_worker_failures_total{stage="metrics"}', values: "0 1x59" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS{alertstate="firing"}) or vector(0)', eval_time: 50m, exp_samples: [{ labels: "{}", value: 0 }] }
+
+  - name: One worker of two stops
+    interval: 1m
+    input_series:
+      - { series: 'plimsoll_worker_last_tick_timestamp{instance="a"}', values: "0+60x20" }
+      - { series: 'plimsoll_worker_last_tick_timestamp{instance="b"}', values: "0+60x5 300x15" }
+    promql_expr_test:
+      - { expr: 'sum by (alertname, instance) (ALERTS{alertstate="firing"})', eval_time: 15m, exp_samples: [{ labels: '{alertname="PlimsollWorkerStalled", instance="b"}', value: 1 }] }
+
+  - name: Everything at once
+    interval: 1m
+    input_series:
+      - { series: 'plimsoll_worker_last_tick_timestamp{instance="api"}', values: "0x30" }
+      - { series: 'plimsoll_metric_messages_dropped_total{instance="a"}', values: "0x10 1x20" }
+      - { series: 'plimsoll_ingestion_behind_seconds{instance="a"}', values: "0x10 90x20" }
+      - { series: 'plimsoll_runs_ended_total{outcome="incomplete"}', values: "0x10 4x20" }
+      - { series: 'plimsoll_http_requests_total{status="200"}', values: "0+90x30" }
+      - { series: 'plimsoll_http_requests_total{status="503"}', values: "0+10x30" }
+      - { series: 'plimsoll_http_request_seconds_bucket{le="2.5"}', values: "0+50x30" }
+      - { series: 'plimsoll_http_request_seconds_bucket{le="5"}', values: "0+100x30" }
+      - { series: 'plimsoll_http_request_seconds_bucket{le="+Inf"}', values: "0+100x30" }
+      - { series: 'plimsoll_auth_failures_total{reason="password"}', values: "0+10x30" }
+      - { series: 'plimsoll_auth_failures_total{reason="replayed"}', values: "0x12 1x18" }
+      - { series: 'plimsoll_worker_failures_total{stage="metrics"}', values: "0+2x30" }
+    promql_expr_test:
+      - expr: 'sum by (alertname) (ALERTS{alertstate="firing"})'
+        eval_time: 20m
+        exp_samples:
+          - { labels: '{alertname="PlimsollNoWorker"}', value: 1 }
+          - { labels: '{alertname="PlimsollResultsLost"}', value: 1 }
+          - { labels: '{alertname="PlimsollResultsBehind"}', value: 1 }
+          - { labels: '{alertname="PlimsollWorkerFailing"}', value: 1 }
+          - { labels: '{alertname="PlimsollRunsIncomplete"}', value: 1 }
+          - { labels: '{alertname="PlimsollApiErrors"}', value: 1 }
+          - { labels: '{alertname="PlimsollApiSlow"}', value: 1 }
+          - { labels: '{alertname="PlimsollSignInsRefused"}', value: 1 }
+          - { labels: '{alertname="PlimsollSessionReplayed"}', value: 1 }

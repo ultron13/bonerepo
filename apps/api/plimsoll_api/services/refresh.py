@@ -14,6 +14,9 @@ from plimsoll_api.repositories import refresh_tokens as repo
 class RefreshRejected(Exception):
     """The token was unknown, already consumed, revoked, or expired."""
 
+    # One that was good once and has been used: somebody has a copy.
+    replayed = False
+
 
 def _hash(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
@@ -59,8 +62,10 @@ async def rotate(session: AsyncSession, raw_token: str) -> tuple[str | None, uui
         if sibling is not None and sibling.expires_at > datetime.now(UTC):
             return None, sibling.user_id, sibling.organization_id
         # Not the live token. If we have ever seen it, it is a replay: kill the family.
-        await repo.revoke_family_containing(session, token_hash)
-        raise RefreshRejected("Unknown or already-consumed refresh token.")
+        ended = await repo.revoke_family_containing(session, token_hash)
+        rejected = RefreshRejected("Unknown or already-consumed refresh token.")
+        rejected.replayed = ended
+        raise rejected
 
     if row.revoked_at is not None:
         raise RefreshRejected("This token family has been revoked.")

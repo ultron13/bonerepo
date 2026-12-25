@@ -184,6 +184,24 @@ class RedisStreamBus:
             for message_id, payload in messages
         ]
 
+    async def backlog(self, stream: str, group: str) -> tuple[float, int]:
+        """How many seconds behind the group is, and how much it has read and not
+        finished. Entries are named for the millisecond they arrived in."""
+        try:
+            info = await self._client.xinfo_stream(stream)
+            groups = await self._client.xinfo_groups(stream)
+        except ResponseError:
+            # No stream yet, so nothing on it.
+            return 0.0, 0
+        mine = next((item for item in groups if item["name"] == group), None)
+        if mine is None:
+            return 0.0, 0
+        newest, read = (
+            int(str(name).partition("-")[0])
+            for name in (info["last-generated-id"], mine["last-delivered-id"])
+        )
+        return max(newest - read, 0) / 1000, int(mine["pending"])
+
     async def settle(self, stream: str, group: str, *, within: float) -> bool:
         """Wait until the group has read and finished everything on the stream."""
         deadline = asyncio.get_running_loop().time() + within
