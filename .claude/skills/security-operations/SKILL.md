@@ -26,6 +26,7 @@ description: "Work as Plimsoll's SecOps: security events, alerts, audit trail an
 ## Supply chain
 
 - Actions by commit hash, images and jars by checksum. Workflow tokens read only, except the job that publishes. `docs/releasing.md` has the rest.
+- `make secrets-test` and `make workflows-test` are what CI runs. A published sample value goes in `.gitleaks.toml` by its value, never by its file, and into `PUBLISHED_VALUES`. A real one is revoked first and removed second.
 - One scanner for one job; `docs/tools.md` says which.
 - A report from outside arrives through GitHub's private reporting. Check that it is switched on.
 - **This repository is public.** An unfixed hole is told to the owner privately. It does not go in an issue, a pull request, a commit message or a skill until the fix is out.

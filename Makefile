@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down storage-test
+.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down storage-test secrets-test workflows-test
 
 UV := uv run
 # The group that owns the Docker socket, read where it is known rather than
@@ -154,3 +154,10 @@ grafana-down:
 # One of them: make storage-test STORE=azure
 storage-test:
 	./infrastructure/storage/test.sh $(STORE)
+
+# Secrets in any commit, and mistakes in the workflows. Neither needs the stack.
+secrets-test:
+	scripts/gitleaks.sh
+
+workflows-test:
+	uvx zizmor@1.33.1 .github

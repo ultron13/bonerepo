@@ -44,10 +44,10 @@ The chart works with these and installs none of them.
 | Need | Choice | State |
 | --- | --- | --- |
 | Images and SBOMs | **Trivy**, **cosign** | In use. Actions pinned by hash |
-| Workflows | **zizmor** | Next |
-| Code | **CodeQL** (free here, not open source) | Next |
-| Secrets in commits | **Gitleaks** | Next; its successor is worth watching |
-| Updates | **Dependabot** | Next |
+| Workflows | **zizmor** | In use, on every change. `make workflows-test` |
+| Code | **CodeQL** (free here, not open source) | In use, on every change and weekly |
+| Secrets in commits | **Gitleaks** | In use, over all of history. `make secrets-test`. Its successor is worth watching |
+| Updates | **Dependabot** | In use: weekly, a week behind, security fixes at once |
 | How it was built | **SLSA** provenance | Next |
 | The API, attacked | **Schemathesis** nightly, **ZAP** optional | Local stack only |
 | On the cluster | **Falco**, **Kyverno** | The operator's choice; examples only |

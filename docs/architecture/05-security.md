@@ -146,9 +146,11 @@ never f-string interpolation · structured audit logging of every state change.
 
 ## Supply chain
 
-Dependencies pinned with hashes. CI runs `pip-audit`, `npm audit` and Trivy on
-images. Releases are signed and carry a signed list of what is in them.
-[Tools](../tools.md) says what comes next.
+Dependencies are pinned with hashes. On every change CI runs `pip-audit`, `npm audit`,
+Trivy on the images, CodeQL on the source, Gitleaks on all of history and zizmor on
+the workflows. Dependabot proposes updates weekly, a week after they came out, and
+security fixes at once. Releases are signed and carry a signed list of what is in
+them. [Tools](../tools.md) says what comes next.
 
 ## Deliberate non-goals for v0.1
 
