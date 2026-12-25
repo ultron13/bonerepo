@@ -68,6 +68,10 @@ services:
       PLIMSOLL_S3_ACCESS_KEY: plimsoll
       PLIMSOLL_S3_SECRET_KEY: plimsoll_dev_secret
       PLIMSOLL_S3_BUCKET: plimsoll-artifacts
+      PLIMSOLL_SMTP_HOST: mail
+      PLIMSOLL_SMTP_PORT: "1025"
+      PLIMSOLL_SMTP_SECURITY: none
+      PLIMSOLL_SMTP_FROM: Plimsoll <plimsoll@example.com>
       # SigV4 signs the Host header, so a link that leaves the compose network
       # must be signed for the name its user will resolve. Browsers and host
       # tests reach the published port; agents inside the network do not.
@@ -132,6 +136,10 @@ services:
       PLIMSOLL_S3_ACCESS_KEY: plimsoll
       PLIMSOLL_S3_SECRET_KEY: plimsoll_dev_secret
       PLIMSOLL_S3_BUCKET: plimsoll-artifacts
+      PLIMSOLL_SMTP_HOST: mail
+      PLIMSOLL_SMTP_PORT: "1025"
+      PLIMSOLL_SMTP_SECURITY: none
+      PLIMSOLL_SMTP_FROM: Plimsoll <plimsoll@example.com>
       # SigV4 signs the Host header, so a link that leaves the compose network
       # must be signed for the name its user will resolve. Browsers and host
       # tests reach the published port; agents inside the network do not.
@@ -199,6 +207,11 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/jwks')"]
       interval: 3s
       retries: 20
+
+  # Takes every mail and delivers none. Read them at http://localhost:8025.
+  mail:
+    image: axllent/mailpit:v1.35.1
+    ports: ["127.0.0.1:8025:8025"]
 
   generator-image:
     image: ghcr.io/ultron13/generator:dev

@@ -17,6 +17,10 @@ This product sends large amounts of traffic at addresses its users type in, and 
 - **The network is the boundary** (ADR-0010): `limit_egress` on both runtimes, before START. The checks above are there to say no early. Never let a run start without it, and never open a range to every run.
 - What makes the rules is ours and not the pool's image, and nothing in a generator may hold `NET_ADMIN`.
 
+## Libraries that connect by themselves
+
+Apprise sends to Slack, Teams and mail, and would send to any address it is given. `ChannelInput` holds each kind to its own hosts, and `notifying/send.py` to its own plugin, with redirects off. Another kind needs both. Anything whose address a tenant can choose freely goes the way of webhooks instead: resolve, check, connect to that address.
+
 ## Checklist
 
 - [ ] Permission checked on the server, and a test for the role that must be refused

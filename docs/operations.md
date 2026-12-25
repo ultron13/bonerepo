@@ -350,6 +350,26 @@ signing secret, a malformed key, or any sample value from this repository.
 | `PLIMSOLL_REQUESTS_PER_MINUTE` | Requests one caller may make each minute. 1200 |
 | `PLIMSOLL_GUARD_IMAGE` | Docker only. The image of the containers that keep generators to their targets. The worker's own, unless it cannot tell which that is |
 
+## Telling people
+
+An administrator adds Slack, Teams or email under **Notifications**, for one project or
+all. Plimsoll sends a first message at once, and refuses the channel if it does not
+arrive. When a run ends, each is told which limits broke, by how much, and where to
+look: for problems only, or for every run. A cancelled run is not news.
+
+A message that does not arrive is tried five times in half an hour, and the page says
+why the last one failed. A channel hears of a run once, or in rare cases twice, if a
+worker dies at that moment.
+
+Slack and Teams need no setting here. Email needs a mail server: `PLIMSOLL_SMTP_HOST`,
+`_PORT`, `_USER`, `_PASSWORD`, `_FROM` and `_SECURITY` (`starttls`, `ssl` or `none`), or
+`mail` in the chart. On an installation that several organisations share, set
+`PLIMSOLL_NOTIFICATION_EMAIL_DOMAINS` as well. `PLIMSOLL_PUBLIC_WEB_URL` is what the link
+in each message begins with.
+
+The API and the worker both connect out: to `hooks.slack.com`, to Microsoft's
+`*.logic.azure.com` or `*.api.powerplatform.com`, and to the mail server.
+
 ## Where runs may connect
 
 Each run reaches what its organisation permits and nothing else, and does not start

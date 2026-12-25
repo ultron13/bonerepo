@@ -32,6 +32,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from plimsoll_api.routers.destinations import token_context
+from plimsoll_api.routers.notifications import target_context
 from plimsoll_api.security.secrets import credential_context, get_key_provider
 
 # Everything the key encrypts. A table missing here is one whose secrets are
@@ -41,12 +42,15 @@ TABLES = [
     ("webhook_subscriptions", "secret_ciphertext", "key_ref", False),
     ("identity_providers", "client_secret_ciphertext", "client_secret_key_ref", False),
     ("result_destinations", "token_ciphertext", "token_key_ref", False),
+    ("notification_channels", "target_ciphertext", "target_key_ref", False),
 ]
 
 
 def _context(table: str, row: Any, bound: bool) -> bytes:
     if table == "result_destinations":
         return token_context(row.organization_id, row.id)
+    if table == "notification_channels":
+        return target_context(row.organization_id, row.id)
     return credential_context(row.organization_id, row.name) if bound else b""
 
 

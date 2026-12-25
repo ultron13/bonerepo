@@ -72,6 +72,26 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
   value: {{ include "plimsoll.publicUrl" . | quote }}
 - name: PLIMSOLL_CORS_ORIGINS
   value: {{ include "plimsoll.publicUrl" . | quote }}
+{{- with .Values.mail }}
+{{- if .host }}
+- name: PLIMSOLL_SMTP_HOST
+  value: {{ .host | quote }}
+- name: PLIMSOLL_SMTP_PORT
+  value: {{ .port | quote }}
+- name: PLIMSOLL_SMTP_SECURITY
+  value: {{ .security | quote }}
+- name: PLIMSOLL_SMTP_FROM
+  value: {{ .from | quote }}
+- name: PLIMSOLL_NOTIFICATION_EMAIL_DOMAINS
+  value: {{ .onlyTo | quote }}
+- name: PLIMSOLL_SMTP_USER
+  valueFrom:
+    secretKeyRef: { name: {{ $.Values.existingSecret }}, key: smtpUser, optional: true }
+- name: PLIMSOLL_SMTP_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ $.Values.existingSecret }}, key: smtpPassword, optional: true }
+{{- end }}
+{{- end }}
 {{- /* Creates organisations. Without it the route refuses, so a new install
        needs it once, for its first. */}}
 - name: PLIMSOLL_INSTANCE_TOKEN

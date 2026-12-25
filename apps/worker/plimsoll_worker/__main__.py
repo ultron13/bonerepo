@@ -82,6 +82,7 @@ from plimsoll_worker.maintenance import (
     reap_abandoned_generators,
 )
 from plimsoll_worker.metrics import MergedWindow, claim_runs, merge_batch, unseen, windows_in, write
+from plimsoll_worker.notifications import notify_due
 from plimsoll_worker.reconciler import (
     Decision,
     GeneratorRow,
@@ -118,6 +119,7 @@ METRICS_BATCH = 500
 SHUTDOWN_GRACE_SECONDS = 20
 # Hourly. Nothing here is urgent, and a loop that runs often costs a query.
 EXPORT_INTERVAL_SECONDS = 5
+NOTIFY_INTERVAL_SECONDS = 5
 MAINTENANCE_INTERVAL_SECONDS = 3600
 # Short and flat: the broker is on the same private network, and the useful
 # behaviour is to be waiting when it returns rather than to have backed off.
@@ -973,6 +975,13 @@ async def _export_results(stopping: asyncio.Event) -> None:
             await asyncio.wait_for(stopping.wait(), timeout=EXPORT_INTERVAL_SECONDS)
 
 
+async def _notify(stopping: asyncio.Event) -> None:
+    while not stopping.is_set():
+        await notify_due()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), timeout=NOTIFY_INTERVAL_SECONDS)
+
+
 async def _survive_the_broker(
     name: str, stopping: asyncio.Event, body: Callable[[], Awaitable[None]]
 ) -> None:
@@ -1242,6 +1251,7 @@ async def main() -> None:
             "webhooks", stopping, lambda: _deliver_webhooks(bus, consumer, stopping)
         ),
         _survive_the_broker("exports", stopping, lambda: _export_results(stopping)),
+        _survive_the_broker("notifications", stopping, lambda: _notify(stopping)),
         serve(SERVE_PORT, stopping),
     )
     try:

@@ -92,6 +92,18 @@ class Settings(BaseSettings):
     # cannot apply the limits. Refused outside development.
     generator_network_limits: bool = True
 
+    # The mail server that notifications go through. None, and email is refused.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "Plimsoll <plimsoll@localhost>"
+    # starttls, ssl, or none for a relay on this machine's own network.
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    # Domains that may be written to, separated by commas. Empty is any: an
+    # administrator of any organisation can then have this server mail anybody.
+    notification_email_domains: str = ""
+
     # How long raw run artifacts are kept in object storage. This is the
     # largest thing this system produces -- a JTL from an hour-long test is
     # hundreds of megabytes per generator -- and it is set as a lifecycle rule
@@ -181,6 +193,10 @@ class Settings(BaseSettings):
     @property
     def bucket(self) -> str:
         return self.storage_bucket or self.s3_bucket
+
+    @property
+    def notification_email_domain_set(self) -> set[str]:
+        return {domain.lower().lstrip("@") for domain in _split(self.notification_email_domains)}
 
     @property
     def git_allowed_host_set(self) -> set[str]:

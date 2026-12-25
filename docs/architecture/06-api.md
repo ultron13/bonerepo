@@ -297,6 +297,18 @@ DELETE /result-destinations/{id}
 Where results are sent besides here. Creating one writes to it first, and is
 refused if that fails. See [sending results onward](../results-elsewhere.md).
 
+### Notifications
+
+```http
+GET    /notification-channels
+POST   /notification-channels
+POST   /notification-channels/{id}/test
+DELETE /notification-channels/{id}
+```
+
+Slack, Teams or email, told when a run ends. Creating one sends a first message, and is
+refused if that does not arrive.
+
 ### Webhooks
 
 ```http
