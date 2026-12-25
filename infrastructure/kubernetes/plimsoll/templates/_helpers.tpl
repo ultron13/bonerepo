@@ -44,6 +44,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
   value: {{ .Values.config.artifactRetentionDays | quote }}
 - name: PLIMSOLL_GIT_ALLOWED_HOSTS
   value: {{ .Values.config.gitAllowedHosts | quote }}
+- name: PLIMSOLL_RESULT_EXPORT_ALLOW_PRIVATE_ADDRESSES
+  value: {{ .Values.config.resultExportAllowPrivateAddresses | quote }}
+- name: PLIMSOLL_WEBHOOK_ALLOW_PRIVATE_ADDRESSES
+  value: {{ .Values.config.webhookAllowPrivateAddresses | quote }}
 - name: PLIMSOLL_TRUST_PROXY_HEADERS
   value: {{ and .Values.ingress.enabled .Values.config.trustProxyHeaders | quote }}
 - name: PLIMSOLL_PUBLIC_API_URL

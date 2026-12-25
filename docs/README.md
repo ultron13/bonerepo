@@ -14,6 +14,12 @@ Read in order the first time.
 | [6. API](architecture/06-api.md) | REST and WebSocket surface, idempotency, CI integration |
 | [7. Script repositories](architecture/07-script-repos.md) | The tester-owned repo contract: layout, `plimsoll.yaml`, plugins, verify |
 
+## Using it
+
+- [Load tests in a pipeline](cli.md): Jenkins, GitHub Actions, GitLab
+- [Results in Grafana and other tools](results-elsewhere.md)
+- [Operations](operations.md)
+
 ## Decision records
 
 Why things are the way they are. Disagreeing with one is a legitimate way to

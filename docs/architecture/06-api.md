@@ -279,6 +279,18 @@ GET  /target-policy
 PUT  /target-policy
 ```
 
+### Result destinations
+
+```http
+GET    /result-destinations
+POST   /result-destinations
+POST   /result-destinations/{id}/test
+DELETE /result-destinations/{id}
+```
+
+Where results are sent besides here. Creating one writes to it first, and is
+refused if that fails. See [sending results onward](../results-elsewhere.md).
+
 ### Webhooks
 
 ```http

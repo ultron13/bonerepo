@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down
+.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down
 
 UV := uv run
 # The group that owns the Docker socket, read where it is known rather than
@@ -135,3 +135,17 @@ jenkins-test:
 
 jenkins-down:
 	./infrastructure/jenkins/run.sh down
+
+GRAFANA_COMPOSE := $(COMPOSE) -f infrastructure/grafana/docker-compose.yml
+
+# InfluxDB and Grafana beside `make dev`, with results already going to them.
+grafana:
+	$(GRAFANA_COMPOSE) up -d --wait influxdb1 influxdb2 grafana
+	$(UV) python infrastructure/grafana/trial.py prepare
+	@echo "Run a test, and watch it at http://localhost:3001/d/plimsoll-runs"
+
+grafana-test: grafana
+	$(UV) python infrastructure/grafana/trial.py prove
+
+grafana-down:
+	$(GRAFANA_COMPOSE) rm -sfv influxdb1 influxdb2 grafana

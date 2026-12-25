@@ -1,0 +1,25 @@
+apiVersion: 1
+datasources:
+  - name: InfluxDB 2
+    uid: influxdb2
+    type: influxdb
+    access: proxy
+    isDefault: true
+    url: http://influxdb2:8086
+    jsonData:
+      version: InfluxQL
+      dbName: jmeter
+      httpHeaderName1: Authorization
+    secureJsonData:
+      httpHeaderValue1: Token plimsoll-dev-token
+  - name: InfluxDB 1
+    uid: influxdb1
+    type: influxdb
+    access: proxy
+    url: http://influxdb1:8086
+    user: plimsoll
+    jsonData:
+      version: InfluxQL
+      dbName: jmeter
+    secureJsonData:
+      password: plimsoll-dev-password

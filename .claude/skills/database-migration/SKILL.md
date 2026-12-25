@@ -30,4 +30,5 @@ A new cross-tenant function: a grant to `plimsoll_auth` and a `cross_organisatio
 - Plain PostgreSQL 15 or later: no extension, nothing that takes a superuser. That is what lets it run on any cloud (ADR-0008).
 - A clearing function deletes a bounded batch, and the worker calls it until it returns 0.
 - `migrations/env.py` takes an advisory lock and sets `lock_timeout`, so a blocked migration fails instead of queueing every request behind it. Do not remove either.
+- A column that holds a secret goes in `TABLES` in `scripts/rotate-credential-key.py`, or the next rotation loses it.
 - Timestamps are `TIMESTAMPTZ`.

@@ -12,14 +12,13 @@ A rotation is three steps, and skipping the middle one loses data:
 Between steps one and three the deployment holds both keys, which is the point:
 a rotation that requires an outage is a rotation that does not happen.
 
-Run with an operator connection, not the application's. Row-level security is
-FORCEd on every tenant table -- it applies to the table owner too, and only a
-superuser is outside it -- so a maintenance job that has to touch every
-organisation's rows uses the same class of credential `pg_dump` does. That is
-the security model working rather than an obstacle to it: nothing reachable
-from the application can read across organisations, maintenance included.
+Run as the schema's owner, not as the application. Row-level security is FORCEd
+on every tenant table, and applies to its owner too, so this lifts that from each
+table for as long as its one transaction lasts -- which only the owner may do.
+Nothing reachable from the application can read across organisations,
+maintenance included.
 
-    PLIMSOLL_ROTATION_DATABASE_URL=postgresql+asyncpg://postgres:...@host/plimsoll \\
+    PLIMSOLL_ROTATION_DATABASE_URL=postgresql+asyncpg://plimsoll_owner:...@host/plimsoll \\
       uv run python scripts/rotate-credential-key.py
 """
 
@@ -27,10 +26,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from plimsoll_api.routers.destinations import token_context
 from plimsoll_api.security.secrets import credential_context, get_key_provider
 
 # Everything the key encrypts. A table missing here is one whose secrets are
@@ -39,14 +40,21 @@ TABLES = [
     ("credentials", "ciphertext", "key_ref", True),
     ("webhook_subscriptions", "secret_ciphertext", "key_ref", False),
     ("identity_providers", "client_secret_ciphertext", "client_secret_key_ref", False),
+    ("result_destinations", "token_ciphertext", "token_key_ref", False),
 ]
+
+
+def _context(table: str, row: Any, bound: bool) -> bytes:
+    if table == "result_destinations":
+        return token_context(row.organization_id, row.id)
+    return credential_context(row.organization_id, row.name) if bound else b""
 
 
 async def rotate() -> int:
     dsn = os.environ.get("PLIMSOLL_ROTATION_DATABASE_URL")
     if not dsn:
         raise SystemExit(
-            "Set PLIMSOLL_ROTATION_DATABASE_URL to an operator connection. "
+            "Set PLIMSOLL_ROTATION_DATABASE_URL to the schema owner's connection. "
             "Row-level security is forced on every tenant table, so the "
             "application's own role cannot see across organisations -- which is "
             "the point of it."
@@ -61,18 +69,22 @@ async def rotate() -> int:
         # the rotation with nothing written, rather than half way through.
         async with engine.begin() as session:
             for table, ciphertext_column, reference_column, bound in TABLES:
+                # Refused to anybody but the owner, which matters more than it looks:
+                # a role that sees no rows would report that there was nothing to
+                # do, and step three would then lose every secret there is.
+                await session.execute(sa.text(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY"))
                 name = "name" if bound else "NULL"
                 rows = (
                     await session.execute(
                         sa.text(
                             f"SELECT id, organization_id, {name} AS name, "  # noqa: S608
                             f"{ciphertext_column} AS ciphertext, {reference_column} AS key_ref "
-                            f"FROM {table} FOR UPDATE"
+                            f"FROM {table} WHERE {ciphertext_column} IS NOT NULL FOR UPDATE"
                         )
                     )
                 ).all()
                 for row in rows:
-                    context = credential_context(row.organization_id, row.name) if bound else b""
+                    context = _context(table, row, bound)
                     plaintext = provider.decrypt(bytes(row.ciphertext), row.key_ref, context)
                     ciphertext, key_ref = provider.encrypt(plaintext, context)
                     if key_ref == row.key_ref:
@@ -85,6 +97,7 @@ async def rotate() -> int:
                         {"ciphertext": ciphertext, "key_ref": key_ref, "id": row.id},
                     )
                     rotated += 1
+                await session.execute(sa.text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
     finally:
         await engine.dispose()
 

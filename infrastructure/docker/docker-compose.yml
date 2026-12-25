@@ -87,6 +87,7 @@ services:
       # by default because on a shared instance it lets any tenant point a
       # webhook at anything the control plane can reach.
       PLIMSOLL_WEBHOOK_ALLOW_PRIVATE_ADDRESSES: "true"
+      PLIMSOLL_RESULT_EXPORT_ALLOW_PRIVATE_ADDRESSES: "true"
       # Creates organisations. A development value; a deployment sets a real
       # one or leaves it unset, and unset means the route refuses.
       PLIMSOLL_INSTANCE_TOKEN: development-only-instance-token
@@ -141,6 +142,7 @@ services:
       # The Git fixture is plain http on this private network. Everywhere else a
       # repository has to be public https or ssh.
       PLIMSOLL_GIT_ALLOWED_HOSTS: script-fixture
+      PLIMSOLL_RESULT_EXPORT_ALLOW_PRIVATE_ADDRESSES: "true"
       PLIMSOLL_INTERNAL_API_URL: http://api:8000
       PLIMSOLL_GENERATOR_NETWORK: plimsoll_generators
     # Metrics and liveness. The worker serves nothing else, which is precisely

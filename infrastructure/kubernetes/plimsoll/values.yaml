@@ -71,6 +71,10 @@ config:
   # off, because with no proxy in front anyone can claim any address.
   trustProxyHeaders: true
   artifactRetentionDays: 90
+  # An InfluxDB, or a webhook's receiver, on your own network. Off, because every
+  # organisation on the installation could then send to anything pods can reach.
+  resultExportAllowPrivateAddresses: false
+  webhookAllowPrivateAddresses: false
 
 # Every value here is a reference to a secret that already exists. The chart
 # creates no secrets: a password in values.yaml ends up in Git, in `helm get
