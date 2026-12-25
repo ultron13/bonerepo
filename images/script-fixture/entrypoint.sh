@@ -27,6 +27,12 @@ git checkout --quiet main
 git checkout --quiet -b aaa/main
 git commit --quiet --allow-empty -m "Not the main branch"
 git checkout --quiet main
+
+# Asks for what the target does not have, so every request fails.
+git checkout --quiet -b failing
+sed -i 's|>/browse<|>/nowhere<|; s|>/checkout<|>/nowhere<|' perf/checkout.jmx
+git commit --quiet -am "Ask for pages that are not there"
+git checkout --quiet main
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -34,7 +40,7 @@ for VISIBILITY in public private; do
     rm -rf "/srv/git/$VISIBILITY"
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
-    git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken aaa/main v1
+    git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true

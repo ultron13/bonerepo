@@ -2035,6 +2035,16 @@ export interface components {
              * @default 10
              */
             maxCapacityLossPercent: number;
+            /**
+             * Stoponerrorspercent
+             * @default 50
+             */
+            stopOnErrorsPercent: number | null;
+            /**
+             * Stoponerrorsseconds
+             * @default 30
+             */
+            stopOnErrorsSeconds: number;
         };
     };
     responses: never;

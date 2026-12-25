@@ -93,10 +93,17 @@ test("a test's load and limits are changed from the browser", async ({ page, req
   await limits.nth(2).getByRole("spinbutton", { name: "Limit" }).fill("0.5");
   await limits.nth(2).getByRole("textbox", { name: "Transaction" }).fill("Login");
   await limits.nth(2).getByRole("combobox", { name: "When it is broken" }).selectOption("WARNING");
+  // On unless somebody turns it off, and turning it off is said out loud.
+  const stop = page.getByRole("spinbutton", { name: /^Stop when more than/ });
+  await expect(stop).toHaveValue("50");
+  await stop.fill("");
+  await expect(page.getByText("even if the service goes down")).toBeVisible();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved. The next run uses it")).toBeVisible();
 
   const stored = await read();
+  expect(stored.configuration.stopOnErrorsPercent).toBeNull();
+  expect(stored.configuration.stopOnErrorsSeconds).toBe(30);
   // The plans must add up to the workload, or preflight refuses the run.
   expect(stored.configuration.virtualUsers).toBe(4);
   expect(stored.plans[0]?.virtualUsers).toBe(4);

@@ -46,6 +46,7 @@ from plimsoll_api.observability import (
     WORKER_FAILURES,
     mark_tick,
 )
+from plimsoll_api.repositories import metrics as metrics_repo
 from plimsoll_api.repositories import pools as pools_repo
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
@@ -84,6 +85,13 @@ from plimsoll_worker.reconciler import (
 from plimsoll_worker.runtime.base import GeneratorHandle, GeneratorSpec
 from plimsoll_worker.runtime.docker import DockerRuntime
 from plimsoll_worker.runtime.kubernetes import KubernetesRuntime
+from plimsoll_worker.safety import (
+    ErrorWindow,
+    Failing,
+    lookback_seconds,
+    stop_reason,
+    sustained_errors,
+)
 from plimsoll_worker.serving import serve
 from plimsoll_worker.webhooks import deliver as deliver_event
 
@@ -195,6 +203,8 @@ class Orchestrator:
             generators = await repo.generators_for(session, run_id)
 
         workload = run.configuration_snapshot["workload"]
+        failing = await self._target_failing(run, org_id)
+        stopped_early = bool((run.summary or {}).get("stoppedEarly"))
         view = RunView(
             status=run.status,
             generators=[
@@ -213,6 +223,7 @@ class Orchestrator:
             max_capacity_loss_percent=int(workload.get("maxCapacityLossPercent", 10)),
             degraded=bool(run.degraded),
             since=run.status_changed_at,
+            target_failing=failing is not None,
         )
         decision = decide(view)
         WORKER_DECISIONS.labels(decision=decision.name).inc()
@@ -241,6 +252,13 @@ class Orchestrator:
                 await repo.mark_degraded(session, run.id)
         elif decision is Decision.STOP_OVERRUN:
             await self._stop_overrun(run.id, org_id)
+        elif decision is Decision.STOP_FAILING and failing is not None:
+            await self._stop_failing(run, org_id, failing)
+        elif decision is Decision.FAIL and stopped_early:
+            # Its load was already being ended, and what it found stands. A
+            # generator lost on the way out does not turn "your service is
+            # down" into "the test could not run".
+            return await self._complete(run, org_id, view)
         elif decision is Decision.FAIL:
             details = [row.detail for row in generators if row.detail]
             await self._fail(run, org_id, failure_reason(view, details))
@@ -441,6 +459,53 @@ class Orchestrator:
             logger.warning("run %s passed its duration; stopping it", run_id)
             await self._bus.announce(run_channel(run_id), {"command": Command.STOP.value})
 
+    async def _target_failing(self, run: sa.Row[Any], org_id: uuid.UUID) -> Failing | None:
+        workload = run.configuration_snapshot["workload"]
+        # Absent from a run accepted before there was such a setting, which is
+        # then left to do what it was accepted to do.
+        percent = workload.get("stopOnErrorsPercent")
+        if run.status != RunStatus.RUNNING or percent is None:
+            return None
+        seconds = int(workload["stopOnErrorsSeconds"])
+        async with session_for_org(org_id) as session:
+            rows = await metrics_repo.recent_errors(
+                session, run.id, seconds=lookback_seconds(seconds)
+            )
+        return sustained_errors(
+            [ErrorWindow(time=row.time, count=row.requests, errors=row.errors) for row in rows],
+            percent=int(percent),
+            seconds=seconds,
+        )
+
+    async def _stop_failing(self, run: sa.Row[Any], org_id: uuid.UUID, failing: Failing) -> None:
+        """Wind down as a requested stop does, so that what was measured is
+        kept. Why is written with the status: the verdict is reached later, and
+        perhaps by another worker."""
+        workload = run.configuration_snapshot["workload"]
+        reason = stop_reason(
+            failing,
+            percent=int(workload["stopOnErrorsPercent"]),
+            seconds=int(workload["stopOnErrorsSeconds"]),
+        )
+        async with session_for_org(org_id) as session:
+            moved = await repo.transition(
+                session,
+                run.id,
+                expected=[RunStatus.RUNNING],
+                to=RunStatus.STOPPING,
+                summary={
+                    "reason": reason,
+                    "stoppedEarly": {
+                        "seconds": failing.seconds,
+                        "requests": failing.requests,
+                        "errors": failing.errors,
+                    },
+                },
+            )
+        if moved is not None:
+            logger.warning("run %s: %s", run.id, reason)
+            await self._bus.announce(run_channel(run.id), {"command": Command.STOP.value})
+
     async def _mark_lost(self, run_id: uuid.UUID, org_id: uuid.UUID, view: RunView) -> None:
         async with session_for_org(org_id) as session:
             for generator in view.generators:
@@ -514,6 +579,13 @@ class Orchestrator:
             summary["sla"] = {"detail": detail, "rules": [_rule(item) for item in verdict.rules]}
             summary[results_service.KEPT_RESULTS] = measured.model_dump(mode="json", by_alias=True)
         self._judging_failures.pop(run.id, None)
+        if stopped := (run.summary or {}).get("stoppedEarly"):
+            # Whatever its limits say, and even with none. Said as a limit that
+            # was broken, because that is what it is to whoever made the
+            # release, and what every version of the command reports it as.
+            outcome = "FAIL"
+            detail = " ".join(filter(None, [run.summary["reason"], detail]))
+            summary["sla"]["rules"].insert(0, _stopped_rule(run, stopped))
 
         async with session_for_org(org_id) as session:
             moved = await repo.conclude(
@@ -571,6 +643,20 @@ class Orchestrator:
                 event=RUN_FAILED,
                 detail={"status": str(RunStatus.FAILED), "reason": reason},
             )
+
+
+def _stopped_rule(run: sa.Row[Any], stopped: dict[str, int]) -> dict[str, Any]:
+    return {
+        "name": "The target kept answering",
+        "metric": "error_rate",
+        "entity": None,
+        "operator": "lte",
+        "threshold": run.configuration_snapshot["workload"]["stopOnErrorsPercent"],
+        "unit": "%",
+        "actual": stopped["errors"] / stopped["requests"],
+        "verdict": "FAIL",
+        "detail": run.summary["reason"],
+    }
 
 
 def _rule(item: RuleOutcome) -> dict[str, Any]:

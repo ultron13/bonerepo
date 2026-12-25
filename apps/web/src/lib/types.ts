@@ -64,6 +64,9 @@ export interface PerformanceTest {
     rampUpSeconds: number;
     generatorPoolId: string;
     maxCapacityLossPercent: number;
+    /** Null is off. */
+    stopOnErrorsPercent: number | null;
+    stopOnErrorsSeconds: number;
   };
   plans: TestPlan[];
   slaRules: SlaRule[];

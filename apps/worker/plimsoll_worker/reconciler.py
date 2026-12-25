@@ -43,6 +43,7 @@ class Decision(Enum):
     MARK_LOST = auto()
     CONTINUE_DEGRADED = auto()
     STOP_OVERRUN = auto()
+    STOP_FAILING = auto()
     FAIL = auto()
     FINISH = auto()
     WAIT = auto()
@@ -69,6 +70,8 @@ class RunView:
     degraded: bool = False
     # When the run entered its present status.
     since: datetime | None = None
+    # The target has failed most of what it was sent, for long enough.
+    target_failing: bool = False
 
 
 def is_silent(generator: GeneratorRow, now: datetime) -> bool:
@@ -153,6 +156,9 @@ def decide(view: RunView) -> Decision:
 
     if lost > 0 and not view.degraded and view.status == RunStatus.RUNNING:
         return Decision.CONTINUE_DEGRADED
+
+    if view.status == RunStatus.RUNNING and view.target_failing:
+        return Decision.STOP_FAILING
 
     if view.status == RunStatus.RUNNING and view.started_at is not None:
         allowed = timedelta(seconds=view.duration_seconds) + OVERRUN_GRACE

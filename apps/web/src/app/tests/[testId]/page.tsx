@@ -154,6 +154,10 @@ function Editor({
   const [name, setName] = useState(test.name);
   const [duration, setDuration] = useState(String(test.configuration.durationSeconds));
   const [ramp, setRamp] = useState(String(test.configuration.rampUpSeconds));
+  const [stopPercent, setStopPercent] = useState(
+    test.configuration.stopOnErrorsPercent?.toString() ?? "",
+  );
+  const [stopSeconds, setStopSeconds] = useState(String(test.configuration.stopOnErrorsSeconds));
   const [poolId, setPoolId] = useState(test.configuration.generatorPoolId);
   const [plans, setPlans] = useState(
     test.plans.map((plan) => ({
@@ -200,6 +204,8 @@ function Editor({
               durationSeconds: Number(duration),
               rampUpSeconds: Number(ramp),
               generatorPoolId: poolId,
+              stopOnErrorsPercent: stopPercent.trim() ? Number(stopPercent) : null,
+              stopOnErrorsSeconds: Number(stopSeconds),
             },
             plans: plans.map((plan) => ({
               ...plan,
@@ -280,6 +286,33 @@ function Editor({
               )}
             />
           </div>
+        </Card>
+
+        <Card title="Stop early">
+          <p className="mb-4 text-sm text-muted">
+            Ends the load, and fails the run, when the service being tested keeps failing.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              label="Stop when more than this many requests fail (%)"
+              type="number"
+              value={stopPercent}
+              onChange={setStopPercent}
+              placeholder="Never"
+              hint="Empty to never stop early, such as when looking for where a service breaks."
+            />
+            <Input
+              label="For this long, in a row (s)"
+              type="number"
+              value={stopSeconds}
+              onChange={setStopSeconds}
+            />
+          </div>
+          {stopPercent.trim() ? null : (
+            <p className="mt-3 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+              The load will carry on for its full duration even if the service goes down.
+            </p>
+          )}
         </Card>
 
         <Card title="Limits">

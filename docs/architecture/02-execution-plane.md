@@ -198,7 +198,7 @@ stateDiagram-v2
     QUEUED --> ALLOCATING: worker claims the run
     ALLOCATING --> STARTING: generators provisioned
     STARTING --> RUNNING: all agents READY
-    RUNNING --> STOPPING: stop requested
+    RUNNING --> STOPPING: stop requested, or the target keeps failing
     STOPPING --> COMPLETED
     RUNNING --> COMPLETED: duration elapsed
     ALLOCATING --> FAILED: insufficient capacity
@@ -251,6 +251,25 @@ stop requested → status STOPPING → agents signalled → VUs wind down
 `stop` requests a graceful wind-down and keeps results. `cancel` abandons the
 run. Both are **idempotent**: stopping a stopped run returns `200` and does
 nothing further.
+
+### Stopping a failing target
+
+A run also stops by itself when more than half of its requests fail for 30
+seconds in a row. More load does not help a service that is down, and the run
+nobody is watching is the one that would go on.
+
+- Set per test: `stopOnErrorsPercent` (1 to 99, or `null` for never) and
+  `stopOnErrorsSeconds` in the workload. A test that looks for where a service
+  breaks turns it off.
+- Judged over each five-second window from every generator, and every window in
+  the streak must be bad. An average would let a short outage outvote a minute of
+  good service, because refused connections come back so much faster than answers.
+- At least ten requests must be in the streak.
+- It winds down as a requested stop does. The results are kept, the run ends
+  `COMPLETED`, and its verdict is `FAIL` with the reason, whatever its limits say.
+
+A run accepted before this existed has no such setting in its snapshot, and runs
+to its end.
 
 ## Failure handling
 

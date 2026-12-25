@@ -15,6 +15,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 - **A generator's status only moves forwards.** It runs before the worker has recorded its container, and says READY once. A write that takes that back strands the run in STARTING.
 - **Status and verdict are written together.** A pipeline that polls must never see COMPLETED without a verdict.
 - **Stop and cancel are idempotent**, and say 200 when repeated.
+- **Stopping early is judged window by window**, never by the average: refused connections come far faster than answers, so a short outage would outvote a minute of good service.
 - **The snapshot is the input.** Execute from `configuration_snapshot`, never from the test as it is now.
 
 ## Failure cases to test
@@ -24,6 +25,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 | Worker killed mid-run | Redis lease lapses; another worker picks the run up; it completes |
 | API restarted | The agent's `Link` reconnects and resends unacknowledged frames; `seq` and `metric_receipts` stop double counting |
 | Control plane gone longer than `CONTROL_LOST_SECONDS` | The agent stops its own load: nobody can tell it to |
+| The target fails most requests, for long enough | The worker stops the load, keeps the results, and the verdict is FAIL (`safety.py`) |
 | JMeter hangs | Killed at its deadline, and the run says why |
 
 `CONTROL_LOST_SECONDS` lives in `plimsoll_contracts/agent.py` because both ends must agree.
