@@ -1,11 +1,11 @@
 # The web interface. Built in a container like everything else, so `make dev`
 # needs Docker and nothing else -- no local Node, no version to match.
-FROM node:24-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /srv
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /srv
 COPY --from=deps /srv/node_modules ./node_modules
 COPY apps/web ./
@@ -17,7 +17,7 @@ ARG NEXT_PUBLIC_API_URL=
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN npm run build
 
-FROM node:24-alpine AS runtime
+FROM node:26-alpine AS runtime
 WORKDIR /srv
 ENV NODE_ENV=production
 # The server is one node process. The package managers the base image brings

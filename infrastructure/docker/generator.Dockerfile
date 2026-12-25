@@ -8,7 +8,7 @@
 #   curl -fsSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz.sha512
 # If this check fails, stop and find out why. Relaxing it turns the control
 # into a comment.
-FROM eclipse-temurin:21-jre-noble AS jmeter
+FROM eclipse-temurin:24-jre-noble AS jmeter
 ARG JMETER_VERSION=5.6.3
 ARG JMETER_SHA512=5978a1a35edb5a7d428e270564ff49d2b1b257a65e17a759d259a9283fc17093e522fe46f474a043864aea6910683486340706d745fcdf3db1505fd71e689083
 # dlcdn first, archive second. dlcdn is the fast mirror but carries only
@@ -60,7 +60,7 @@ RUN cd /opt/jmeter/lib \
 
 # Noble rather than jammy: the agent needs Python 3.12, which 22.04 does not
 # carry and 24.04 does.
-FROM eclipse-temurin:21-jre-noble AS base
+FROM eclipse-temurin:24-jre-noble AS base
 ENV PYTHONUNBUFFERED=1
 COPY --from=jmeter /opt/jmeter /opt/jmeter
 
