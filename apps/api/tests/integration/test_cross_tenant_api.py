@@ -172,6 +172,7 @@ def test_a_listing_never_reaches_across_organisations(
     "path",
     [
         "/api/v1/projects/{project}",
+        "/api/v1/projects/{project}/limits",
         "/api/v1/runs/{run}",
         "/api/v1/generator-pools/{pool}",
         "/api/v1/tests/{test}",
