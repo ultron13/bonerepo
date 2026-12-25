@@ -15,3 +15,4 @@ description: "Upgrade or audit Python, npm, Docker image or GitHub Actions depen
 - Never use `npm audit fix --force` without reading what it changes.
 - Do not silence a finding without a comment giving the reason and a date to look again.
 - Postgres and JMeter are data-format or behaviour upgrades. Restore a backup onto the new version first.
+- Dependabot opens one pull request a week for each kind, a week after a release. Read it as you would a stranger's: what changed, and does CI run the thing that changed? It does not see JMeter's own jars (`images/generator/`), the pinned `uv`, Gitleaks and zizmor; look at those each month.

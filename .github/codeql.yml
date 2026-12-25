@@ -1,0 +1,6 @@
+name: Plimsoll
+# The product. What the tests do to themselves is not a vulnerability in it.
+paths-ignore:
+  - "**/tests/**"
+  - "**/e2e/**"
+  - packages/contracts/typescript/src/generated.ts

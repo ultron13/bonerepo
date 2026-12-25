@@ -1,0 +1,14 @@
+title = "Plimsoll"
+
+[extend]
+useDefault = true
+
+# Values and not files: a real key pasted beside one of these is still found. The
+# product refuses to start in production with any of them (`PUBLISHED_VALUES`).
+[[allowlists]]
+description = "Development samples that this repository publishes on purpose"
+regexTarget = "secret"
+regexes = [
+  '''^ZGV2ZWxvcG1lbnQtb25seS1rZXktMzItYnl0ZX''',
+  '''^Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==$''',
+]
