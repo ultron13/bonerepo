@@ -23,15 +23,20 @@ except by authorisation. Three properties follow.
 The control that separates a load test from an attack.
 
 ```mermaid
-flowchart LR
-    A["Run requested"] --> B["Extract target hosts<br/>from plan + variables"]
-    B --> C{"Matches org allowlist?"}
-    C -->|no| D["Reject · audit · actionable error"]
-    C -->|yes| E["Snapshot policy version onto run"]
-    E --> F["Generator starts"]
-    F --> G{"Re-check on agent<br/>immediately before traffic"}
-    G -->|no| H["Fail run · audit"]
+flowchart TB
+    A["Run requested"] --> R["Read the plan at its commit:<br/>targets, and what it is made of"]
+    O["Organisation permits"] --> N["What both permit"]
+    PR["Project permits"] --> N
+    N --> C{"1 · api<br/>targets permitted? elements known?<br/>within users and duration?"}
+    R --> C
+    C -->|no| D["Refused, with every reason"]
+    C -->|yes| E["Kept with the run:<br/>the list, its version, the targets"]
+    E --> NET{"2 · network<br/>limits in place?"}
+    NET -->|no| H["Run fails, and nothing was sent"]
+    NET -->|yes| G{"3 · agent<br/>reads the plan it holds,<br/>and asks again"}
+    G -->|no| H
     G -->|yes| I["Traffic begins"]
+    I -.->|"anywhere else,<br/>at any time"| X["Dropped by the network"]
 ```
 
 - Allowlists hold hostnames, domain suffixes, and CIDR ranges per organisation.
@@ -142,6 +147,40 @@ authenticated principal.
 - Secrets are never returned by the API, only referenced by ID.
 
 ## Generator isolation
+
+```mermaid
+flowchart LR
+    subgraph CP["Control plane"]
+        API["api"]
+        WORKER["worker"]
+        PG[("PostgreSQL")]
+        REDIS[("Redis")]
+    end
+    STORE[("Object storage")]
+    DNS["Resolver"]
+
+    subgraph RUN["One run: untrusted"]
+        GEN["generator<br/>any code a plan holds"]
+    end
+    OTHER["Another run's generators"]
+    META["Cloud metadata"]
+    REST["Everything else"]
+    SUT["Permitted targets"]
+
+    GEN -->|"run's own token"| API
+    GEN -->|"signed link, one object"| STORE
+    GEN --> DNS
+    GEN ==> SUT
+    WORKER -->|"makes, limits, removes"| RUN
+    GEN x--x PG
+    GEN x--x REDIS
+    GEN x--x OTHER
+    GEN x--x META
+    GEN x--x REST
+```
+
+An arrow is let through and a cross is not, by a `NetworkPolicy` on Kubernetes and by the
+guard's rules on Docker.
 
 - Non-root user, read-only root filesystem, no added capabilities.
 - CPU and memory limits per generator, so one run cannot starve another.

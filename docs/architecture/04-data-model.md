@@ -33,6 +33,48 @@ every read, and the tables without a direct policy are exactly the ones a new
 query forgets. The column is stamped at insert from the parent row, never from
 client input.
 
+## How it fits together
+
+What people make, and what running it leaves behind. Every table here also has
+`organization_id`, which is left out of the drawing.
+
+```mermaid
+erDiagram
+    ORGANIZATIONS ||--o{ PROJECTS : has
+    ORGANIZATIONS ||--o{ USERS : has
+    ORGANIZATIONS ||--o{ TARGET_POLICIES : "one row for each version"
+    ORGANIZATIONS ||--o{ GENERATOR_POOLS : has
+    ORGANIZATIONS ||--o{ CREDENTIALS : has
+
+    PROJECTS ||--o{ SCRIPT_REPOS : has
+    CREDENTIALS |o--o{ SCRIPT_REPOS : opens
+    SCRIPT_REPOS ||--o{ SCRIPT_VERSIONS : has
+    PROJECTS ||--o{ PERFORMANCE_TESTS : has
+    PERFORMANCE_TESTS ||--|{ PERFORMANCE_TEST_PLANS : runs
+    SCRIPT_REPOS ||--o{ PERFORMANCE_TEST_PLANS : "is used by"
+    PERFORMANCE_TESTS ||--o{ SLA_RULES : "is judged by"
+    PERFORMANCE_TESTS ||--o{ SCHEDULES : "is started by"
+    USERS ||--o{ SCHEDULES : "answers for"
+    PERFORMANCE_TESTS ||--o| BASELINES : "is compared with"
+
+    PERFORMANCE_TESTS ||--o{ TEST_RUNS : makes
+    SCHEDULES |o--o{ TEST_RUNS : "one for each moment"
+    TEST_RUNS ||--o| BASELINES : "may be"
+    TEST_RUNS ||--|{ RUN_GENERATORS : uses
+    GENERATOR_POOLS ||--o{ RUN_GENERATORS : supplies
+    TEST_RUNS ||--o{ PERFORMANCE_METRICS : measures
+    TEST_RUNS ||--o{ RUN_ERRORS : groups
+
+    PROJECTS |o--o{ NOTIFICATION_CHANNELS : "tells, or all projects"
+    NOTIFICATION_CHANNELS ||--o{ NOTIFICATIONS : sends
+    TEST_RUNS ||--o{ NOTIFICATIONS : "is told in"
+    RESULT_DESTINATIONS ||--o{ RESULT_EXPORTS : receives
+    TEST_RUNS ||--o{ RESULT_EXPORTS : "is sent in"
+```
+
+Limits are columns: `target_allowlist`, `max_virtual_users` and `max_duration_seconds`
+on a project, and the last two on the organisation's target policy.
+
 ## Identity and access
 
 ```sql
@@ -268,6 +310,8 @@ CREATE TABLE test_runs (
     summary                 JSONB,
     sla_result              VARCHAR(50),
     degraded                BOOLEAN NOT NULL DEFAULT FALSE,
+    schedule_id             UUID,                   -- which schedule, and which of its
+    scheduled_for           TIMESTAMPTZ,            -- times: unique together
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (project_id, run_number)
 );
