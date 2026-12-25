@@ -206,17 +206,44 @@ be promoted to a baseline.
 
 ## Baselines and comparison
 
-A completed run can be marked a baseline. Comparison diffs merged aggregates:
+A test has one baseline: a completed run that somebody is happy with. A degraded
+run cannot be one, nor one that was stopped because its target was failing. A run
+pins its test's baseline when it starts, like everything else it depends on, and is
+compared with it when it ends. Any two finished runs can also be compared by hand.
 
-| Metric | Baseline | Current | Change |
-| --- | --- | --- | --- |
-| Checkout p95 | 1,820 ms | 2,150 ms | **+18.1%** |
-| Login p95 | 650 ms | 610 ms | −6.2% |
-| Error rate | 0.4% | 1.2% | **+200%** |
-| Throughput | 810 TPS | 790 TPS | −2.5% |
+Two runs of the same thing never measure the same numbers. A change is called
+**worse** only when it is both:
 
-Regressions are highlighted, and never by colour alone — status carries an icon
-and text for accessibility and for anyone reading a printed report.
+- **big enough**: more than the tolerance, 10% unless you say otherwise. For a
+  response time also more than 5 ms, and for errors half a point instead;
+- **there throughout.** Each run is cut into up to twelve stretches of time. The
+  worse run's stretches have to rank above the other's, moved up by the tolerance,
+  further than chance would put them (Mann-Whitney, one in a hundred). One bad
+  minute is not a slower release.
+
+The run is worse when all its requests together are, when one transaction is by
+twice the tolerance, or when a transaction that was measured before is gone. The
+95th percentile, errors and throughput are judged; the median and 99th are shown.
+Fewer than a hundred requests are not judged at all, and throughput is not when the
+load was different.
+
+On made-up runs whose speed varies by 3 to 5% from day to day, and by window within
+a run, it called two runs of the same thing worse in 0 to 4 cases out of 100 with as
+many as twenty transactions, and found a 30% slowdown in 82 to 92 of 100. It cannot
+know how much *your* environment varies: compare a few runs of the same release
+before turning the gate on, and raise the tolerance if they differ.
+
+**With the gate on**, worse is a broken limit, called "No worse than run 41", and
+`plimsoll` exits 1. A gate that cannot see does not open: when the load of the test
+has changed, or there is too little to compare, the run fails as inconclusive
+(exit 4) until a new baseline is chosen.
+
+Percentiles come from each run's own merged histogram. The stretches are only
+ranked, never averaged. They are kept with the run's results, so comparing does not
+depend on windows that have since been deleted.
+
+Throughput is requests over the time from the first request to the end of the last,
+one span for every transaction of the run.
 
 ## Knowing that nothing is missing
 

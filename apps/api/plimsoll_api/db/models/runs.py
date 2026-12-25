@@ -162,8 +162,14 @@ class Baseline(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("test_runs.id"), nullable=False
     )
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    performance_test_id: Mapped[uuid.UUID] = mapped_column(
+        PgUUID(as_uuid=True),
+        ForeignKey("performance_tests.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    tolerance_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    gate: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )

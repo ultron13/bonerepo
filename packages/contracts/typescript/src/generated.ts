@@ -777,6 +777,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tests/{test_id}/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Baseline
+         * @description Null when nobody has chosen one.
+         */
+        get: operations["get_baseline_api_v1_tests__test_id__baseline_get"];
+        /**
+         * Choose Baseline
+         * @description The run every later one is held against. Runs already started keep theirs.
+         */
+        put: operations["choose_baseline_api_v1_tests__test_id__baseline_put"];
+        post?: never;
+        /** Forget Baseline */
+        delete: operations["forget_baseline_api_v1_tests__test_id__baseline_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tests/{test_id}/runs": {
         parameters: {
             query?: never;
@@ -978,6 +1003,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Comparison
+         * @description With the run it names, or else as it was compared when it ended: null when
+         *     the test had no baseline then.
+         */
+        get: operations["get_run_comparison_api_v1_runs__run_id__comparison_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/errors": {
         parameters: {
             query?: never;
@@ -1098,6 +1144,48 @@ export interface components {
              */
             createdAt: string;
         };
+        /** Baseline */
+        Baseline: {
+            /**
+             * Runid
+             * Format: uuid
+             */
+            runId: string;
+            /** Runnumber */
+            runNumber: number;
+            /** Tolerancepercent */
+            tolerancePercent: number;
+            /** Gate */
+            gate: boolean;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /** BaselineInput */
+        BaselineInput: {
+            /**
+             * Runid
+             * Format: uuid
+             */
+            runId: string;
+            /**
+             * Tolerancepercent
+             * @default 10
+             */
+            tolerancePercent: number;
+            /**
+             * Gate
+             * @default false
+             */
+            gate: boolean;
+        };
+        /**
+         * Change
+         * @enum {string}
+         */
+        Change: "BETTER" | "SAME" | "WORSE" | "TOO_FEW" | "NOT_JUDGED";
         /** Check */
         Check: {
             /** Code */
@@ -1111,6 +1199,30 @@ export interface components {
          * @enum {string}
          */
         CheckStatus: "PASS" | "FAIL" | "SKIPPED";
+        /** ComparedMetric */
+        ComparedMetric: {
+            /** Metric */
+            metric: string;
+            /** Baseline */
+            baseline: number;
+            /** Current */
+            current: number;
+            /** Change */
+            change: number | null;
+            verdict: components["schemas"]["Change"];
+        };
+        /** ComparedTransaction */
+        ComparedTransaction: {
+            /** Transaction */
+            transaction: string;
+            /**
+             * Controller
+             * @default false
+             */
+            controller: boolean;
+            /** Metrics */
+            metrics: components["schemas"]["ComparedMetric"][];
+        };
         /** CredentialCreate */
         CredentialCreate: {
             /** Name */
@@ -1598,6 +1710,37 @@ export interface components {
             environment?: string | null;
             /** Tags */
             tags?: string[] | null;
+        };
+        /** RunComparison */
+        RunComparison: {
+            /**
+             * Runid
+             * Format: uuid
+             */
+            runId: string;
+            /** Runnumber */
+            runNumber: number;
+            /**
+             * Baselinerunid
+             * Format: uuid
+             */
+            baselineRunId: string;
+            /** Baselinerunnumber */
+            baselineRunNumber: number;
+            /** Tolerancepercent */
+            tolerancePercent: number;
+            verdict: components["schemas"]["Change"];
+            overall: components["schemas"]["ComparedTransaction"] | null;
+            /** Transactions */
+            transactions: components["schemas"]["ComparedTransaction"][];
+            /** Missing */
+            missing: string[];
+            /** Added */
+            added: string[];
+            /** Reasons */
+            reasons?: string[];
+            /** Warnings */
+            warnings: string[];
         };
         /** RunErrorsResponse */
         RunErrorsResponse: {
@@ -3951,6 +4094,101 @@ export interface operations {
             };
         };
     };
+    get_baseline_api_v1_tests__test_id__baseline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                test_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Baseline"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_baseline_api_v1_tests__test_id__baseline_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                test_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BaselineInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Baseline"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_baseline_api_v1_tests__test_id__baseline_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                test_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     start_run_api_v1_tests__test_id__runs_post: {
         parameters: {
             query?: never;
@@ -4265,6 +4503,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunMetricsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_comparison_api_v1_runs__run_id__comparison_get: {
+        parameters: {
+            query?: {
+                with?: string | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunComparison"] | null;
                 };
             };
             /** @description Validation Error */

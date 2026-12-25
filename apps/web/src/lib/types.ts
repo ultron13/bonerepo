@@ -121,6 +121,7 @@ export interface SlaRuleOutcome {
 export interface Run {
   id: string;
   projectId: string;
+  performanceTestId: string;
   runNumber: number;
   status: RunStatus;
   degraded: boolean;
@@ -163,6 +164,45 @@ export interface RunMetrics {
   totalErrors: number;
   transactions: TransactionSummary[];
   overall: TransactionSummary | null;
+}
+
+export interface Baseline {
+  runId: string;
+  runNumber: number;
+  tolerancePercent: number;
+  /** Whether a run that is worse fails. */
+  gate: boolean;
+  createdAt: string;
+}
+
+export type Change = "BETTER" | "SAME" | "WORSE" | "TOO_FEW" | "NOT_JUDGED";
+
+export interface ComparedMetric {
+  metric: string;
+  baseline: number;
+  current: number;
+  /** A ratio, or null when there was nothing to begin with. */
+  change: number | null;
+  verdict: Change;
+}
+
+export interface ComparedTransaction {
+  transaction: string;
+  controller: boolean;
+  metrics: ComparedMetric[];
+}
+
+export interface RunComparison {
+  runNumber: number;
+  baselineRunId: string;
+  baselineRunNumber: number;
+  tolerancePercent: number;
+  verdict: Change;
+  overall: ComparedTransaction | null;
+  transactions: ComparedTransaction[];
+  added: string[];
+  reasons: string[];
+  warnings: string[];
 }
 
 export interface ErrorGroup {

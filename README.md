@@ -32,8 +32,8 @@ control plane that teams run a performance practice on.
 
 Plimsoll is that layer. It keeps your test assets in Git, provisions load
 generators as containers, streams results back in real time, evaluates them
-against SLAs, and reports pass or fail to your pipeline. Comparing a run against
-a baseline is [planned](docs/roadmap.md), not built.
+against SLAs and against the last run you were happy with, and reports pass or
+fail to your pipeline.
 
 **Plimsoll does not implement a virtual-user engine.** It drives Apache JMeter,
 and the executor interface is designed so other engines can be added without

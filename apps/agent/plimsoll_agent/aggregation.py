@@ -31,6 +31,8 @@ class _Bucket:
     maximum: int = 0
     total: int = 0
     controller: bool = False
+    began: float = math.inf
+    ended: float = 0.0
 
 
 class Folder:
@@ -62,6 +64,8 @@ class Folder:
         bucket.minimum = (
             sample.elapsed if bucket.count == 1 else min(bucket.minimum, sample.elapsed)
         )
+        bucket.began = min(bucket.began, sample.at)
+        bucket.ended = max(bucket.ended, sample.at + sample.elapsed / 1000)
         if not sample.success:
             bucket.error_count += 1
 
@@ -91,6 +95,8 @@ class Folder:
                     total=bucket.total,
                     sketch=encode_sketch(bucket.sketch),
                     controller=bucket.controller,
+                    began=bucket.began,
+                    ended=bucket.ended,
                 )
             )
         return drained

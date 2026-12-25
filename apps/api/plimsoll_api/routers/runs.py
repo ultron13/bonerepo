@@ -20,6 +20,7 @@ from plimsoll_api.security.permissions import Permission, requires
 from plimsoll_api.security.throttle import refuse_if_over_rate
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import (
+    baselines,
     idempotency,
     performance_tests,
     pools,
@@ -29,6 +30,7 @@ from plimsoll_api.services import (
 )
 from plimsoll_api.services import runs as service
 from plimsoll_contracts.agent import Command
+from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 from plimsoll_contracts.performance_tests import WorkloadSpec
@@ -44,7 +46,7 @@ def _listed(row: Any) -> RunResponse:
     response = _response(row)
     if response.summary:
         response.summary = {
-            key: value for key, value in response.summary.items() if key != results.KEPT_RESULTS
+            key: value for key, value in response.summary.items() if key not in results.KEPT
         }
     return response
 
@@ -107,6 +109,7 @@ async def _start(test_id: uuid.UUID, principal: AccessClaims, ref: str | None) -
         pool = await pools.require(session, workload.generator_pool_id)
         policy = await target_policy.current_policy(session)
         sla_rules = [rule.model_dump(mode="json") for rule in document.sla_rules]
+        baseline = await baselines.current(session, test_id)
 
     assessment = await preflight.assess(inputs)
     if not assessment.report.ok:
@@ -126,6 +129,7 @@ async def _start(test_id: uuid.UUID, principal: AccessClaims, ref: str | None) -
             target_policy_version=policy.version if policy is not None else 0,
             sla_rules=sla_rules,
             pool=pool,
+            baseline=baseline.model_dump(mode="json") if baseline else None,
         )
         row = await service.create(session, principal, test_id, snapshot)
 
@@ -185,7 +189,11 @@ async def list_runs(
     dependencies=[Depends(requires(Permission.TEST_READ))],
 )
 async def get_run(run_id: uuid.UUID, session: TenantSession) -> RunResponse:
-    return _response(await service.require(session, run_id))
+    response = _response(await service.require(session, run_id))
+    if response.summary:
+        # Numbers for the next comparison and not for a person.
+        response.summary.pop(results.KEPT_STRETCHES, None)
+    return response
 
 
 @router.get(
@@ -307,6 +315,24 @@ async def get_run_metrics(run_id: uuid.UUID, session: TenantSession) -> RunMetri
     Reading results is a read, so TEST_READ is enough.
     """
     return await results.for_run(session, run_id)
+
+
+@router.get(
+    "/api/v1/runs/{run_id}/comparison",
+    response_model=RunComparison | None,
+    dependencies=[Depends(requires(Permission.TEST_READ))],
+)
+async def get_run_comparison(
+    run_id: uuid.UUID,
+    session: TenantSession,
+    against: Annotated[uuid.UUID | None, Query(alias="with")] = None,
+) -> RunComparison | None:
+    """With the run it names, or else as it was compared when it ended: null when
+    the test had no baseline then."""
+    if against is not None:
+        return await baselines.with_run(session, run_id, against)
+    kept = ((await service.require(session, run_id)).summary or {}).get(results.KEPT_COMPARISON)
+    return RunComparison.model_validate(kept) if kept else None
 
 
 @router.get(
