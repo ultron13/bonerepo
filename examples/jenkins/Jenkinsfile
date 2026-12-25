@@ -1,0 +1,36 @@
+// Runs the load test through Plimsoll, at the commit being built.
+//
+// Needs: the Docker Pipeline plugin, an agent that can run Docker, and a "Secret
+// text" credential called plimsoll-api-key.
+pipeline {
+  agent none
+  options {
+    // Two loads at once spoil each other's numbers.
+    disableConcurrentBuilds()
+    // Longer than --timeout below, so that the command ends first and tidies up.
+    timeout(time: 60, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '30'))
+  }
+  stages {
+    // Deploy first. This chooses the commit of the test plan, not of the service.
+    stage('Load test') {
+      agent {
+        docker { image 'ghcr.io/ultron13/plimsoll-cli:0.1.3' }
+      }
+      environment {
+        PLIMSOLL_URL = 'https://plimsoll.example.com'
+        PLIMSOLL_TEST = 'SHOP/Checkout'
+        PLIMSOLL_API_KEY = credentials('plimsoll-api-key')
+      }
+      steps {
+        sh '''
+          plimsoll test run "$PLIMSOLL_TEST" --ref "$GIT_COMMIT" \
+            --wait --timeout 45 --junit plimsoll.xml --idempotency-key "$BUILD_TAG"
+        '''
+      }
+      post {
+        always { junit testResults: 'plimsoll.xml', allowEmptyResults: true }
+      }
+    }
+  }
+}

@@ -158,6 +158,7 @@ function Editor({
     test.configuration.stopOnErrorsPercent?.toString() ?? "",
   );
   const [stopSeconds, setStopSeconds] = useState(String(test.configuration.stopOnErrorsSeconds));
+  const [allowRef, setAllowRef] = useState(test.configuration.allowRunRef);
   const [poolId, setPoolId] = useState(test.configuration.generatorPoolId);
   const [plans, setPlans] = useState(
     test.plans.map((plan) => ({
@@ -206,6 +207,7 @@ function Editor({
               generatorPoolId: poolId,
               stopOnErrorsPercent: stopPercent.trim() ? Number(stopPercent) : null,
               stopOnErrorsSeconds: Number(stopSeconds),
+              allowRunRef: allowRef,
             },
             plans: plans.map((plan) => ({
               ...plan,
@@ -313,6 +315,31 @@ function Editor({
               The load will carry on for its full duration even if the service goes down.
             </p>
           )}
+        </Card>
+
+        <Card title="Pipelines">
+          <label className="flex items-start gap-3 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={allowRef}
+              onChange={(event) => setAllowRef(event.target.checked)}
+            />
+            <span>
+              Let a pipeline choose the commit
+              <span className="mt-1 block text-muted">
+                Needed to test the change a build is about, and not only what is already on the
+                branch above.
+              </span>
+            </span>
+          </label>
+          {allowRef ? (
+            <p className="mt-3 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+              A plan can read the stored variables it names. Anybody holding a key that runs tests
+              can now run any commit in the plan&apos;s repository, so do not build pull requests
+              from strangers.
+            </p>
+          ) : null}
         </Card>
 
         <Card title="Limits">

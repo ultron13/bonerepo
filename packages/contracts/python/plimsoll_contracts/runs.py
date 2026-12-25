@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from plimsoll_contracts.scripts import GitRef
+
 
 class RunStatus(StrEnum):
     QUEUED = "QUEUED"
@@ -50,6 +52,16 @@ class GeneratorView(BaseModel):
     last_heartbeat: datetime | None = Field(alias="lastHeartbeat")
     # Why it failed, when it did.
     detail: str | None = None
+
+
+class RunStart(BaseModel):
+    # Refused rather than ignored: a field that is misspelt would test
+    # something else and call it a pass.
+    model_config = ConfigDict(extra="forbid")
+
+    # A branch, tag or full commit SHA, in place of the one the test names. The
+    # test has to allow it.
+    ref: GitRef | None = None
 
 
 class RunResponse(BaseModel):

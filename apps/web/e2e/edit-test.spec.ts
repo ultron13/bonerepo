@@ -98,10 +98,16 @@ test("a test's load and limits are changed from the browser", async ({ page, req
   await expect(stop).toHaveValue("50");
   await stop.fill("");
   await expect(page.getByText("even if the service goes down")).toBeVisible();
+  // Off unless somebody turns it on, and what that allows is said out loud.
+  const choose = page.getByRole("checkbox", { name: /^Let a pipeline choose the commit/ });
+  await expect(choose).not.toBeChecked();
+  await choose.check();
+  await expect(page.getByText("can now run any commit")).toBeVisible();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved. The next run uses it")).toBeVisible();
 
   const stored = await read();
+  expect(stored.configuration.allowRunRef).toBe(true);
   expect(stored.configuration.stopOnErrorsPercent).toBeNull();
   expect(stored.configuration.stopOnErrorsSeconds).toBe(30);
   // The plans must add up to the workload, or preflight refuses the run.

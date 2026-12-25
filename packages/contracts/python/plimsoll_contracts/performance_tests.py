@@ -97,6 +97,13 @@ class WorkloadSpec(BaseModel):
         alias="stopOnErrorsSeconds",
         serialization_alias="stopOnErrorsSeconds",
     )
+    # Whether starting a run may say which commit of the plan to use. Off unless
+    # turned on: a plan reads the stored values it names, so whoever may choose
+    # any commit may read them, and a pipeline's key is given neither that nor
+    # the right to turn this on.
+    allow_run_ref: bool = Field(
+        default=False, alias="allowRunRef", serialization_alias="allowRunRef"
+    )
 
     @model_validator(mode="after")
     def _ramp_fits(self) -> WorkloadSpec:

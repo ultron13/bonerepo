@@ -21,6 +21,7 @@ from plimsoll_api.errors import PlimsollError
 from plimsoll_api.git.client import GitAccess, GitError, fetch_plan, resolve_ref
 from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan_file
 from plimsoll_api.services import credentials, performance_tests, pools, script_repos, target_policy
+from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.performance_tests import WorkloadSpec
 from plimsoll_contracts.targets import judge
 from plimsoll_contracts.validation import Check, CheckStatus, PreflightReport
@@ -49,7 +50,9 @@ class PreflightInput:
     free_capacity: int | None = None
 
 
-async def gather(session: AsyncSession, test_id: uuid.UUID) -> PreflightInput:
+async def gather(
+    session: AsyncSession, test_id: uuid.UUID, ref: str | None = None
+) -> PreflightInput:
     """Everything the checks need, read in one transaction and nothing more.
 
     The Git work runs after this returns, outside the transaction: a clone held
@@ -57,6 +60,12 @@ async def gather(session: AsyncSession, test_id: uuid.UUID) -> PreflightInput:
     """
     document = await performance_tests.require(session, test_id)
     configuration = WorkloadSpec.model_validate(document.row.configuration)
+    if ref is not None and not configuration.allow_run_ref:
+        raise PlimsollError(
+            ErrorCode.TEST_NOT_RUNNABLE,
+            "This test does not let a run choose its commit. Somebody who may edit the test "
+            "can allow it, on the test's page.",
+        )
 
     plans = []
     for plan in document.plans:
@@ -67,7 +76,7 @@ async def gather(session: AsyncSession, test_id: uuid.UUID) -> PreflightInput:
                 repo_name=row.name,
                 access=await script_repos.access_for(session, row),
                 plan_path=row.plan_path,
-                ref=plan.pinned_ref or row.default_ref,
+                ref=ref or plan.pinned_ref or row.default_ref,
                 virtual_users=plan.virtual_users,
             )
         )

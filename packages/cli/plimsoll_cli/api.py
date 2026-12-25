@@ -82,6 +82,7 @@ class Api:
         patience: float = 60,
         headers: dict[str, str] | None = None,
         params: dict[str, Any] | None = None,
+        json: dict[str, Any] | None = None,
         timeout: float = TIMEOUT_SECONDS,
     ) -> Any:
         """One answer, asked for again while the control plane is away.
@@ -95,7 +96,12 @@ class Api:
             wait = pause
             try:
                 response = self._client.request(
-                    method, f"/api/v1/{path}", headers=headers, params=params, timeout=timeout
+                    method,
+                    f"/api/v1/{path}",
+                    headers=headers,
+                    params=params,
+                    json=json,
+                    timeout=timeout,
                 )
             except httpx.RequestError as exc:
                 problem = f"{type(exc).__name__}: {exc}"
@@ -152,9 +158,22 @@ class Api:
         mine: dict[str, Any] = self.request("GET", "api-keys/current", patience=0, timeout=5)
         return mine
 
-    def start(self, test_id: str, idempotency_key: str) -> dict[str, Any]:
+    def start(
+        self,
+        test_id: str,
+        idempotency_key: str,
+        ref: str | None = None,
+        *,
+        patience: float = 60,
+        timeout: float = TIMEOUT_SECONDS,
+    ) -> dict[str, Any]:
         started: dict[str, Any] = self.request(
-            "POST", f"tests/{test_id}/runs", headers={"Idempotency-Key": idempotency_key}
+            "POST",
+            f"tests/{test_id}/runs",
+            headers={"Idempotency-Key": idempotency_key},
+            json={"ref": ref} if ref else None,
+            patience=patience,
+            timeout=timeout,
         )
         return started
 

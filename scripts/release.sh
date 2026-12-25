@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 REGISTRY="${REGISTRY:-ghcr.io/ultron13}"
 SOURCE="https://github.com/ultron13/bonerepo"
-COMPONENTS=(api web generator)
+COMPONENTS=(api web generator cli)
 
 usage() { sed -n '3,11p' "$0" >&2; exit 2; }
 image() { echo "$REGISTRY/plimsoll-$1:$2"; }
@@ -43,6 +43,9 @@ check() {
   # Twice at the top of the lock file: its own, and the root package's.
   says "apps/web/package-lock.json" \
     "$(sed -n '1,9s/^ *"version": "\(.*\)",/\1/p' apps/web/package-lock.json | sort -u)"
+  # What people copy.
+  says "examples/jenkins/Jenkinsfile" \
+    "$(sed -n "s|.*plimsoll-cli:\([0-9.]*\)'.*|\1|p" examples/jenkins/Jenkinsfile)"
   for file in $(git ls-files 'pyproject.toml' '*/pyproject.toml'); do
     says "$file" "$(sed -n 's/^version = "\(.*\)"/\1/p' "$file")"
   done

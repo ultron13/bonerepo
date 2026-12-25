@@ -539,3 +539,66 @@ def test_a_report_survives_whatever_is_in_a_name() -> None:
     root = ElementTree.fromstring(render("\x07Checkout", outcome, None))  # noqa: S314 - ours
     assert root.findall(".//testcase")[1].get("name") == '<a>?&?"]]>'
     assert json.dumps(root.get("failures")) == '"1"'
+
+
+# ---- which commit
+
+
+SHA = "a" * 40
+
+
+def _at(ref: str | None) -> dict[str, Any]:
+    plan = {"planPath": "perf/checkout.jmx", "commitSha": SHA, **({"ref": ref} if ref else {})}
+    return {"configuration_snapshot": {"plans": [plan]}}
+
+
+def test_the_commit_of_this_build_is_what_is_asked_for_and_said(
+    invoke: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    start = {f"POST tests/{TEST_ID}/runs": [_ok(_run("QUEUED", sla_result=None, **_at(SHA)))]}
+    plane = _plane(_run(), start)
+    assert invoke(plane, "test", "run", TEST_ID, "--wait", "--ref", SHA) == 0
+    [asked] = [r for r in plane.seen if r.url.path.endswith("/runs")]
+    assert json.loads(asked.content) == {"ref": SHA}
+    assert f"perf/checkout.jmx at commit {SHA}" in capsys.readouterr().out
+
+
+def test_a_control_plane_that_ignores_the_commit_does_not_get_to_pass_it(
+    invoke: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    start = {f"POST tests/{TEST_ID}/runs": [_ok(_run("QUEUED", sla_result=None, **_at(None)))]}
+    plane = _plane(_run(), start)
+    assert invoke(plane, "test", "run", TEST_ID, "--wait", "--ref", SHA) == 3
+    assert plane.calls(f"POST /api/v1/runs/{RUN_ID}/cancel") == 1
+    assert "too old for --ref" in capsys.readouterr().out
+
+
+def test_an_unset_variable_is_not_the_usual_branch(invoke: Callable[..., int]) -> None:
+    with pytest.raises(SystemExit) as refused:
+        invoke(_plane(_run()), "test", "run", TEST_ID, "--ref", "")
+    assert refused.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("second", "cancels", "said"),
+    [
+        (_ok(_run("QUEUED", sla_result=None)), 1, "was cancelled"),
+        (_refusal(ErrorCode.TEST_NOT_RUNNABLE, "no"), 0, "No run was started"),
+        (httpx.Response(503), 0, "would NOT be cancelled"),
+    ],
+)
+def test_interrupted_while_starting_finds_the_run_and_stops_it(
+    invoke: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    second: httpx.Response,
+    cancels: int,
+    said: str,
+) -> None:
+    """The build is aborted after the request left and before its answer came."""
+    starts: list[httpx.Response | Exception] = [cli.Interrupted(signal.SIGTERM), second]
+    plane = _plane(_run(), {f"POST tests/{TEST_ID}/runs": starts})
+    assert invoke(plane, "test", "run", TEST_ID, "--wait") == 128 + signal.SIGTERM
+    keys = {r.headers["Idempotency-Key"] for r in plane.seen if r.url.path.endswith("/runs")}
+    assert len(keys) == 1, "asking with another key would start another run"
+    assert plane.calls(f"POST /api/v1/runs/{RUN_ID}/cancel") == cancels
+    assert said in capsys.readouterr().out

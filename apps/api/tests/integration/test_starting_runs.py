@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from plimsoll_api.seed import DEMO_TEST_ID
+from tests.integration.test_run_execution import _short_test
 
 pytestmark = pytest.mark.integration
 
@@ -142,3 +143,45 @@ def test_a_repository_that_points_somewhere_odd_is_refused(
     response = admin_client.post(f"/api/v1/projects/{project}/script-repos", json=body)
     assert response.status_code == 422, response.text
     assert "secret" not in response.text
+
+
+def test_a_run_of_the_commit_somebody_asked_for(
+    admin_client: httpx.Client, started: list[str]
+) -> None:
+    """The branch the test names, and another one, and who may choose."""
+    test_id = _short_test(admin_client)
+    start = f"/api/v1/tests/{test_id}/runs"
+    refused = admin_client.post(start, json={"ref": "failing"})
+    assert refused.status_code == 422, refused.text
+    assert "does not let a run choose" in refused.json()["error"]["message"]
+
+    test = admin_client.get(f"/api/v1/tests/{test_id}").json()
+    assert test["configuration"]["allowRunRef"] is False
+    allowed = admin_client.patch(
+        f"/api/v1/tests/{test_id}",
+        json={
+            "version": test["version"],
+            "configuration": {**test["configuration"], "allowRunRef": True},
+        },
+    )
+    assert allowed.status_code == 200, allowed.text
+
+    # By name, then by the commit that name meant.
+    key = {"Idempotency-Key": uuid.uuid4().hex}
+    named = admin_client.post(start, json={"ref": "failing"}, headers=key).json()
+    started.append(named["id"])
+    [plan] = named["configurationSnapshot"]["plans"]
+    assert plan["ref"] == "failing"
+    default = admin_client.post(start).json()
+    started.append(default["id"])
+    [usual] = default["configurationSnapshot"]["plans"]
+    assert (usual["ref"], usual["commitSha"] != plan["commitSha"]) == ("main", True)
+    exact = admin_client.post(start, json={"ref": plan["commitSha"]}).json()
+    started.append(exact["id"])
+    assert exact["configurationSnapshot"]["plans"][0]["commitSha"] == plan["commitSha"]
+
+    # One key is one request, and which commit is part of the request.
+    again = admin_client.post(start, json={"ref": "failing"}, headers=key).json()
+    assert again["id"] == named["id"]
+    assert admin_client.post(start, json={"ref": "main"}, headers=key).status_code == 409
+    assert admin_client.post(start, json={"reff": "main"}).status_code == 422

@@ -128,3 +128,31 @@ jobs:
 
       - name: Install the chart and run a load test through it
         run: make chart-test
+
+  jenkins:
+    name: Pipelines on a Jenkins
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.29"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --locked
+
+      - name: Bring up the stack
+        run: make dev
+
+      - name: Both pipelines, on a real Jenkins
+        run: make jenkins-test
+
+      - name: Logs
+        if: failure()
+        run: |
+          docker logs plimsoll-jenkins-1 --tail 200 || true
+          docker compose -f infrastructure/docker/docker-compose.yml logs --tail 100 api worker script-fixture

@@ -284,17 +284,12 @@ PUT  /target-policy
 ```http
 GET    /webhooks
 POST   /webhooks
-GET    /webhooks/{id}
-PATCH  /webhooks/{id}
 DELETE /webhooks/{id}
-POST   /webhooks/{id}/rotate-secret
-POST   /webhooks/{id}/ping
 ```
 
 A subscription names its target URL and the events it wants. The HMAC signing
-secret is shown once at creation; `rotate-secret` issues a new one and honours
-the old for one hour, so receivers roll without dropping deliveries. `ping`
-sends a signed test event.
+secret is shown once, at creation. To change it, subscribe again and delete the
+old one.
 
 ## Idempotency
 
@@ -309,8 +304,12 @@ Idempotency-Key: build-4821
 ```
 
 ```json
-{ "runId": "run-2026-000456", "runNumber": 456, "status": "QUEUED" }
+{ "id": "0b6c...", "runNumber": 456, "status": "QUEUED" }
 ```
+
+The body is optional. `{"ref": "<commit, branch or tag>"}` runs the plan as it is
+there, if the test's `allowRunRef` is on. It is off by default, because a plan can
+read the stored variables it names: whoever may choose any commit may read them.
 
 Replaying the same key returns the original response. Replaying it with a
 different payload returns `409` — that is a client bug worth surfacing, not
@@ -376,13 +375,13 @@ flowchart LR
     D -->|FAIL| F["Pipeline fails<br/>with the failing rules"]
 ```
 
-Webhook events: `run.started`, `run.completed`, `run.failed`, `sla.failed`.
+Webhook events: `run.completed`, `run.failed`, `run.sla_breached`.
 Payloads are signed with an HMAC the receiver verifies; subscriptions are
 managed at `/webhooks`.
 
-Generic API and webhook support comes first; Jenkins, GitHub Actions, GitLab CI,
-and Azure DevOps ship as thin wrappers over it rather than as separate
-integrations with their own semantics. Two GitHub-specific paths earn their
+Jenkins, GitHub Actions and GitLab CI all run the `plimsoll` command, rather than
+each having an integration with its own semantics. [The guide](../cli.md) has a
+pipeline for each. Two GitHub-specific paths earn their
 wrappers at v0.2: inbound push events at `POST /integrations/github/events`
 resolve new script versions automatically, and run verdicts post back to the
 pinned commit as check runs — see [script repositories](07-script-repos.md).

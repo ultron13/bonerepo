@@ -1,8 +1,8 @@
 # Releasing
 
-A release is three images, for linux/amd64, at
-`ghcr.io/ultron13/plimsoll-{api,web,generator}:<version>`. The worker is the
-`api` image with another command.
+A release is four images, for linux/amd64, at
+`ghcr.io/ultron13/plimsoll-{api,web,generator,cli}:<version>`. The worker is the
+`api` image with another command. `cli` is for pipelines, and came with 0.1.3.
 
 Releases are listed
 [on GitHub](https://github.com/ultron13/bonerepo/releases), starting with 0.1.0.
@@ -23,7 +23,7 @@ Anyone can download the images.
 
 [`release.yml`](../.github/workflows/release.yml) does the rest: builds,
 scans, waits for approval, pushes, signs, attaches a bill of materials, and
-verifies its own signatures. All three images must scan clean before any is
+verifies its own signatures. All four images must scan clean before any is
 pushed.
 
 A version is never replaced. If a release stops half way, re-run its failed jobs;
