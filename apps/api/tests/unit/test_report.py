@@ -1,0 +1,86 @@
+"""The page people without an account are sent."""
+
+import uuid
+from typing import Any
+
+import pytest
+
+from plimsoll_api.reporting.report import Facts, as_html, as_pdf
+from plimsoll_contracts.results import RunMetricsResponse, TransactionSummary
+
+HOSTILE = '<img src="http://169.254.169.254/x"><script>alert(1)</script>'
+
+
+def _summary(name: str, **changed: Any) -> TransactionSummary:
+    given = {
+        "count": 1200, "error_count": 12, "error_rate": 0.01, "min": 5, "max": 900, "mean": 120.0,
+        "p50": 100, "p90": 200, "p95": 250, "p99": 400, "throughput": 20.0,
+    }  # fmt: skip
+    return TransactionSummary(transaction=name, **{**given, **changed})
+
+
+def _facts(**changed: Any) -> Facts:
+    shown: dict[str, Any] = {
+        "test": "Checkout", "project": "Shop", "number": 7, "what": "broke a limit",
+        "problem": True, "said": ["- Quick: 250 ms"], "degraded": False,
+        "started": "1 December 2026, 12:00 UTC", "took": "5 min", "users": 50, "duration": "5 min",
+        "ramp": "30 s", "generators": 2, "plan": "a.jmx", "commit": "abc123", "image": "gen:1",
+        "targets": ["shop.test"], "errors": [], "more_errors": 0, "link": "https://p.test/runs/1",
+        "made": "today", "version": "0", "comparison": None,
+        "rules": [{"name": "Quick", "verdict": "FAIL", "detail": "", "actual": "250 ms",
+                   "limit": "under 200 ms"}],
+        "results": RunMetricsResponse(
+            run_id=uuid.uuid4(), total_samples=1200, total_errors=12,
+            transactions=[_summary("Pay")], overall=_summary("All requests"),
+        ),
+    }  # fmt: skip
+    return Facts(filename="x", shown={**shown, **changed})
+
+
+def test_it_says_how_the_run_went_with_its_numbers() -> None:
+    html = as_html(_facts())
+    for part in (
+        "This run broke a limit.",
+        "under 200 ms",
+        "1,200",
+        "1.00%",
+        "abc123",
+        "shop.test",
+    ):
+        assert part in html
+
+
+def test_nothing_in_it_comes_from_anywhere_else() -> None:
+    html = as_html(_facts())
+    assert "src=" not in html
+    assert "<link" not in html
+    assert "default-src 'none'" in html
+
+
+def test_a_name_from_a_plan_is_only_ever_words() -> None:
+    results = RunMetricsResponse(
+        run_id=uuid.uuid4(), total_samples=1, total_errors=0, transactions=[_summary(HOSTILE)]
+    )
+    html = as_html(_facts(test=HOSTILE, project=HOSTILE, results=results))
+    assert "<img" not in html
+    assert "<script" not in html
+    assert as_pdf(html).startswith(b"%PDF")
+
+
+def test_the_pdf_fetches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Even if the template one day let something through."""
+    asked: list[str] = []
+
+    def look_up(host: str, *_: Any, **__: Any) -> list[Any]:
+        asked.append(host)
+        return []
+
+    monkeypatch.setattr("socket.getaddrinfo", look_up)
+    assert as_pdf('<p>Hello<img src="http://inside.test/x">').startswith(b"%PDF")
+    assert asked == []
+
+
+def test_a_run_that_measured_nothing_still_has_a_report() -> None:
+    html = as_html(_facts(results=None, rules=[], targets=[], what="could not run"))
+    assert "could not run" in html
+    assert "Results" not in html

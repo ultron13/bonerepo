@@ -72,6 +72,39 @@ function readable(bytes: number): string {
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 }
 
+function Report({ run }: { run: Run }) {
+  const save = useMutation({
+    mutationFn: (format: "pdf" | "html") =>
+      api.save(
+        `/api/v1/runs/${run.id}/report?format=${format}`,
+        `plimsoll-run-${run.runNumber}.${format}`,
+      ),
+  });
+  return (
+    <div>
+      <div className="flex gap-2">
+        {(["pdf", "html"] as const).map((format) => (
+          <button
+            key={format}
+            className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+            disabled={save.isPending}
+            onClick={() => save.mutate(format)}
+          >
+            {save.isPending && save.variables === format
+              ? "Writing…"
+              : `Report, ${format.toUpperCase()}`}
+          </button>
+        ))}
+      </div>
+      {save.isError ? (
+        <p role="alert" className="mt-2 text-right text-xs text-fail">
+          {save.error.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function Artifacts({ runId, status }: { runId: string; status?: string }) {
   const [error, setError] = useState<string | null>(null);
   const artifacts = useQuery({
@@ -176,6 +209,8 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
           >
             {stop.isPending ? "Stopping…" : stopping ? "Cancel run" : "Stop run"}
           </button>
+        ) : run.data && ["COMPLETED", "FAILED"].includes(run.data.status) ? (
+          <Report run={run.data} />
         ) : null}
       </div>
 

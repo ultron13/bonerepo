@@ -175,6 +175,27 @@ export const api = {
     request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 
+  /** For what the API makes itself, and answers with whole. */
+  save: async (path: string, filename: string): Promise<void> => {
+    const send = () =>
+      fetch(`${apiBase()}${path}`, {
+        credentials: "include",
+        headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {},
+      });
+    let response = await send();
+    if (response.status === 401 && (await refreshSession())) response = await send();
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
+      throw new ApiError(response.status, "UNKNOWN", body.error?.message ?? "That did not work.");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
+
   /**
    * A link cannot carry the token and the token must not go in the address, so
    * the API is asked for the file's own short-lived one and that is followed.

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ test }}, run {{ number }}</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm;
+    @bottom-left { content: "Plimsoll"; font-size: 8pt; color: #667; }
+    @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #667; } }
+  * { box-sizing: border-box; }
+  body { font: 10pt/1.45 "DejaVu Sans", system-ui, sans-serif; color: #1c2430; max-width: 60rem; margin: 0 auto; padding: 1.5rem; }
+  @media print { body { padding: 0; max-width: none; } }
+  h1 { font-size: 17pt; line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
+  h2 { font-size: 11.5pt; margin: 1.6em 0 .5em; break-after: avoid; }
+  p { margin: .35em 0; }
+  .quiet { color: #5a6676; font-size: 9pt; }
+  .verdict { border-left: 4pt solid; padding: .5em .9em; margin: 1.1em 0; background: #f4f6f8; }
+  .verdict strong { font-size: 13pt; }
+  .good { border-color: #1f7a45; } .bad { border-color: #b3261e; }
+  dl { display: grid; grid-template-columns: 8.5em 1fr; gap: .2em 1em; margin: 0; }
+  dt { color: #5a6676; } dd { margin: 0; overflow-wrap: anywhere; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.6pt; }
+  th { text-align: right; font-weight: 600; color: #5a6676; border-bottom: 1pt solid #9aa5b3; padding: .3em .35em; }
+  td { text-align: right; border-bottom: .5pt solid #dbe0e6; padding: .35em; vertical-align: top; white-space: nowrap; }
+  th:first-child, td:first-child, .words { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  tr { break-inside: avoid; } thead { display: table-header-group; }
+  .total td { font-weight: 700; border-top: 1pt solid #9aa5b3; }
+  .FAIL, .WORSE { color: #b3261e; font-weight: 700; } .PASS, .BETTER { color: #1f7a45; }
+  .wide { overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>{{ test }}, run {{ number }}</h1>
+<p class="quiet">{{ project }} · {{ started }}</p>
+
+<div class="verdict {{ 'bad' if problem else 'good' }}">
+  <strong>This run {{ what }}.</strong>
+  {% for line in said %}
+  <p>{{ line }}</p>
+  {% endfor %}
+</div>
+
+<h2>What was tested</h2>
+<dl>
+  <dt>Load</dt><dd>{{ users }} virtual users for {{ duration }}, all there after {{ ramp }}</dd>
+  <dt>It took</dt><dd>{{ took }}, from {{ generators }} generator{{ '' if generators == 1 else 's' }}</dd>
+  {% if targets %}
+  <dt>Against</dt><dd>{{ targets|join(', ') }}</dd>
+  {% endif %}
+  <dt>Plan</dt><dd>{{ plan }}</dd>
+  <dt>Its version</dt><dd>commit {{ commit }}</dd>
+  <dt>Generator</dt><dd>{{ image }}</dd>
+</dl>
+
+{% if rules %}
+<h2>Limits</h2>
+<table>
+  <thead><tr><th>Limit</th><th>Allowed</th><th>Measured</th><th>Verdict</th></tr></thead>
+  <tbody>
+  {% for rule in rules %}
+  <tr>
+    <td>{{ rule.name }}{% if rule.detail %}<div class="quiet">{{ rule.detail }}</div>{% endif %}</td>
+    <td>{{ rule.limit }}</td><td>{{ rule.actual }}</td>
+    <td class="{{ rule.verdict }}">{{ rule.verdict }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% if results and results.transactions %}
+{% macro row(item, total=False) %}
+  <tr{% if total %} class="total"{% endif %}>
+    <td>{{ item.transaction }}{% if item.controller %} <span class="quiet">(group)</span>{% endif %}</td>
+    <td>{{ '{:,}'.format(item.count) }}</td><td>{{ '{:.2%}'.format(item.error_rate) }}</td>
+    <td>{{ item.p50 }}</td><td>{{ item.p90 }}</td><td>{{ item.p95 }}</td><td>{{ item.p99 }}</td>
+    <td>{{ item.max }}</td><td>{{ '{:.1f}'.format(item.throughput) }}</td>
+  </tr>
+{% endmacro %}
+<h2>Results</h2>
+<div class="wide"><table>
+  <thead><tr><th>Transaction</th><th>Requests</th><th>Errors</th><th>Median</th><th>90%</th><th>95%</th><th>99%</th><th>Slowest</th><th>Per second</th></tr></thead>
+  <tbody>
+  {% for item in results.transactions %}
+  {{ row(item) }}
+  {% endfor %}
+  {% if results.overall %}
+  {{ row(results.overall, True) }}
+  {% endif %}
+  </tbody>
+</table></div>
+<p class="quiet">Times in milliseconds. 95% means that 95 requests in 100 took no longer. Each is read once from every generator's measurements together, and never averaged. A group times several requests as one and is not counted in the total.</p>
+{% endif %}
+
+{% if comparison %}
+<h2>Compared with run {{ comparison.baseline_run_number }}</h2>
+<p><span class="{{ comparison.verdict }}">{{ {'WORSE': 'Worse.', 'BETTER': 'Better.', 'SAME': 'No worse.'}.get(comparison.verdict|string, 'Too few requests to say.') }}</span>
+More than {{ comparison.tolerance_percent }}% and throughout the run is called a difference.</p>
+{% for reason in comparison.reasons %}
+<p>{{ reason }}</p>
+{% endfor %}
+{% for warning in comparison.warnings %}
+<p class="quiet">{{ warning }}</p>
+{% endfor %}
+{% endif %}
+
+{% if errors %}
+<h2>Errors</h2>
+<table>
+  <thead><tr><th>Transaction</th><th>Code</th><th class="words">Message</th><th>Times</th></tr></thead>
+  <tbody>
+  {% for error in errors %}
+  <tr><td>{{ error.transaction }}</td><td>{{ error.error_code or '–' }}</td>
+    <td class="words">{{ (error.message or '')|truncate(200) }}</td><td>{{ '{:,}'.format(error.count) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if more_errors %}<p class="quiet">And {{ more_errors }} more kinds.</p>{% endif %}
+{% endif %}
+
+<p class="quiet" style="margin-top:2.2em">Written by Plimsoll {{ version }} on {{ made }}. With an account, the run is at {{ link }}</p>
+</body>
+</html>

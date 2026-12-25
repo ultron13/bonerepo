@@ -22,7 +22,8 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def about(run: Any, *, test: str, project: str, link: str) -> Message:
+def ended(run: Any) -> tuple[str, bool, list[str]]:
+    """How, whether that is a problem, and what there is to say about it."""
     summary = run.summary or {}
     sla = summary.get("sla") or {}
     broken = [rule for rule in sla.get("rules") or [] if rule.get("verdict") == "FAIL"]
@@ -55,8 +56,13 @@ def about(run: Any, *, test: str, project: str, link: str) -> Message:
                 f"{overall['throughput']:.1f} requests a second."
             )
 
+    return what, problem, [_flat(line) for line in lines if line]
+
+
+def about(run: Any, *, test: str, project: str, link: str) -> Message:
+    what, problem, lines = ended(run)
     return Message(
         title=f"{_flat(test)}, run {run.run_number}, {what}",
-        body="\n".join([*(_flat(line) for line in lines if line), "", f"{_flat(project)}: {link}"]),
+        body="\n".join([*lines, "", f"{_flat(project)}: {link}"]),
         problem=problem,
     )

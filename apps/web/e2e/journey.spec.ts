@@ -76,3 +76,16 @@ test("an unauthenticated visitor is asked to sign in", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Runs" })).toHaveCount(0);
 });
+
+test("a finished run can be saved as a report", async ({ page }) => {
+  await signIn(page);
+  await page
+    .getByRole("row")
+    .filter({ hasText: "COMPLETED" })
+    .first()
+    .getByRole("link")
+    .click();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Report, PDF" }).click();
+  expect((await saved).suggestedFilename()).toMatch(/^plimsoll-run-\d+\.pdf$/);
+});

@@ -31,3 +31,4 @@ Layers, each with one job:
 - Starting a run honours `Idempotency-Key` (`services/idempotency.py`). An operation that costs money or traffic when repeated needs the same.
 - A new setting goes in `config.py`, `.env.example`, and the compose file. The environment defaults to production, which refuses weak or published secrets, so a new sample secret is added to `PUBLISHED_VALUES`.
 - Errors come from `errors.py` with a stable code. Never put a stack trace, a URL with credentials, or raw subprocess output in one.
+- Reports (`reporting/report.py`) work nothing out: they print what the run kept. A number that is on the run's page and in the report is read from the same place. The template escapes everything, and the PDF may fetch nothing; leave both so.
