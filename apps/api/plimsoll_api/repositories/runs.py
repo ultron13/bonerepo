@@ -225,7 +225,8 @@ async def generators_for(session: AsyncSession, run_id: uuid.UUID) -> list[sa.Ro
             await session.execute(
                 sa.text(
                     "SELECT id, ordinal, external_ref, assigned_users, status, "
-                    "       last_heartbeat, started_at, ended_at, detail "
+                    "       last_heartbeat, started_at, ended_at, detail, "
+                    "       samples_measured "
                     "FROM run_generators WHERE run_id = :run ORDER BY ordinal"
                 ),
                 {"run": run_id},
@@ -277,6 +278,7 @@ async def report_from_agent(
     ordinal: int,
     status: str,
     detail: str | None = None,
+    samples: int | None = None,
 ) -> bool:
     """What the generator says about itself, which cannot raise the dead.
 
@@ -287,11 +289,18 @@ async def report_from_agent(
         await session.execute(
             sa.text(
                 "UPDATE run_generators SET status = :status, last_heartbeat = now(), "
-                "  detail = COALESCE(:detail, detail) "
+                "  detail = COALESCE(:detail, detail), "
+                "  samples_measured = COALESCE(CAST(:samples AS bigint), samples_measured) "
                 "WHERE run_id = :run AND ordinal = :ordinal "
                 "  AND status NOT IN ('COMPLETED', 'FAILED', 'LOST') RETURNING id"
             ),
-            {"run": run_id, "ordinal": ordinal, "status": status, "detail": detail},
+            {
+                "run": run_id,
+                "ordinal": ordinal,
+                "status": status,
+                "detail": detail,
+                "samples": samples,
+            },
         )
     ).first()
     return row is not None

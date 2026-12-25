@@ -55,6 +55,10 @@ METRIC_WINDOWS = Counter(
     "plimsoll_metric_windows_total",
     "Merged metric windows written.",
 )
+METRIC_MESSAGES_DROPPED = Counter(
+    "plimsoll_metric_messages_dropped_total",
+    "Messages from generators that could not be written. Anything but zero is lost results.",
+)
 
 
 _last_tick = 0.0

@@ -231,6 +231,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         claims.ordinal,
                         report.state,
                         (report.reason or "")[:MAX_REASON] or None,
+                        samples=report.samples,
                     )
                 await websocket.send_text(Accepted(seq=report.seq).model_dump_json())
 

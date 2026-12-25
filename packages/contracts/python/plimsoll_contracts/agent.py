@@ -45,6 +45,9 @@ class StateReport(BaseModel):
     seq: int | None = None
     state: AgentState
     reason: str | None = None
+    # How many it measured, said once they have all been sent. What arrived is
+    # held against it before the run is judged.
+    samples: int | None = Field(default=None, ge=0)
 
 
 class Heartbeat(BaseModel):

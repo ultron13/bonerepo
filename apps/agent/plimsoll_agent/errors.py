@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 
 from plimsoll_agent.jtl import Sample
+from plimsoll_contracts.metrics import clip_label
 
 # What varies between occurrences of one fault and must not split its group:
 # identifiers, timings, hostnames with an ordinal, hexadecimal blobs.
@@ -69,7 +70,7 @@ class ErrorFolder:
             group = self._groups[key] = _Group(
                 code=sample.response_code,
                 message=_normalise(sample.message)[:SAMPLE_LIMIT],
-                transaction=sample.label,
+                transaction=clip_label(sample.label),
                 first_seen=sample.at,
                 # The first occurrence verbatim: a count without an example
                 # tells an operator a number and nothing they can act on.

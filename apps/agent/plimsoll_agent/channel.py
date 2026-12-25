@@ -36,8 +36,8 @@ HEARTBEAT_SECONDS = 10
 RECONNECT_CEILING_SECONDS = 10
 VERSION = "0.1.3"
 # Frames waiting for an acknowledgement. Bounded so that an outage cannot grow
-# the agent into the memory JMeter needs; the raw results are uploaded whole at
-# the end, so what falls off here is live detail and not the record.
+# the agent into the memory JMeter needs. What falls off here is missing from the
+# results, and the count each generator ends with is what says so.
 MAX_OUTBOX = 2000
 # Commands that end the load. Once one arrives, nothing un-says it.
 ENDING = (Command.STOP, Command.CANCEL)
@@ -91,8 +91,12 @@ class Link:
     async def registration(self, within: float = 120) -> dict[str, Any]:
         return await asyncio.wait_for(asyncio.shield(self._registered), within)
 
-    async def report(self, state: AgentState, reason: str | None = None) -> None:
-        await self.send({"type": "state", "state": state.value, "reason": reason})
+    async def report(
+        self, state: AgentState, reason: str | None = None, samples: int | None = None
+    ) -> None:
+        await self.send(
+            {"type": "state", "state": state.value, "reason": reason, "samples": samples}
+        )
 
     async def send(self, frame: dict[str, Any]) -> None:
         """Delivered at least once, in order, whatever happens to the socket."""

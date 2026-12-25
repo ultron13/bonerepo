@@ -217,3 +217,19 @@ A completed run can be marked a baseline. Comparison diffs merged aggregates:
 
 Regressions are highlighted, and never by colour alone — status carries an icon
 and text for accessibility and for anyone reading a printed report.
+
+## Knowing that nothing is missing
+
+A percentile of what arrived looks exactly like a percentile of everything. So
+each generator, once JMeter has ended and its last window is sent, says how many
+samples it measured, and the worker compares the sum with what is stored before it
+judges the run. While they differ and the stream still has work on it, the run
+waits, for five minutes at most. After that it is judged as degraded, with the
+number missing: never a clean pass.
+
+This catches a loss wherever it happens: an agent cut off for longer than its
+outbox lasts, a stream trimmed because nobody was reading it, a message the
+database refused. A generator older than this check says nothing, and is believed.
+
+One worker at a time writes a run's windows. Several workers share the stream, and
+without that, two halves of one window each find no row to add to.

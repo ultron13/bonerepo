@@ -75,7 +75,7 @@ Run it on a schedule, not after an incident.
 
 ## Leaving TimescaleDB
 
-Versions up to 0.1.3 needed it. Nothing does now, and the next migration copies
+Versions up to 0.1.2 needed it. Nothing does now, and the next migration copies
 the metrics into an ordinary table. It locks that table while it does, so take a
 backup, let runs finish, and have free space for a second copy of it.
 
@@ -312,6 +312,17 @@ that has stopped reconciling looks exactly like an idle one from outside, and
 that number is the only thing that distinguishes them. Restarting a stalled
 worker is safe: it reads its state from the database, and a run abandoned
 part-way through provisioning is adopted by whoever comes next.
+
+The second is on `plimsoll_metric_messages_dropped_total`. Anything above zero is
+a measurement that could not be written, and the run it belonged to says so: it
+ends degraded, `summary.missingSamples` holds how many, and `plimsoll` exits 4,
+for inconclusive.
+
+**Versions up to 0.1.3 lose measurements when two workers run**, which is what the
+Helm chart starts by default, and do not say so. The worker's log says
+`metric message(s) could not be written`. Until you upgrade, run one:
+`--set worker.replicas=1`. Results already recorded cannot be repaired from the
+database, but every generator's `results.jtl` is complete.
 
 ## Settings that matter in production
 

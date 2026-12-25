@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plimsoll_api.messaging import ERRORS_KIND, Delivery
 from plimsoll_contracts.metrics import (
     MetricKind,
+    clip_label,
     decode_sketch,
     from_bytes,
     new_sketch,
@@ -52,13 +53,14 @@ def merge_batch(messages: list[dict[str, str]]) -> list[MergedWindow]:
     """One row per (run, transaction, window), whoever reported it."""
     merged: dict[tuple[str, str, str], MergedWindow] = {}
     for message in messages:
-        key = (message["runId"], message["transaction"], message["windowStart"])
+        transaction = clip_label(message["transaction"])
+        key = (message["runId"], transaction, message["windowStart"])
         row = merged.get(key)
         if row is None:
             row = merged[key] = MergedWindow(
                 organization_id=uuid.UUID(message["organizationId"]),
                 run_id=uuid.UUID(message["runId"]),
-                transaction=message["transaction"],
+                transaction=transaction,
                 window_start=message["windowStart"],
                 count=0,
                 error_count=0,
@@ -91,6 +93,24 @@ def windows_in(messages: list[dict[str, str]]) -> list[dict[str, str]]:
             continue
         readable.append(message)
     return readable
+
+
+async def claim_runs(session: AsyncSession, deliveries: list[Delivery]) -> None:
+    """One writer per run at a time, until this transaction ends.
+
+    Two workers read the same stream, so two generators' halves of one window can
+    be in two hands. Each would find no row, each would insert one, and the second
+    would be refused with everything else it was holding. Locking the row cannot
+    help while there is no row to lock.
+
+    Taken in one order, so that two batches sharing two runs cannot each hold what
+    the other is waiting for.
+    """
+    for run_id in sorted({item.payload.get("runId", "") for item in deliveries}):
+        await session.execute(
+            sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:run, 0))"),
+            {"run": f"metrics:{run_id}"},
+        )
 
 
 async def unseen(
@@ -126,6 +146,8 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
     inside the same transaction. Replacing would discard the other generator's
     samples; appending is what the unique index now forbids.
 
+    The caller holds the run (`claim_runs`): nothing else is writing it.
+
     Because merging adds, the caller passes only what `unseen` returned, in this
     same transaction.
 
@@ -141,8 +163,7 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
             await session.execute(
                 sa.text(
                     "SELECT sketch, tags FROM performance_metrics "
-                    "WHERE run_id = :run AND entity_id = :entity AND time = :window "
-                    "FOR UPDATE"
+                    "WHERE run_id = :run AND entity_id = :entity AND time = :window"
                 ),
                 {"run": row.run_id, "entity": row.transaction, "window": window},
             )

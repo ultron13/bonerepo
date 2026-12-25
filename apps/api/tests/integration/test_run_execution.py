@@ -1,11 +1,17 @@
 """The whole path, over HTTP: a run starts, containers appear, it completes."""
 
+import asyncio
 import time
 import uuid
 from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
+
+from plimsoll_api.db.session import session_for_org
+from plimsoll_api.repositories import metrics as metrics_repo
+from plimsoll_api.repositories import runs as runs_repo
 
 pytestmark = pytest.mark.integration
 
@@ -90,3 +96,50 @@ def test_every_generator_registers_and_heartbeats(admin_client: httpx.Client) ->
     assert len(running["generators"]) >= 1
     assert all(g["lastHeartbeat"] is not None for g in running["generators"])
     _await_status(admin_client, run_id, TERMINAL)
+
+
+async def _measured_and_stored(org_id: uuid.UUID, run_id: str) -> tuple[int, int]:
+    async with session_for_org(org_id) as session:
+        generators = await runs_repo.generators_for(session, uuid.UUID(run_id))
+        stored = await metrics_repo.samples_stored(session, uuid.UUID(run_id))
+    assert all(row.samples_measured is not None for row in generators), generators
+    return sum(row.samples_measured for row in generators), stored
+
+
+async def test_a_run_is_only_as_good_as_the_measurements_that_arrived(
+    admin_client: httpx.Client, admin_org: uuid.UUID
+) -> None:
+    """The generators say how many they took, and what is stored is held against it."""
+
+    def run() -> str:
+        test_id = _short_test(admin_client, seconds=10)
+        started = str(admin_client.post(f"/api/v1/tests/{test_id}/runs").json()["id"])
+        ended = _await_status(admin_client, started, TERMINAL)
+        assert ended["status"] == "COMPLETED"
+        assert not ended["degraded"]
+        return started
+
+    run_id = await asyncio.to_thread(run)
+    measured, stored = await _measured_and_stored(admin_org, run_id)
+    assert measured == stored > 0
+
+    # One generator took seven more than anybody has. Judged again, as it would
+    # have been the first time.
+    async with session_for_org(admin_org) as session:
+        await session.execute(
+            sa.text(
+                "UPDATE run_generators SET samples_measured = samples_measured + 7 "
+                "WHERE run_id = :run AND ordinal = 0"
+            ),
+            {"run": run_id},
+        )
+        await session.execute(
+            sa.text("UPDATE test_runs SET status = 'RUNNING', ended_at = NULL WHERE id = :run"),
+            {"run": run_id},
+        )
+    ended = await asyncio.to_thread(_await_status, admin_client, run_id, TERMINAL, 180)
+    assert ended["status"] == "COMPLETED"
+    assert ended["degraded"]
+    judged = (await asyncio.to_thread(admin_client.get, f"/api/v1/runs/{run_id}")).json()
+    assert judged["summary"]["missingSamples"] == 7
+    assert "never arrived" in judged["summary"]["sla"]["detail"]
