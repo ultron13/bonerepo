@@ -377,6 +377,7 @@ if that cannot be arranged ([ADR-0010](adr/0010-the-network-decides-where-a-run-
 
 | The run says | Do this |
 | --- | --- |
+| A schedule "did not start" | Its page says why, and so does every channel that is told of the project's runs. See [schedules](#schedules) |
 | "outside the targets this project may use" | The organisation permits it and this project does not have it. An administrator changes that on the project's page |
 | "may have … at once", "may run one for …" | A ceiling of the project or the organisation. Wait for the other runs to end, or have an administrator raise it |
 | "No target is within what this cluster lets generators reach" | Widen `generators.egress` in the chart. For a Service in the cluster, also permit its pods' network as a target |
@@ -397,3 +398,22 @@ rules. Do not remove one: the rules stay, and stop following a target that moves
   acknowledged. Repeats are recognised and counted once.
 - **The control plane is away for more than a minute.** Generators stop their own
   load, because nobody could tell them to.
+
+## Schedules
+
+The worker starts them. There is nothing to set up, and no extra service.
+
+- **Once for each of its times**, however many workers there are and whenever one is
+  restarted: the database refuses a second run for the same schedule and moment.
+- **The clocks change.** Nine in the morning in Berlin is that all year. A time that is
+  skipped in spring runs an hour later by the clock; one that comes twice in autumn runs
+  once.
+- **It cannot start**: it is tried again each minute for fifteen minutes, because
+  generators may be busy or Git away. Then it waits for its next time, the page of the
+  test says why, and the channels that are told of the project's runs are told.
+- **No worker was running**: a run up to fifteen minutes late is started. A later one is
+  not. A test meant for the night should not begin in the morning.
+- **The one before has not ended**: it is not started beside it.
+- **Whose it is**: whoever made it, or last turned it on, with what they may do on the
+  day. When they leave, it turns itself off and says so. An API key cannot make one.
+- **Deleting a test** ends its schedules.

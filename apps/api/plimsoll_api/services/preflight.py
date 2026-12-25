@@ -71,7 +71,7 @@ async def gather(
     The Git work runs after this returns, outside the transaction: a clone held
     open against a stranger's host would hold a connection with it.
     """
-    document = await performance_tests.require(session, test_id)
+    document = await performance_tests.require_live(session, test_id)
     configuration = WorkloadSpec.model_validate(document.row.configuration)
     if ref is not None and not configuration.allow_run_ref:
         raise PlimsollError(
