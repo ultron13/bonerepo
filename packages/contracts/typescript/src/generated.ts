@@ -572,6 +572,24 @@ export interface paths {
         patch: operations["update_project_api_v1_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Limits */
+        get: operations["get_limits_api_v1_projects__project_id__limits_get"];
+        /** Replace Limits */
+        put: operations["replace_limits_api_v1_projects__project_id__limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/credentials": {
         parameters: {
             query?: never;
@@ -989,6 +1007,27 @@ export interface paths {
          * @description Abandon the run: it ends now, and its result is not a result.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/cancel-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Every Run
+         * @description For the moment when something is hit that should not be: every run of the
+         *     organisation ends now. Whoever may cancel one may cancel them all.
+         */
+        post: operations["cancel_every_run_api_v1_runs_cancel_all_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1798,6 +1837,31 @@ export interface components {
             /** Tags */
             tags?: string[];
         };
+        /**
+         * ProjectLimits
+         * @description All of them at once: what is left out is no limit.
+         */
+        ProjectLimits: {
+            /** Targets */
+            targets?: string[] | null;
+            /** Maxvirtualusers */
+            maxVirtualUsers?: number | null;
+            /** Maxdurationseconds */
+            maxDurationSeconds?: number | null;
+        };
+        /** ProjectLimitsResponse */
+        ProjectLimitsResponse: {
+            /** Targets */
+            targets?: string[] | null;
+            /** Maxvirtualusers */
+            maxVirtualUsers?: number | null;
+            /** Maxdurationseconds */
+            maxDurationSeconds?: number | null;
+            /** Effectivetargets */
+            effectiveTargets: string[];
+            /** Virtualusersinuse */
+            virtualUsersInUse: number;
+        };
         /** ProjectResponse */
         ProjectResponse: {
             /**
@@ -1971,6 +2035,11 @@ export interface components {
             /** Generators */
             generators: components["schemas"]["GeneratorView"][];
         };
+        /** RunsCancelled */
+        RunsCancelled: {
+            /** Cancelled */
+            cancelled: string[];
+        };
         /** ScriptRepoCreate */
         ScriptRepoCreate: {
             /** Name */
@@ -2108,6 +2177,15 @@ export interface components {
             allowlist: string[];
             /** Allowedelements */
             allowedElements?: string[];
+            /** Maxvirtualusers */
+            maxVirtualUsers?: number | null;
+            /** Maxdurationseconds */
+            maxDurationSeconds?: number | null;
+            /**
+             * Projectsneedtargets
+             * @default false
+             */
+            projectsNeedTargets: boolean;
             /** Createdat */
             createdAt?: string | null;
         };
@@ -2117,6 +2195,15 @@ export interface components {
             allowlist: string[];
             /** Allowedelements */
             allowedElements?: string[] | null;
+            /** Maxvirtualusers */
+            maxVirtualUsers?: number | null;
+            /** Maxdurationseconds */
+            maxDurationSeconds?: number | null;
+            /**
+             * Projectsneedtargets
+             * @default false
+             */
+            projectsNeedTargets: boolean;
         };
         /**
          * Tell
@@ -3516,6 +3603,72 @@ export interface operations {
             };
         };
     };
+    get_limits_api_v1_projects__project_id__limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLimitsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_limits_api_v1_projects__project_id__limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectLimits"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLimitsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_credentials_api_v1_credentials_get: {
         parameters: {
             query?: {
@@ -4662,6 +4815,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_every_run_api_v1_runs_cancel_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsCancelled"];
                 };
             };
         };

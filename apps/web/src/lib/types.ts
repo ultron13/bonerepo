@@ -329,6 +329,21 @@ export interface TargetPolicy {
   version: number;
   allowlist: string[];
   allowedElements: string[];
+  /** For the whole organisation. Null is no limit. */
+  maxVirtualUsers: number | null;
+  maxDurationSeconds: number | null;
+  /** Whether a project that was given no targets has none. */
+  projectsNeedTargets: boolean;
+}
+
+export interface ProjectLimits {
+  /** Null is every target the organisation permits, and an empty list is none. */
+  targets: string[] | null;
+  maxVirtualUsers: number | null;
+  maxDurationSeconds: number | null;
+  /** What is left when the project and the organisation have both had their say. */
+  effectiveTargets: string[];
+  virtualUsersInUse: number;
 }
 
 export interface ApiKey {

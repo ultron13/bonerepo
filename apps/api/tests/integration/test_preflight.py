@@ -208,6 +208,7 @@ def test_every_failing_check_is_reported_at_once(admin_client: httpx.Client) -> 
         "VARIABLES_PRESENT",
         "TARGET_ALLOWED",
         "PLAN_ELEMENTS",
+        "LIMITS",
         "CAPACITY",
     }
     assert statuses["PLAN_PARSES"] == "SKIPPED"

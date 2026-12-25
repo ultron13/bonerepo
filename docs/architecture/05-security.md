@@ -58,6 +58,24 @@ and is not a supported configuration.
 The policy rejects rather than warns, and warn-and-audit was considered and
 rejected — see [ADR-0007](../adr/0007-target-policy-rejects-by-default.md).
 
+### Less for a project
+
+An administrator can give a project some of the organisation's targets, a number of
+virtual users at once, and a longest test. The organisation has the same two ceilings
+over everything together.
+
+- **Less, never more.** A project's targets are what its list and the organisation's both
+  permit, worked out when a run starts. Take one from the organisation and every project
+  has lost it. The run's network is made from the result, as from any other list.
+- **Users are counted over runs that have not ended**, under a lock, so two started
+  together cannot both have the last of them. Lowering a ceiling stops nothing that runs.
+- **Who is limited cannot lift it.** It takes `admin.system`, and the audit log has both
+  figures.
+- **A new project** can reach all that the organisation permits. Turn on "nothing until it
+  is given targets" where that would be a way round the limits of another.
+- **Stop every run** is one request, `POST /runs/cancel-all`, for whoever may run tests.
+- Users are not requests. A plan without pauses sends as many as it can.
+
 ## Plan static analysis
 
 A `.jmx` can execute arbitrary code — JSR223 and BeanShell scripts, the OS

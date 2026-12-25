@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
@@ -143,6 +144,11 @@ class TargetPolicy(Base):
     # Elements of a plan that are refused otherwise, by the name JMeter saves.
     allowed_elements: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    max_virtual_users: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    projects_need_targets: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("users.id"), nullable=True

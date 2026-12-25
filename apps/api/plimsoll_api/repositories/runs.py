@@ -93,6 +93,17 @@ async def get(session: AsyncSession, run_id: uuid.UUID) -> sa.Row[Any] | None:
     ).first()
 
 
+async def active_ids(session: AsyncSession) -> list[uuid.UUID]:
+    return list(
+        await session.scalars(
+            sa.text(
+                "SELECT id FROM test_runs "
+                "WHERE status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED') ORDER BY created_at, id"
+            )
+        )
+    )
+
+
 async def list_page_for_project(
     session: AsyncSession,
     project_id: uuid.UUID,

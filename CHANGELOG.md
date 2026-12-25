@@ -17,12 +17,14 @@ version may change an interface.
 - Each run can connect only to what its organisation permits, enforced by the network.
 - Baselines: compare every run with one you were happy with, and fail a worse one.
 - Reports as PDF or HTML. Notifications to Slack, Teams and email.
+- Limits for a project and for the organisation: targets, users at once, longest test. One
+  button stops every run.
 - Prometheus alerts and a Grafana dashboard for Plimsoll itself.
 
 ### Upgrading
 - Upgrade the chart together with the images: the worker needs a new permission.
 - A redirect to a host that only `.example.com` covers is refused. Permit it by name.
-- Migrations 0017 to 0020.
+- Migrations 0017 to 0021.
 
 ## 0.1.3 (2026-12-25)
 - Any PostgreSQL from 15 on; storage on Azure and Google; results to InfluxDB; Jenkins

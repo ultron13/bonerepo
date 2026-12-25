@@ -377,6 +377,8 @@ if that cannot be arranged ([ADR-0010](adr/0010-the-network-decides-where-a-run-
 
 | The run says | Do this |
 | --- | --- |
+| "outside the targets this project may use" | The organisation permits it and this project does not have it. An administrator changes that on the project's page |
+| "may have … at once", "may run one for …" | A ceiling of the project or the organisation. Wait for the other runs to end, or have an administrator raise it |
 | "No target is within what this cluster lets generators reach" | Widen `generators.egress` in the chart. For a Service in the cluster, also permit its pods' network as a target |
 | "The worker may not create network policies" | Upgrade the chart together with the images |
 | "The run's network limits could not be applied" (Docker) | The host's kernel needs iptables support. The rest of the message is iptables' own |
