@@ -81,11 +81,16 @@ def row() -> Iterator[Row]:
         "VALUES (:destination, :org, 'x', 'influxdb', 'https://influx.test/write?db=a', "
         "now() - interval '1 hour')"
     )
+    # With its export, not due, in the one statement. The stack's own worker looks for
+    # new runs every few seconds, and would now and then have taken this one first.
     row.do(
-        "INSERT INTO test_runs (id, organization_id, project_id, performance_test_id, run_number, "
+        "WITH run AS (INSERT INTO test_runs (id, organization_id, project_id, "
+        "performance_test_id, run_number, "
         "status, trigger_source, configuration_snapshot, started_at, created_at) VALUES "
         "(:run, :org, :project, :test, 7, 'RUNNING', 'API', '{}', now() - interval '10 minutes', "
-        "now() - interval '11 minutes')",
+        "now() - interval '11 minutes') RETURNING id, organization_id) "
+        "INSERT INTO result_exports (destination_id, run_id, organization_id, due_at) "
+        "SELECT :destination, id, organization_id, 'infinity' FROM run",
         project=project,
         test=test,
     )
@@ -192,6 +197,7 @@ async def test_two_workers_do_not_take_the_same_one(row: Row) -> None:
 
 async def test_a_run_from_before_the_destination_is_not_sent(row: Row) -> None:
     row.do("UPDATE test_runs SET created_at = now() - interval '2 hours'")
+    row.do("DELETE FROM result_exports")
     async with session_for_org(None) as session:
         due = await repo.claim(session, limit=1000, hold_seconds=1)
     assert row.run not in {item.run_id for item in due}

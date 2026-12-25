@@ -72,6 +72,7 @@ Built, and in a release or on its way into the next:
       storage (0.1.3)
 - [x] No measurement is lost with several workers, and a run says when one is missing
 - [x] Baselines and comparison, tolerant of ordinary noise between runs
+- [x] Reports: one file, HTML or PDF, for people without an account
 - [x] Notifications: Slack, Teams and email
 - [x] Limits on where a run can connect, made by the network
   ([ADR-0010](adr/0010-the-network-decides-where-a-run-connects.md))
@@ -131,9 +132,8 @@ verdicts on the pinned commit in GitHub; a guide to writing plans.
 - **Project roles and limits.** Somebody without a membership gets "not found" for
   another project's tests, runs and files. A project's users and monthly user-hours
   have a ceiling, checked when a run starts
-- **Reports and sign-off.** One file that opens offline, for people without an
-  account, with the same numbers as the API. Accepting a result needs a permission
-  and a reason, and cannot be edited afterwards
+- **Sign-off.** Accepting a result needs a permission and a reason, cannot be edited
+  afterwards, and is printed on the report
 - **Schedules and reservations.** With two workers, or one restarted at that moment,
   a schedule starts exactly one run. Two people asking for the last slot: one gets it
 - **Measured scale.** A benchmark anybody can repeat. 10,000 users for an hour with

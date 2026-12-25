@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -14,6 +14,7 @@ from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import RUNS_EXECUTION, get_bus, run_channel
 from plimsoll_api.pagination import page_of, position_from
+from plimsoll_api.reporting import report as reporting
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.permissions import Permission, requires
@@ -38,6 +39,9 @@ from plimsoll_contracts.results import ErrorGroup, RunErrorsResponse, RunMetrics
 from plimsoll_contracts.runs import GeneratorView, RunResponse, RunStart, RunStatusResponse
 
 router = APIRouter(tags=["runs"])
+
+REPORTS_PER_MINUTE = 30
+PDFS_AT_ONCE = asyncio.Semaphore(2)
 
 
 def _listed(row: Any) -> RunResponse:
@@ -333,6 +337,36 @@ async def get_run_comparison(
         return await baselines.with_run(session, run_id, against)
     kept = ((await service.require(session, run_id)).summary or {}).get(results.KEPT_COMPARISON)
     return RunComparison.model_validate(kept) if kept else None
+
+
+@router.get(
+    "/api/v1/runs/{run_id}/report",
+    response_class=Response,
+    responses={200: {"content": {"text/html": {}, "application/pdf": {}}}},
+    dependencies=[Depends(requires(Permission.TEST_READ))],
+)
+async def get_run_report(
+    run_id: uuid.UUID,
+    principal: CurrentPrincipal,
+    kind: Annotated[Literal["html", "pdf"], Query(alias="format")] = "html",
+) -> Response:
+    """One file about a finished run, for people who cannot sign in."""
+    # Setting a page is seconds of work, and nobody needs many.
+    await refuse_if_over_rate("reports", str(principal.organization_id), REPORTS_PER_MINUTE)
+    async with session_for_org(principal.organization_id) as session:
+        facts = await reporting.gather(session, run_id)
+    html = await asyncio.to_thread(reporting.as_html, facts)
+    if kind == "html":
+        body, media = html.encode(), "text/html; charset=utf-8"
+    else:
+        async with PDFS_AT_ONCE:
+            body, media = await asyncio.to_thread(reporting.as_pdf, html), "application/pdf"
+    return Response(
+        body,
+        media_type=media,
+        # Kept and passed on, never opened as a page of this site.
+        headers={"Content-Disposition": f'attachment; filename="{facts.filename}.{kind}"'},
+    )
 
 
 @router.get(

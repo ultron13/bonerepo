@@ -29,6 +29,9 @@ dependencies = [
     "psycopg[binary]>=3.1",
     # Slack, Teams and mail, and nothing else it can do: see notifying/send.py.
     "apprise>=2.4",
+    # Reports: one page for a browser, and the same page as a PDF.
+    "weasyprint>=70",
+    "jinja2>=3.1",
 ]
 
 [build-system]

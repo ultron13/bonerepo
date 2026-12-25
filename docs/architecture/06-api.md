@@ -268,10 +268,6 @@ DELETE /tests/{id}/baseline
 GET    /runs/{id}/comparison
 GET    /runs/{id}/comparison?with={runId}
 
-POST /runs/{id}/reports
-GET  /reports/{id}
-GET  /reports/{id}/download
-
 GET  /audit-logs
 GET  /api-keys
 GET  /api-keys/current
@@ -283,7 +279,16 @@ PUT  /target-policy
 
 A test has one baseline, or none. `PUT` takes `runId`, `tolerancePercent` (10) and
 `gate` (false: compare, and fail nothing). A comparison without `with` is the one
-made when the run ended, or `null`. Reports are not built.
+made when the run ended, or `null`.
+
+```http
+GET /runs/{id}/report?format=html
+GET /runs/{id}/report?format=pdf
+```
+
+One file about a finished run, for people who cannot sign in. It opens offline and its
+numbers are the ones `/metrics` gives. It holds error messages and the targets' names, so
+it is as confidential as the run.
 
 ### Result destinations
 
