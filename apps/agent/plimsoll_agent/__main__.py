@@ -270,7 +270,9 @@ async def _generate(
             logger.exception("the last results could not be summarised")
             raise ResultsUnread from exc
     await link.report(
-        AgentState.RUNNING, samples=folder.recorded, health=watch.report(link.clock.report())
+        AgentState.RUNNING,
+        samples=folder.recorded,
+        health=watch.report({**link.clock.report(), "first_request": folder.first}),
     )
     return outcome
 

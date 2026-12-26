@@ -61,7 +61,7 @@
   <tbody>
   {% for rule in rules %}
   <tr>
-    <td>{{ rule.name }}{% if rule.detail %}<div class="quiet">{{ rule.detail }}</div>{% endif %}</td>
+    <td>{{ rule.name }}{% if rule.detail %}<div class="quiet">{{ rule.detail }}</div>{% endif %}{% if rule.whole_run %}<div class="quiet">Over the whole run: too little of it came later.</div>{% endif %}</td>
     <td>{{ rule.limit }}</td><td>{{ rule.actual }}</td>
     <td class="{{ rule.verdict }}">{{ rule.verdict }}</td>
   </tr>
@@ -79,25 +79,34 @@
     <td>{{ item.max }}</td><td>{{ '{:.1f}'.format(item.throughput) }}</td>
   </tr>
 {% endmacro %}
-<h2>Results</h2>
+{% macro table(part) %}
 <div class="wide"><table>
   <thead><tr><th>Transaction</th><th>Requests</th><th>Errors</th><th>Median</th><th>90%</th><th>95%</th><th>99%</th><th>Slowest</th><th>Per second</th></tr></thead>
   <tbody>
-  {% for item in results.transactions %}
+  {% for item in part.transactions %}
   {{ row(item) }}
   {% endfor %}
-  {% if results.overall %}
-  {{ row(results.overall, True) }}
+  {% if part.overall %}
+  {{ row(part.overall, True) }}
   {% endif %}
   </tbody>
 </table></div>
+{% endmacro %}
+<h2>Results</h2>
+{% if results.steady %}
+<h3>With all users running</h3>
+<p class="quiet">From {{ results.steady.began_at.strftime('%H:%M:%S') }} UTC, leaving out the first {{ '%.0f'|format(results.steady.left_out_seconds) }} seconds, in which they were being added. Limits and comparisons use these.</p>
+{{ table(results.steady) }}
+<h3>The whole run</h3>
+{% endif %}
+{{ table(results) }}
 <p class="quiet">Times in milliseconds. 95% means that 95 requests in 100 took no longer. Each is read once from every generator's measurements together, and never averaged. A group times several requests as one and is not counted in the total.</p>
 {% endif %}
 
 {% if comparison %}
 <h2>Compared with run {{ comparison.baseline_run_number }}</h2>
 <p><span class="{{ comparison.verdict }}">{{ {'WORSE': 'Worse.', 'BETTER': 'Better.', 'SAME': 'No worse.'}.get(comparison.verdict|string, 'Too few requests to say.') }}</span>
-More than {{ comparison.tolerance_percent }}% and throughout the run is called a difference.</p>
+More than {{ comparison.tolerance_percent }}% and throughout the run is called a difference.{% if comparison.steady %} Both are measured with all users running.{% endif %}</p>
 {% for reason in comparison.reasons %}
 <p>{{ reason }}</p>
 {% endfor %}

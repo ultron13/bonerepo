@@ -48,9 +48,11 @@ class Folder:
         self._ordinal = ordinal
         self._buckets: dict[tuple[int, str], _Bucket] = {}
         self.recorded = 0
+        self.first: float | None = None
 
     def record(self, sample: Sample) -> None:
         self.recorded += 1
+        self.first = sample.at if self.first is None else min(self.first, sample.at)
         key = (window_of(sample.at), clip_label(sample.label))
         bucket = self._buckets.get(key)
         if bucket is None:

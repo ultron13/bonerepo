@@ -52,7 +52,8 @@ def ended(run: Any) -> tuple[str, bool, list[str]]:
         lines.append(sla.get("detail") or "")
     else:
         what, problem = "passed", False
-        overall = (summary.get("results") or {}).get("overall") or {}
+        results = summary.get("results") or {}
+        overall = (results.get("steady") or results).get("overall") or {}
         if overall:
             lines.append(
                 f"95th percentile {overall['p95']} ms, {overall['errorRate']:.2%} errors, "

@@ -33,6 +33,20 @@ class TransactionSummary(BaseModel):
     controller: bool = False
 
 
+class SteadyPart(BaseModel):
+    """What was measured once every user had been started."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    began_at: datetime = Field(alias="beganAt")
+    # From the first request of the run until then.
+    left_out_seconds: float = Field(alias="leftOutSeconds")
+    # Not all of them. One that is made nearly only while users are being added, as
+    # signing in often is, has nothing to say here and is judged over the whole run.
+    transactions: list[TransactionSummary]
+    overall: TransactionSummary
+
+
 class RunMetricsResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
@@ -43,6 +57,21 @@ class RunMetricsResponse(BaseModel):
     # Every request together, percentiles included, from one merged histogram.
     # Absent when nothing was measured.
     overall: TransactionSummary | None = None
+    # What limits and baselines are held against. Everything above is the whole run.
+    # Absent when the users were all there from the start, or never.
+    steady: SteadyPart | None = None
+
+    def judged(self) -> RunMetricsResponse:
+        """The same, with the steady part's figures wherever it has any."""
+        if self.steady is None:
+            return self
+        steady = {item.transaction: item for item in self.steady.transactions}
+        return self.model_copy(
+            update={
+                "transactions": [steady.get(item.transaction, item) for item in self.transactions],
+                "overall": self.steady.overall,
+            }
+        )
 
 
 class ErrorGroup(BaseModel):

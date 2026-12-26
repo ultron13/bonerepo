@@ -44,9 +44,12 @@ def test_the_spreadsheet_has_the_numbers_the_api_has(
     assert answer.status_code == 200, answer.text
     assert answer.headers["content-type"] == "text/csv; charset=utf-8"
     assert answer.headers["content-disposition"].endswith('.csv"')
-    whole, *rows = csv.DictReader(io.StringIO(answer.text.removeprefix("\ufeff")))
+    found = list(csv.DictReader(io.StringIO(answer.text.removeprefix("\ufeff"))))
     metrics = admin_client.get(f"/api/v1/runs/{completed_run}/metrics").json()
-    assert int(whole["Requests"]) == metrics["totalSamples"]
-    assert [(row["Transaction"], int(row["95th percentile (ms)"])) for row in rows] == [
-        (item["transaction"], item["p95"]) for item in metrics["transactions"]
-    ]
+    assert int(found[0]["Requests"]) == metrics["totalSamples"]
+    for part, said in (("whole run", metrics), ("all users running", metrics["steady"])):
+        first, *rows = [row for row in found if row["Measured"] == part]
+        assert int(first["95th percentile (ms)"]) == said["overall"]["p95"]
+        assert [(row["Transaction"], int(row["95th percentile (ms)"])) for row in rows] == [
+            (item["transaction"], item["p95"]) for item in said["transactions"]
+        ]

@@ -105,6 +105,65 @@ function Report({ run }: { run: Run }) {
   );
 }
 
+function Figures({
+  part,
+  label,
+}: {
+  part: Pick<RunMetrics, "transactions" | "overall">;
+  label: string;
+}) {
+  return (
+    <table aria-label={label} className="w-full font-mono text-sm">
+      <thead>
+        <tr className="text-left text-xs uppercase tracking-wide text-muted">
+          <th className="pb-2">Transaction</th>
+          <th className="pb-2 text-right">Samples</th>
+          <th className="pb-2 text-right">Errors</th>
+          <th className="pb-2 text-right">p50</th>
+          <th className="pb-2 text-right">p95</th>
+          <th className="pb-2 text-right">p99</th>
+          <th className="pb-2 text-right">TPS</th>
+        </tr>
+      </thead>
+      <tbody>
+        {[
+          ...part.transactions,
+          ...(part.overall ? [part.overall] : []),
+        ].map((item, index) => (
+          <tr
+            key={`${index}-${item.transaction}`}
+            className={
+              item === part.overall
+                ? "border-t-2 border-line font-semibold text-slate-100"
+                : "border-t border-line"
+            }
+          >
+            <td className="py-1.5">
+              {item.transaction}
+              {item.controller ? (
+                <span
+                  className="ml-2 text-xs text-muted"
+                  title="Times a group of requests together. Not counted in the total."
+                >
+                  group
+                </span>
+              ) : null}
+            </td>
+            <td className="py-1.5 text-right">{item.count}</td>
+            <td className="py-1.5 text-right">
+              {item.errorCount} ({(item.errorRate * 100).toFixed(2)}%)
+            </td>
+            <td className="py-1.5 text-right">{item.p50}ms</td>
+            <td className="py-1.5 text-right">{item.p95}ms</td>
+            <td className="py-1.5 text-right">{item.p99}ms</td>
+            <td className="py-1.5 text-right">{item.throughput.toFixed(1)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function Artifacts({ runId, status }: { runId: string; status?: string }) {
   const [error, setError] = useState<string | null>(null);
   const artifacts = useQuery({
@@ -266,54 +325,27 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
 
       <Card title="Results">
         {metrics.data && metrics.data.transactions.length > 0 ? (
-          <table className="w-full font-mono text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-muted">
-                <th className="pb-2">Transaction</th>
-                <th className="pb-2 text-right">Samples</th>
-                <th className="pb-2 text-right">Errors</th>
-                <th className="pb-2 text-right">p50</th>
-                <th className="pb-2 text-right">p95</th>
-                <th className="pb-2 text-right">p99</th>
-                <th className="pb-2 text-right">TPS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                ...metrics.data.transactions,
-                ...(metrics.data.overall ? [metrics.data.overall] : []),
-              ].map((item, index) => (
-                <tr
-                  key={`${index}-${item.transaction}`}
-                  className={
-                    item === metrics.data.overall
-                      ? "border-t-2 border-line font-semibold text-slate-100"
-                      : "border-t border-line"
-                  }
-                >
-                  <td className="py-1.5">
-                    {item.transaction}
-                    {item.controller ? (
-                      <span
-                        className="ml-2 text-xs text-muted"
-                        title="Times a group of requests together. Not counted in the total."
-                      >
-                        group
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="py-1.5 text-right">{item.count}</td>
-                  <td className="py-1.5 text-right">
-                    {item.errorCount} ({(item.errorRate * 100).toFixed(2)}%)
-                  </td>
-                  <td className="py-1.5 text-right">{item.p50}ms</td>
-                  <td className="py-1.5 text-right">{item.p95}ms</td>
-                  <td className="py-1.5 text-right">{item.p99}ms</td>
-                  <td className="py-1.5 text-right">{item.throughput.toFixed(1)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="space-y-6">
+            {metrics.data.steady ? (
+              <section>
+                <h3 className="mb-1 text-sm font-semibold text-slate-200">
+                  With all users running
+                </h3>
+                <p className="mb-3 text-xs text-muted">
+                  From {new Date(metrics.data.steady.beganAt).toLocaleTimeString()}, leaving out the
+                  first {metrics.data.steady.leftOutSeconds.toFixed(0)} seconds, in which they were
+                  being added. Limits and comparisons use these.
+                </p>
+                <Figures part={metrics.data.steady} label="With all users running" />
+              </section>
+            ) : null}
+            <section>
+              {metrics.data.steady ? (
+                <h3 className="mb-3 text-sm font-semibold text-slate-200">The whole run</h3>
+              ) : null}
+              <Figures part={metrics.data} label="The whole run" />
+            </section>
+          </div>
         ) : (
           <Empty>No measurements yet.</Empty>
         )}
@@ -340,6 +372,11 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
                   <td className="py-1.5">
                     {rule.name}
                     {rule.detail ? <div className="text-xs text-muted">{rule.detail}</div> : null}
+                    {rule.wholeRun ? (
+                      <div className="text-xs text-muted">
+                        Over the whole run: too little of it came once all users were there.
+                      </div>
+                    ) : null}
                   </td>
                   <td className="py-1.5">
                     <Status value={rule.verdict} />

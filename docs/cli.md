@@ -43,6 +43,9 @@ cancels the run, and exits 3.
 | 4 | Inconclusive: it ran, or may have, and proved nothing. Generators were lost or were [short of processor](adr/0011-when-the-generator-was-the-limit.md), a limit had no data, it was cancelled, or the wait ran out | Whoever owns the test |
 
 They are separate because a slow release and a broken test need different people.
+Limits are held against what was measured [once all users were running](architecture/03-metrics-pipeline.md#the-steady-part-of-a-run),
+and not against the ramp-up.
+
 A test **with no limits passes** whenever it completes, and the output says so,
 unless it was stopped early.
 

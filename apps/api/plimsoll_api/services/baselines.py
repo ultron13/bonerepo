@@ -120,12 +120,17 @@ def side_of(run: Any) -> Side | None:
     kept = summary.get(results.KEPT_RESULTS)
     if not kept:
         return None
+
+    def stretches(key: str) -> dict[str, list[Stretch]]:
+        return {
+            name: [Stretch(*item) for item in items]
+            for name, items in (summary.get(key) or {}).items()
+        }
+
     return Side(
         results=RunMetricsResponse.model_validate(kept),
-        stretches={
-            name: [Stretch(*item) for item in items]
-            for name, items in (summary.get(results.KEPT_STRETCHES) or {}).items()
-        },
+        stretches=stretches(results.KEPT_STRETCHES),
+        steady=stretches(results.KEPT_STEADY_STRETCHES),
     )
 
 
@@ -138,7 +143,7 @@ def same_load(one: Any, other: Any) -> bool:
     )
 
 
-def _differences(before: Any, after: Any, sides: tuple[Side, Side]) -> list[str]:
+def _differences(before: Any, after: Any, sides: tuple[Side, Side], steady: bool) -> list[str]:
     old, new = before.configuration_snapshot, after.configuration_snapshot
     said = []
     if before.performance_test_id != after.performance_test_id:
@@ -158,6 +163,11 @@ def _differences(before: Any, after: Any, sides: tuple[Side, Side]) -> list[str]
             "One of them is from before runs kept how they went along the way, so the "
             "tolerance decides alone."
         )
+    if not steady and any(side.results.steady for side in sides):
+        said.append(
+            "One of them has no figures, or too few, for the time in which all users were "
+            "there. Both are compared from their beginning."
+        )
     return said
 
 
@@ -174,6 +184,7 @@ def between(
             baseline_run_id=before.id,
             baseline_run_number=before.run_number,
             tolerance_percent=tolerance_percent,
+            steady=found.steady,
             verdict=found.verdict,
             overall=found.overall,
             transactions=found.transactions,
@@ -181,7 +192,7 @@ def between(
             added=found.added,
             reasons=[sentence(name, metric) for name, metric in found.reasons]
             + [f"{name} was not measured this time." for name in found.missing],
-            warnings=_differences(before, after, (old, new)),
+            warnings=_differences(before, after, (old, new), found.steady),
         ),
         found,
     )

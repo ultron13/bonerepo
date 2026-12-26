@@ -54,7 +54,7 @@ flowchart TB
     PG --> WHOLE{"As many as the<br/>generators measured?"}
     API -->|"how many"| WHOLE
     WHOLE -->|"wait, five minutes at most"| PG
-    WHOLE -->|yes| SLA["Limits and baseline"]
+    WHOLE -->|yes| SLA["Limits and baseline,<br/>once all users are there"]
     WHOLE -->|"no: degraded,<br/>never a clean pass"| SLA
     API -->|"was it short of processor?"| FIT{"Were the generators<br/>the limit?"}
     FIT -->|"yes: inconclusive,<br/>before any limit"| SUM
@@ -196,6 +196,29 @@ Memory, disk and network of a generator are not collected yet.
 Target-side metrics arrive through monitor plugins — Prometheus and
 OpenTelemetry first — normalised into the same schema.
 
+## The steady part of a run
+
+Users are added over the ramp-up. While they are, the target has less to do than was
+asked of it, so figures over the whole run flatter it; and what a cold start costs is
+counted against it. Limits and baselines use the **steady part**: from when the last user
+had been started, to the end.
+
+- It begins at the first five-second window after the ramp-up has passed on every
+  generator. Each counts from its own first request, which it reports.
+- It is one more merge of the same histograms, over fewer windows. No percentile is made
+  from another.
+- A transaction with less than a tenth of its requests there is judged over the whole run,
+  and its limit says so. Signing in, once for each user, is the usual one.
+- Without a ramp-up, or in a run that ends before it is over, the whole run is judged.
+
+Both are shown, in the page, the report and the table, and `GET /runs/{id}/metrics` has
+the steady part under `steady`. What went wrong during the climb is still counted there
+and listed under errors, but it does not break a limit.
+
+Two runs are compared steady part with steady part. If one of them ended before this was
+known, or has fewer than a hundred requests there, both are compared whole, and the page
+says so. The same goes for each transaction.
+
 ## SLA evaluation
 
 Rules are evaluated at run completion against merged data, never against a
@@ -244,6 +267,9 @@ a run, it called two runs of the same thing worse in 0 to 4 cases out of 100 wit
 many as twenty transactions, and found a 30% slowdown in 82 to 92 of 100. It cannot
 know how much *your* environment varies: compare a few runs of the same release
 before turning the gate on, and raise the tolerance if they differ.
+
+With a third of each run spent adding users, a 30% slowdown was found in 100 of 100 made-up
+runs from the steady part and in 83 from the whole run. Neither called the same thing worse.
 
 **With the gate on**, worse is a broken limit, called "No worse than run 41", and
 `plimsoll` exits 1. A gate that cannot see does not open: when the load of the test

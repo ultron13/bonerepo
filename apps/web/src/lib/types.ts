@@ -148,6 +148,8 @@ export interface SlaRuleOutcome {
   actual: number | null;
   verdict: "PASS" | "WARNING" | "FAIL" | "SKIPPED";
   detail: string;
+  /** Judged over the whole run, though the rest was not. */
+  wholeRun?: boolean;
 }
 
 export interface Run {
@@ -190,12 +192,22 @@ export interface TransactionSummary {
   controller: boolean;
 }
 
+/** What was measured once every user had been started. */
+export interface SteadyPart {
+  beganAt: string;
+  leftOutSeconds: number;
+  transactions: TransactionSummary[];
+  overall: TransactionSummary;
+}
+
 export interface RunMetrics {
   runId: string;
   totalSamples: number;
   totalErrors: number;
   transactions: TransactionSummary[];
   overall: TransactionSummary | null;
+  /** What limits and baselines use. Null when there is no such part. */
+  steady?: SteadyPart | null;
 }
 
 export interface Baseline {
@@ -229,6 +241,8 @@ export interface RunComparison {
   baselineRunId: string;
   baselineRunNumber: number;
   tolerancePercent: number;
+  /** Both measured with all their users running. */
+  steady?: boolean;
   verdict: Change;
   overall: ComparedTransaction | null;
   transactions: ComparedTransaction[];

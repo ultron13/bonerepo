@@ -149,6 +149,7 @@ async def get_run(run_id: uuid.UUID, session: TenantSession) -> RunResponse:
     if response.summary:
         # Numbers for the next comparison and not for a person.
         response.summary.pop(results.KEPT_STRETCHES, None)
+        response.summary.pop(results.KEPT_STEADY_STRETCHES, None)
     return response
 
 

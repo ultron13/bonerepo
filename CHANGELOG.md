@@ -19,6 +19,8 @@ version may change an interface.
   processor makes the run `INCONCLUSIVE`, exit 4, and is named with when. The application
   is not blamed for it.
 - A generator whose clock is wrong is corrected.
+- **Limits and baselines use the steady part of a run**, from when all users are there.
+  The page, the report and the table show it beside the whole run.
 
 ### Fixed
 - **A webhook receiver that was away for ten seconds was cut off**, and missed what
@@ -33,6 +35,12 @@ version may change an interface.
 - A run that passed on a generator that is too small may now be inconclusive. Use more
   generators, or a higher `cpuLimit` in the pool. Whatever reads `slaResult` meets a fourth
   word. Upgrade the `plimsoll` command too: an older one exits 1 if a limit was broken.
+- **A test with a ramp-up may pass or fail differently.** Its figures no longer have the
+  climb in them: response times are often higher, throughput always, and errors made
+  during the climb break no limit. Look at one run before you rely on a tight limit. A
+  baseline from an older version still works, compared over the whole run; choose a new
+  one to compare the steady parts.
+- The table (CSV) has rows for both, told apart by a last column, `Measured`.
 - Point generator pools at the new generator image. An older one does not say how it was.
 - A receiver that answers 401, 403, 404 or a redirect is asked again. It was given up on.
 

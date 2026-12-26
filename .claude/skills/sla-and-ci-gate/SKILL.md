@@ -9,6 +9,7 @@ description: "Change SLA rules, thresholds, baselines, run comparison, units, ve
 
 - A gate that cannot see must not open. No samples is FAIL. A rule whose transaction produced no data is shown as SKIPPED and counts as broken at its own severity.
 - A degraded run is never a clean PASS.
+- Limits are held against the steady part. A transaction made mostly while users are added is judged over the whole run and says so (`wholeRun`), or a limit on signing in would find nothing.
 - `INCONCLUSIVE` goes before every limit: the generators were the limit, or a clock was changed (`services/capacity.py`). Only a run that was stopped because its target kept failing is FAIL all the same.
 - A baseline is one more rule, made in `services/baselines.py` after the others. Not comparable is SKIPPED and FAIL, which the command reports as inconclusive.
 - `services/comparison.py` decides "worse". **Measure any change to it** both ways, on runs whose answer is known: false alarms on two of the same (at most 1 in 20) and how often a 30% slowdown is found. `apps/api/tests/unit/test_comparison.py` makes such runs. A gate that cries wolf is switched off.

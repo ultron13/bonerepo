@@ -43,6 +43,9 @@ def test_a_run_is_held_against_the_one_that_was_chosen(admin_client: httpx.Clien
     assert rule["name"] == f"No worse than run {first['runNumber']}"
     assert rule["verdict"] in {"PASS", "FAIL"}
 
+    # Four users for a few seconds, so as few as they were, they are compared.
+    assert kept["verdict"] != "TOO_FEW"
+
     # Any two, asked for by hand, and the bulk of neither sent with the run.
     asked = admin_client.get(f"/api/v1/runs/{first['id']}/comparison?with={second['id']}").json()
     assert asked["baselineRunId"] == second["id"]

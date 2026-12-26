@@ -18,6 +18,7 @@ JTL → per-window HDR histogram in the agent → Redis stream → worker merges
 - **Rates share one span**, from the first request to the end of the last. Rounded to windows, short runs read a third too low; over its own span, a rare request looks frequent.
 - **A finished run is read from what it kept** (`results`, `stretches`, `comparison` in its summary), never recomputed.
 - **Units:** latency in milliseconds, error rate as a ratio from 0 to 1, throughput per second. Convert only for display.
+- **Two parts.** `RunMetricsResponse` is the whole run and `steady` what came after the ramp-up. Whatever judges uses `.judged()`; whatever counts or reconciles uses the whole. Compare like with like: a run may have no steady part.
 - **One clock.** The agent moves every time to the control plane's, by an amount that is fixed before the load begins. Raw files keep their own.
 - **Late data matters.** Drain what the agents sent before writing the verdict.
 
