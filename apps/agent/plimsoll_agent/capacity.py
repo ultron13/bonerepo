@@ -155,10 +155,10 @@ class Watch:
                 )
             )
 
-    def report(self, clock: dict[str, Any]) -> GeneratorHealth:
+    def report(self, more: dict[str, Any]) -> GeneratorHealth:
         return GeneratorHealth(
             watched_seconds=self._seconds,
             starved_seconds=self._starved,
             stretches=self._stretches,
-            **clock,
+            **more,
         )

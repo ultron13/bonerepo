@@ -69,6 +69,8 @@ class GeneratorHealth(BaseModel):
     # Added to every time it measured, and how far its clock moved after that.
     clock_correction: float = Field(default=0, allow_inf_nan=False)
     clock_moved: _Share = 0
+    # When its first request began, on the control plane's clock.
+    first_request: _Moment | None = None
 
 
 class StateReport(BaseModel):

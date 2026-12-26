@@ -71,6 +71,8 @@ class RunComparison(BaseModel):
     baseline_run_id: uuid.UUID = Field(alias="baselineRunId")
     baseline_run_number: int = Field(alias="baselineRunNumber")
     tolerance_percent: int = Field(alias="tolerancePercent")
+    # Both from when all their users had been started, and not from their beginnings.
+    steady: bool = False
     verdict: Change
     overall: ComparedTransaction | None
     transactions: list[ComparedTransaction]

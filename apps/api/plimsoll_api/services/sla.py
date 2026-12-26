@@ -46,6 +46,8 @@ class RuleOutcome:
     # What the threshold was written in. `actual` stays in the measured unit --
     # milliseconds, a ratio, or requests a second -- for whoever computes with it.
     unit: str | None = None
+    # Of the whole run although it has a steady part, in which there was too little of it.
+    whole_run: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,12 +124,15 @@ def evaluate(
     doubts: str = "",
 ) -> SlaResult:
     outcomes: list[RuleOutcome] = []
+    # The load that was asked for, and not the climb to it.
+    judged = summary.judged()
+    steady = {item.transaction for item in summary.steady.transactions} if summary.steady else None
     unmeasured = Verdict.PASS
     for rule in rules:
         if not rule.enabled:
             continue
 
-        actual, reason = _actual(rule, summary)
+        actual, reason = _actual(rule, judged)
         factor = unit_factor(rule.metric, rule.unit)
         threshold = rule.threshold * (factor or 1.0)
         if factor is None:
@@ -166,11 +171,14 @@ def evaluate(
                 verdict=verdict,
                 detail="" if held else _explain(rule, actual, factor or 1.0),
                 unit=rule.unit,
+                whole_run=steady is not None
+                and rule.entity is not None
+                and rule.entity not in steady,
             )
         )
 
-    judged = [item.verdict for item in outcomes if item.verdict is not Verdict.SKIPPED]
-    outcome = max([unmeasured, *judged])
+    found = [item.verdict for item in outcomes if item.verdict is not Verdict.SKIPPED]
+    outcome = max([unmeasured, *found])
     detail = ""
 
     if not summary.total_samples:

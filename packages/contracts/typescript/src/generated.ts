@@ -2004,6 +2004,11 @@ export interface components {
             baselineRunNumber: number;
             /** Tolerancepercent */
             tolerancePercent: number;
+            /**
+             * Steady
+             * @default false
+             */
+            steady: boolean;
             verdict: components["schemas"]["Change"];
             overall: components["schemas"]["ComparedTransaction"] | null;
             /** Transactions */
@@ -2043,6 +2048,7 @@ export interface components {
             /** Transactions */
             transactions: components["schemas"]["TransactionSummary"][];
             overall?: components["schemas"]["TransactionSummary"] | null;
+            steady?: components["schemas"]["SteadyPart"] | null;
         };
         /** RunResponse */
         RunResponse: {
@@ -2310,6 +2316,22 @@ export interface components {
          * @enum {string}
          */
         SlaSeverity: "ERROR" | "WARNING";
+        /**
+         * SteadyPart
+         * @description What was measured once every user had been started.
+         */
+        SteadyPart: {
+            /**
+             * Beganat
+             * Format: date-time
+             */
+            beganAt: string;
+            /** Leftoutseconds */
+            leftOutSeconds: number;
+            /** Transactions */
+            transactions: components["schemas"]["TransactionSummary"][];
+            overall: components["schemas"]["TransactionSummary"];
+        };
         /** TargetPolicyResponse */
         TargetPolicyResponse: {
             /** Version */

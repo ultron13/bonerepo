@@ -24,6 +24,7 @@ def _short_test(
     users: int = 2,
     pool_id: str | None = None,
     rules: list[dict[str, Any]] | None = None,
+    ramp: int = 1,
 ) -> str:
     project_id = str(
         client.post(
@@ -55,7 +56,7 @@ def _short_test(
                 "configuration": {
                     "virtualUsers": users,
                     "durationSeconds": seconds,
-                    "rampUpSeconds": 1,
+                    "rampUpSeconds": ramp,
                     "generatorPoolId": pool_id,
                 },
                 "plans": [{"scriptRepoId": repo_id, "virtualUsers": users, "executionOrder": 1}],
@@ -193,3 +194,32 @@ def test_a_generator_that_was_the_limit_is_not_blamed_on_the_target(
         assert generator["starvedSeconds"] >= 10, said
         assert "Too little processor: generator 0 for" in run["summary"]["sla"]["detail"]
         assert " UTC" in run["summary"]["sla"]["detail"]
+
+
+def test_limits_use_what_was_measured_once_all_users_were_there(
+    admin_client: httpx.Client,
+) -> None:
+    rule = {
+        "name": "Fast enough",
+        "metric": "p95",
+        "operator": "lt",
+        "threshold": 60,
+        "unit": "s",
+        "severity": "ERROR",
+    }
+    test_id = _short_test(admin_client, seconds=30, users=6, ramp=12, rules=[rule])
+    run_id = admin_client.post(f"/api/v1/tests/{test_id}/runs").json()["id"]
+    ended = _await_status(admin_client, run_id, TERMINAL, timeout=240)
+    assert ended["status"] == "COMPLETED", ended
+
+    whole = admin_client.get(f"/api/v1/runs/{run_id}/metrics").json()
+    steady = whole["steady"]
+    assert 12 <= steady["leftOutSeconds"] < 12 + 5 + 5, steady
+    assert 0 < steady["overall"]["count"] < whole["overall"]["count"]
+    # More users ask for more.
+    assert steady["overall"]["throughput"] > whole["overall"]["throughput"]
+    summary = admin_client.get(f"/api/v1/runs/{run_id}").json()["summary"]
+    [judged] = summary["sla"]["rules"]
+    assert judged["actual"] == steady["overall"]["p95"]
+    assert judged["wholeRun"] is False
+    assert not {"stretches", "steadyStretches"} & summary.keys()

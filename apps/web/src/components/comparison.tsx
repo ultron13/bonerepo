@@ -136,6 +136,7 @@ function Compared({ said }: { said: RunComparison }) {
         Worse means more than {said.tolerancePercent}% and throughout the run, not in one bad
         minute. The run as a whole is worse when all requests together are, or one transaction by
         twice that.
+        {said.steady ? " Both are measured with all their users running." : ""}
       </p>
     </div>
   );

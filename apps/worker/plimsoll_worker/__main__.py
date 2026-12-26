@@ -708,6 +708,8 @@ class Orchestrator:
                 mode="json", by_alias=True
             )
             summary[results_service.KEPT_STRETCHES] = measured.stretches
+            if measured.results.steady:
+                summary[results_service.KEPT_STEADY_STRETCHES] = measured.steady
             if comparison is not None:
                 summary[results_service.KEPT_COMPARISON] = comparison.model_dump(mode="json")
             if gate is not None:
@@ -808,6 +810,7 @@ def _rule(item: RuleOutcome) -> dict[str, Any]:
         "actual": item.actual,
         "verdict": item.verdict.name,
         "detail": item.detail,
+        "wholeRun": item.whole_run,
     }
 
 

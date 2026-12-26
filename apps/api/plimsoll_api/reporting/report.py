@@ -109,6 +109,7 @@ async def gather(session: AsyncSession, run_id: uuid.UUID) -> Facts:
                     "name": rule["name"],
                     "verdict": rule["verdict"],
                     # A baseline's is a section of its own.
+                    "whole_run": rule.get("wholeRun", False),
                     "detail": "" if rule["metric"] == "baseline" else rule.get("detail") or "",
                     "actual": _actual(rule),
                     "limit": f"{OPERATORS.get(rule['operator'], rule['operator'])} "
@@ -144,7 +145,10 @@ COLUMNS = (
     "Test", "Run", "Started", "Transaction", "Kind", "Requests", "Errors", "Errors (%)",
     "Average (ms)", "Lowest (ms)", "Median (ms)", "90th percentile (ms)",
     "95th percentile (ms)", "99th percentile (ms)", "Highest (ms)", "Per second",
+    "Measured",
 )  # fmt: skip
+# Rows of both are in one table, so whoever adds them up has to choose.
+WHOLE, STEADY = "whole run", "all users running"
 
 
 def _cell(text: str) -> str:
@@ -161,12 +165,16 @@ def as_csv(facts: Facts) -> str:
     writer.writerow(COLUMNS)
     rows = []
     if results is not None:
-        rows = [("Every request", "all", results.overall)] if results.overall else []
-        rows += [
-            (item.transaction, "group" if item.controller else "request", item)
-            for item in results.transactions
-        ]
-    for name, kind, item in rows:
+        for part, said in ((WHOLE, results), (STEADY, results.steady)):
+            if said is None:
+                continue
+            if said.overall:
+                rows.append(("Every request", "all", said.overall, part))
+            rows += [
+                (item.transaction, "group" if item.controller else "request", item, part)
+                for item in said.transactions
+            ]
+    for name, kind, item, part in rows:
         writer.writerow(
             (
                 _cell(facts.shown["test"]),
@@ -185,6 +193,7 @@ def as_csv(facts: Facts) -> str:
                 item.p99,
                 item.max,
                 round(item.throughput, 3),
+                part,
             )
         )
     # Excel takes a file for the local code page unless it begins with this.

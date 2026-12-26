@@ -63,12 +63,13 @@ test("a run's transactions carry percentiles", async ({ page }) => {
   const completed = page.getByRole("row").filter({ hasText: "COMPLETED" }).first();
   await completed.getByRole("link").click();
 
-  const results = page.getByRole("table").filter({ hasText: "Samples" });
-  await expect(results).toBeVisible();
-  await expect(results.getByRole("columnheader", { name: "p95" })).toBeVisible();
-
-  // At least one transaction, with a duration rather than a placeholder.
-  await expect(results.getByRole("row").filter({ hasText: /\d+ms/ }).first()).toBeVisible();
+  // What its limits were held against, and everything.
+  for (const name of ["With all users running", "The whole run"]) {
+    const results = page.getByRole("table", { name });
+    await expect(results.getByRole("columnheader", { name: "p95" })).toBeVisible();
+    // At least one transaction, with a duration rather than a placeholder.
+    await expect(results.getByRole("row").filter({ hasText: /\d+ms/ }).first()).toBeVisible();
+  }
 });
 
 test("an unauthenticated visitor is asked to sign in", async ({ page }) => {

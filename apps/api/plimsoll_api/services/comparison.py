@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from plimsoll_contracts.comparison import Change, ComparedMetric, ComparedTransaction
@@ -67,6 +67,8 @@ class Side:
 
     results: RunMetricsResponse
     stretches: Mapping[str, Sequence[Stretch]]
+    # The same, of the part in which all users were there. Empty when there is none.
+    steady: Mapping[str, Sequence[Stretch]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,7 @@ class Compared:
     # What made the verdict: a transaction that is only a little worse is shown and
     # is not here.
     reasons: list[tuple[str, ComparedMetric]]
+    steady: bool
 
 
 def _cut(rows: Sequence[Any]) -> list[Stretch]:
@@ -219,7 +222,36 @@ def _transaction(
     )
 
 
+def _like_with_like(before: Side, after: Side) -> tuple[Side, Side, bool]:
+    """The steady part of both, or the whole of both: a run from before the two were
+    told apart has its climb in it, and so must the one that is held against it. The
+    same for each transaction."""
+    parts = before.results.steady, after.results.steady
+    if parts[0] is None or parts[1] is None:
+        return before, after, False
+    names = {item.transaction for item in parts[0].transactions} & {
+        item.transaction for item in parts[1].transactions
+    }
+
+    def only(side: Side) -> Side:
+        judged = side.results.judged()
+        transactions = [
+            new if new.transaction in names else old
+            for old, new in zip(side.results.transactions, judged.transactions, strict=True)
+        ]
+        return Side(
+            results=judged.model_copy(update={"transactions": transactions}),
+            stretches={
+                name: side.steady.get(name, []) if name in names or name == OVERALL else found
+                for name, found in side.stretches.items()
+            },
+        )
+
+    return only(before), only(after), True
+
+
 def compare(before: Side, after: Side, *, tolerance_percent: int, same_load: bool) -> Compared:
+    before, after, steady = _like_with_like(before, after)
     tolerance = tolerance_percent / 100
     old = {item.transaction: item for item in before.results.transactions}
     new = {item.transaction: item for item in after.results.transactions}
@@ -270,4 +302,5 @@ def compare(before: Side, after: Side, *, tolerance_percent: int, same_load: boo
         missing=missing,
         added=sorted(new.keys() - old.keys()),
         reasons=reasons,
+        steady=steady,
     )

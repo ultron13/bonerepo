@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from plimsoll_api.services.baselines import as_rule, between, same_load, sentence
-from plimsoll_api.services.comparison import Side, compare, stretches
-from plimsoll_api.services.results import summarise
+from plimsoll_api.services.comparison import Side, compare
+from plimsoll_api.services.results import side, summarise
 from plimsoll_contracts.comparison import Change, RunComparison
 from plimsoll_contracts.metrics import new_sketch, to_bytes
 from plimsoll_contracts.performance_tests import WorkloadSpec
@@ -28,6 +28,9 @@ def _run(
     names: tuple[str, ...] = ("Browse", "Checkout"),
     only: str | None = None,
     bad_minute: bool = False,
+    climb: int = 0,
+    climb_slower: float = 1.0,
+    told_apart: bool = True,
 ) -> Side:
     """Five minutes of requests, in windows of five seconds."""
     chance = random.Random(seed)  # noqa: S311
@@ -37,18 +40,22 @@ def _run(
     for window in range(windows):
         for name in names:
             sketch, times, errors = new_sketch(), [], 0
-            for _ in range(each):
+            # Users are added one after another, and the service feels each of them.
+            share = min((window + 1) / climb, 1.0) if climb else 1.0
+            sent = max(int(each * share), 1)
+            for _ in range(sent):
                 took = chance.lognormvariate(4.6, 0.4) * day
                 if only in (None, name):
                     took *= slower
                 if bad_minute and 20 <= window < 24:
                     took *= 6
+                took *= (0.4 + 0.6 * share) * (climb_slower if share < 1 else 1)
                 times.append(max(int(took), 1))
                 sketch.record_value(times[-1])
                 errors += chance.random() < failing
             at = START + timedelta(seconds=5 * window)
             tags = {
-                "count": each,
+                "count": sent,
                 "errorCount": errors,
                 "min": min(times),
                 "max": max(times),
@@ -58,7 +65,8 @@ def _run(
             rows.append(
                 SimpleNamespace(time=at, entity_id=name, sketch=to_bytes(sketch), tags=tags)
             )
-    return Side(results=summarise(uuid.uuid4(), rows), stretches=stretches(rows))
+    steady_at = START.timestamp() + 5 * climb if climb and told_apart else None
+    return side(uuid.uuid4(), rows, steady_at)
 
 
 def _verdict(before: Side, after: Side, tolerance: int = 10) -> Change:
@@ -209,3 +217,33 @@ def test_a_rare_request_is_rare() -> None:
     rows.append(_timed(1, begin + 300, 0.1, name="Report"))
     found = {item.transaction: item for item in summarise(uuid.uuid4(), rows).transactions}
     assert found["Report"].throughput == pytest.approx(1 / 600, abs=0.001)
+
+
+def test_two_runs_are_compared_from_when_all_their_users_were_there() -> None:
+    """A third of the time is the climb. A slower start is not a
+    slower service, and a slower service is not hidden by a quick start."""
+
+    def run(seed: int, **how: Any) -> Side:
+        return _run(seed, climb=20, **how)
+
+    alarms = sum(_verdict(run(seed), run(seed + 1000)) is Change.WORSE for seed in range(20))
+    assert alarms <= 1
+    assert [_verdict(run(s), run(s + 1000, slower=1.35)) for s in range(10)] == [Change.WORSE] * 10
+    same = [_verdict(run(s), run(s + 1000, climb_slower=2.0)) for s in range(10)]
+    assert same.count(Change.WORSE) <= 1
+    assert compare(run(1), run(2), tolerance_percent=10, same_load=True).steady
+
+
+def test_a_baseline_from_before_is_compared_whole_with_whole() -> None:
+    """Its climb is in it. Held against a steady part, every later run would look slower."""
+    old = [_run(seed, climb=20, told_apart=False) for seed in range(10)]
+    new = [_run(seed + 1000, climb=20) for seed in range(10)]
+    found = [
+        compare(a, b, tolerance_percent=10, same_load=True) for a, b in zip(old, new, strict=True)
+    ]
+    assert sum(item.verdict is Change.WORSE for item in found) <= 1
+    assert not any(item.steady for item in found)
+    assert found[0].overall is not None
+    whole = new[0].results.overall
+    assert whole is not None
+    assert found[0].overall.metrics[1].current == whole.p95
