@@ -66,29 +66,29 @@ answer is correct by construction.
 
 ```mermaid
 flowchart TB
+    USER["People"] --> WEB["web · Next.js"]
+    CI["Pipelines"] --> API
+
     subgraph CP["Control plane"]
-        WEB["web · Next.js"] --> API["api · FastAPI"]
+        WEB -.- API["api · FastAPI"]
         API --> PG[("PostgreSQL")]
-        API --> REDIS[("Redis Streams")]
-        API --> S3[("S3, Azure Blob or<br/>Google Cloud Storage")]
-        REDIS --> WORKER["worker<br/>orchestrator · metrics · reports"]
+        API <--> REDIS[("Redis")]
+        REDIS <--> WORKER["worker<br/>runs · schedules · metrics<br/>exports · notifications"]
         WORKER --> PG
     end
 
-    WORKER --> RT{{"GeneratorRuntime"}}
-    RT -->|local| DOCKER["DockerRuntime"]
-    RT -->|production| K8S["KubernetesRuntime"]
+    WORKER -->|"fetches once,<br/>at one commit"| GIT[("Git repo<br/>.jmx + CSV data")]
+    WORKER -->|bundle| S3[("S3, Azure Blob or<br/>Google Cloud Storage")]
+    WORKER -->|"Docker or Kubernetes"| GEN
 
-    subgraph EP["Execution plane · identical image either way"]
-        GEN["generator container<br/>JMeter + plimsoll-agent"]
+    subgraph EP["Execution plane · made for one run, gone after it"]
+        GEN["generator<br/>JMeter + plimsoll-agent"]
     end
 
-    DOCKER --> GEN
-    K8S --> GEN
-    GIT[("Git repo<br/>.jmx + CSV data")] -.->|clone at pinned SHA| GEN
-    GEN -->|HDR sketches| REDIS
-    GEN -->|artifacts| S3
-    GEN --> TARGET["System under test"]
+    GEN -->|"HDR sketches"| API
+    GEN <-->|"plan, raw results"| S3
+    GEN ==>|"only where permitted"| TARGET["System under test"]
+    WORKER --> OUT["Slack · Teams · email<br/>webhooks · InfluxDB"]
 ```
 
 The control plane and execution plane are strictly separated: the API never runs

@@ -417,11 +417,14 @@ outsider nothing about whether the run exists.
 
 ```mermaid
 flowchart LR
-    A["Build & deploy"] --> B["POST /tests/{id}/runs<br/>Idempotency-Key"]
-    B --> C["Poll GET /runs/{id}<br/>or await webhook"]
-    C --> D{"sla_result"}
-    D -->|PASS| E["Pipeline continues"]
-    D -->|FAIL| F["Pipeline fails<br/>with the failing rules"]
+    A["Build and deploy"] --> B["plimsoll test run --wait"]
+    B -->|"starts it once,<br/>however often it asks"| C["POST /tests/{id}/runs<br/>Idempotency-Key"]
+    C --> P["GET /runs/{id}/status<br/>until it has ended"]
+    P --> D{"Exit code"}
+    D -->|"0 · passed"| E["Pipeline goes on"]
+    D -->|"1 · too slow, or worse<br/>than its baseline"| F["Release owner"]
+    D -->|"3 · could not run"| G["Test owner"]
+    D -->|"4 · proved nothing"| G
 ```
 
 Webhook events: `run.completed`, `run.failed`, `run.sla_breached`.

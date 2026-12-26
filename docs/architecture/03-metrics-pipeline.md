@@ -40,24 +40,26 @@ from a generator.
 
 ```mermaid
 flowchart TB
-    JM["JMeter<br/>results.jtl · one row per sample"]
-    AG["plimsoll-agent<br/>parse · fold into HDR histograms<br/>per (transaction, 5s window)"]
-    RS[("Redis Stream<br/>metrics.ingestion")]
-    MW["metrics worker<br/>MERGE sketches across generators"]
-    TS[("PostgreSQL<br/>merged windows")]
-    LIVE[("Redis<br/>live tail, ~120s")]
-    WS["WebSocket /ws/runs/{id}"]
-    UI["Dashboard"]
-    S3[("S3 · raw JTL")]
+    subgraph GEN["each generator"]
+        JM["JMeter<br/>results.jtl, a row for each sample"] --> AG["agent<br/>folds into a histogram for each<br/>transaction and five seconds"]
+    end
+    AG -->|"sketches, then how many<br/>samples there were"| API["api<br/>checks the token"]
+    AG -->|"raw results, at the end"| STORE[("Object storage")]
+    API --> RS[("Redis stream<br/>metrics.ingestion")]
+    RS --> MW["worker: metrics<br/>MERGES sketches of all generators<br/>one writer for each run"]
+    MW --> PG[("PostgreSQL<br/>merged windows")]
+    MW -->|"announced once stored"| PUB[("Redis<br/>announcement")]
+    PUB --> WS["api<br/>/ws/runs/{id}"] --> LIVE["Live page"]
 
-    JM --> AG
-    AG --> RS
-    AG -->|"on completion"| S3
-    RS --> MW
-    MW --> TS
-    MW --> LIVE
-    LIVE --> WS --> UI
-    TS --> UI
+    PG --> WHOLE{"As many as the<br/>generators measured?"}
+    API -->|"how many"| WHOLE
+    WHOLE -->|"wait, five minutes at most"| PG
+    WHOLE -->|yes| SLA["Limits and baseline"]
+    WHOLE -->|"no: degraded,<br/>never a clean pass"| SLA
+    SLA --> SUM["Kept with the run:<br/>verdict, results, comparison"]
+    SUM --> REP["Page · PDF · HTML · CSV"]
+    SUM --> TELL["Notifications · webhooks"]
+    PG --> EXP["worker: exports"] --> INF["InfluxDB, for Grafana"]
 ```
 
 ### Why aggregate at the agent
@@ -145,13 +147,11 @@ often, for a day after the run ends. [How to use it](../results-elsewhere.md).
 
 ## Live streaming
 
-The worker writes merged windows to a short Redis tail (~120 seconds) and the
-API fans out over `/ws/runs/{runId}`. Target latency from sample to pixel is
-under 2 seconds.
+The worker announces each merged window through Redis once it is stored, and the API
+passes it on over `/ws/runs/{runId}`. An announcement is not kept: whoever opens the page
+later sees what follows, and the stored results when the run has ended.
 
-WebSocket events: `run.started`, `run.running`, `metric`, `transaction.metric`,
-`generator.status`, `sla.violation`, `run.warning`, `run.failed`,
-`run.completed`.
+WebSocket events: `metric`, and `run.status` when the run moves on.
 
 Run-terminal events invalidate the corresponding TanStack Query caches so the UI
 converges without polling.

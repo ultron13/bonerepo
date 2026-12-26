@@ -20,3 +20,11 @@ A skill that is wrong is worse than none, because it is believed.
 ## Check
 
 `packages/contracts/python/tests/test_skills.py` fails if a skill is malformed or names a repository path that no longer exists. Run it, then reread the skill as someone who has never seen this repository.
+
+## Diagrams
+
+The ones in `docs/architecture/` and `README.md` are read before the code, so they are
+kept like skills. Change one in the same commit as a new service, loop, table, run state
+or connection. Draw an arrow only for a connection you have found in the code, in the
+direction it is opened, and render it before pushing: Mermaid that does not parse is an
+error box on GitHub.

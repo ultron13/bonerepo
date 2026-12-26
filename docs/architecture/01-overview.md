@@ -25,15 +25,15 @@ unfilled. See [ADR-0006](../adr/0006-jmeter-first-executor.md).
 
 ```mermaid
 flowchart LR
-    subgraph CONTROL["Control plane — always available"]
+    subgraph CONTROL["Control plane: always available"]
         direction TB
-        C1["Configuration"]
-        C2["Scheduling & orchestration"]
-        C3["Authorisation & tenancy"]
-        C4["Results, analysis, reporting"]
+        C1["Tests, schedules, baselines"]
+        C2["Who may do what, and how much"]
+        C3["Starting, watching and ending runs"]
+        C4["Results, verdicts, reports, notifications"]
     end
 
-    subgraph EXEC["Execution plane — ephemeral, untrusted"]
+    subgraph EXEC["Execution plane: made for one run, untrusted"]
         direction TB
         E1["Virtual users"]
         E2["Request generation"]
@@ -41,7 +41,7 @@ flowchart LR
         E4["Artifact upload"]
     end
 
-    CONTROL -->|"execution plan (immutable)"| EXEC
+    CONTROL -->|"the plan at one commit, commands"| EXEC
     EXEC -->|"histogram sketches, heartbeats, artifacts"| CONTROL
 ```
 
@@ -58,27 +58,72 @@ than defensive extras.
 
 ```mermaid
 flowchart TB
-    USER["Users · CI pipelines"] --> WEB["web · Next.js"]
-    USER --> API
-    WEB --> API["api · FastAPI<br/>REST + WebSocket"]
+    PEOPLE["People"] --> WEB["web · Next.js"]
+    PEOPLE -->|"REST, live socket"| API
+    CI["Pipelines<br/>plimsoll CLI"] --> API["api · FastAPI"]
+    IDP["Identity provider<br/>OpenID Connect"] <--> API
+    API -->|"reads and checks a plan"| GIT[("Git<br/>test plans")]
 
-    API --> PG[("PostgreSQL<br/>metadata & time series")]
-    API --> REDIS[("Redis Streams<br/>queue, live tail, locks")]
-    API --> S3[("Object storage<br/>artifacts & reports")]
-
-    REDIS --> WORKER["worker<br/>orchestrator · metrics · scheduler · reports"]
+    API --> PG[("PostgreSQL<br/>everything that must last")]
+    API <--> REDIS[("Redis<br/>streams, announcements, locks")]
+    API --> STORE[("Object storage<br/>S3, Azure or Google")]
+    REDIS <--> WORKER["worker"]
     WORKER --> PG
-    WORKER --> S3
-    WORKER --> RUNTIME{{"GeneratorRuntime"}}
+    WORKER --> STORE
+    WORKER -->|"fetches it once"| GIT
 
-    RUNTIME -->|local| DOCKER["DockerRuntime"]
-    RUNTIME -->|production| K8S["KubernetesRuntime"]
-    DOCKER --> GEN["generator containers"]
-    K8S --> GEN
-    GEN --> SUT["System under test"]
-    GEN --> REDIS
-    GEN --> S3
+    WORKER --> RUNTIME{{"GeneratorRuntime"}}
+    RUNTIME -->|"Docker or Kubernetes"| GEN["generators<br/>JMeter + plimsoll-agent"]
+    GEN -->|"one outbound socket"| API
+    GEN <-->|"plan in, raw results out<br/>signed links"| STORE
+    GEN ==>|"load, only where permitted"| SUT["System under test"]
+
+    WORKER --> TELL["Slack · Teams · email · webhooks"]
+    WORKER --> INFLUX["InfluxDB, for Grafana"]
+    PROM["Prometheus"] -.->|"/metrics"| API
+    PROM -.-> WORKER
 ```
+
+A person's browser loads the pages from `web` and talks to `api` directly. A generator
+talks to `api` and to object storage, and to neither Redis nor PostgreSQL: it runs a
+stranger's plan, and holds no credential for either.
+
+### What the worker does
+
+One process, with loops that do not wait for each other. A chat service that is down
+delays messages, and no run.
+
+```mermaid
+flowchart LR
+    PG[("PostgreSQL")]
+    REDIS[("Redis")]
+
+    subgraph W["worker, one or more"]
+        direction TB
+        SCH["schedules<br/>start what is due"]
+        REC["reconciler<br/>moves each run on, and judges it"]
+        MET["metrics<br/>merges sketches"]
+        EXP["exports"]
+        NOT["notifications"]
+        HOOK["webhooks"]
+        PRO["probes<br/>is this pool usable?"]
+        MNT["maintenance<br/>retention, clean-up"]
+    end
+
+    PG -->|"due"| SCH -->|"runs.execution"| REDIS
+    REDIS -->|"runs.execution"| REC
+    REDIS -->|"metrics.ingestion"| MET --> PG
+    REDIS -->|"webhooks.deliveries"| HOOK --> OUT3["Any signed receiver"]
+    REDIS -->|"pools.probe"| PRO
+    REC --> GEN["generators"]
+    PG -->|"stored windows"| EXP --> OUT1["InfluxDB"]
+    PG -->|"ended runs"| NOT --> OUT2["Slack · Teams · email"]
+    MNT --> PG
+```
+
+What is due, sent and told is kept in PostgreSQL and not in a queue, so a worker that
+dies loses none of it. With several workers, one has a run at a time: a lease in Redis,
+which another takes over when it lapses. [How runs survive that](02-execution-plane.md#failure-handling).
 
 A **modular monolith plus separately deployable workers** — not microservices.
 One API application, one worker application, one agent. Modules have real
@@ -99,20 +144,22 @@ Not all ship at once. See [the roadmap](../roadmap.md) for what lands when.
 
 | Layer | Choice | Note |
 | --- | --- | --- |
-| Frontend | React, TypeScript, Next.js, Tailwind, shadcn/ui | |
+| Frontend | React, TypeScript, Next.js, Tailwind | |
 | Server state | TanStack Query | Not Redux |
-| Charts | ECharts | Recharts for simple cards |
 | Backend | Python 3.12+, FastAPI, SQLAlchemy 2.0, Pydantic v2 | |
 | Migrations | Alembic | Never hand-edit production schema |
-| Database | PostgreSQL 16 | |
+| Database | PostgreSQL 15 or later | |
 | Time series | An ordinary table in the same database | Any managed PostgreSQL will do — [ADR-0008](../adr/0008-any-postgresql-will-do.md) |
 | Queue & cache | Redis Streams | Valkey locally. Behind a `MessageBus` interface |
 | Object storage | S3 or anything like it, Azure Blob, or Google Cloud Storage; SeaweedFS locally | Artifacts and reports only. [Choosing one](../storage.md) |
 | Load engine | Apache JMeter | Apache-2.0, no licence friction |
 | Agent | Python | Ships in the generator image |
 | Runtimes | Docker locally, Kubernetes in production | Identical image |
-| Observability | OpenTelemetry, Prometheus, Grafana | Opt-in dev profile |
-| Tests | pytest, Vitest, Playwright | |
+| Reports | Jinja2, WeasyPrint | HTML, and the same page as PDF |
+| Notifications | Apprise | Slack, Teams and email, and nothing else it can do |
+| Schedules | cronsim | Right on the days the clocks change |
+| Observability | Prometheus metrics, alerts, a Grafana dashboard | [Operations](../operations.md) |
+| Tests | pytest, Playwright | |
 
 ## Local footprint
 
@@ -123,12 +170,14 @@ policy has no permit-all state ([security](05-security.md)), so the demo ships
 its own system under test with a seeded allowlist entry; without it, a new
 user's first run would fail on policy. `demo-target` is demo workload, not a
 control-plane service, and sits outside the six-container budget of
-[ADR-0005](../adr/0005-redis-streams-over-rabbitmq.md). Generator containers
+[ADR-0005](../adr/0005-redis-streams-over-rabbitmq.md). So do three stand-ins for what a
+deployment already has: `script-fixture` for Git, `idp-fixture` for sign-in, and `mail`,
+which keeps every message and sends none. Generator containers
 are created on demand and removed after each run.
 
-The observability stack is an opt-in `--profile observability`. Contributor
-onboarding is treated as a first-class constraint: a heavyweight default stack
-costs more contributors than the missing dashboards are worth.
+There is no monitoring stack in it. Contributor onboarding is treated as a first-class
+constraint: a heavyweight default costs more contributors than the missing dashboards
+are worth. `make alerts-test` and `make grafana-test` bring their own.
 
 ## Governing principles
 

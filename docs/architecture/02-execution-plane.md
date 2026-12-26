@@ -17,10 +17,10 @@ class GeneratorRuntime(Protocol):
 | | `DockerRuntime` | `KubernetesRuntime` |
 | --- | --- | --- |
 | Used for | Local development, small deployments | Production |
-| Creates | Containers via the Docker socket | A `Job` with `parallelism: N` |
+| Creates | Containers via the Docker socket | One pod for each generator, owned by nothing |
 | Admission control | Host resources | Namespace `ResourceQuota` |
-| Isolation | Container limits | Pod limits, `NetworkPolicy`, node selectors |
-| Cleanup | Explicit removal after artifact upload | `ttlSecondsAfterFinished` + finalizer |
+| Isolation | Container limits, a guard beside each that sets its network rules | Pod limits, a `NetworkPolicy` for each run |
+| Cleanup | Removed by the worker when the run ends | The same, and a deadline of 24 hours if nobody does |
 
 The **generator image is identical** in both. Only the launcher differs, which
 is what keeps the local experience honest — a contributor running `make dev`
@@ -32,12 +32,11 @@ as production.
 - `restartPolicy: Never`. A restarted generator resets virtual-user state
   mid-test and silently corrupts the run. Pod loss must surface as capacity
   loss, never be papered over by the scheduler.
-- `parallelism` equals generator count; `completions` equals the same.
-- Pod identity comes from the downward API. Each pod learns its ordinal and
-  receives a short-lived, run-scoped token — not a long-lived registration
-  secret.
-- A finalizer holds teardown until artifacts are uploaded, so a completed run
-  never loses its JTL to a fast garbage collector.
+- Bare pods, and neither a `Job` nor a `Deployment`: both exist to replace a pod that
+  is lost, which is what must not happen here.
+- A pod's name comes from the run and its ordinal, so a second attempt to make it
+  collides instead of doubling the load. It receives a short-lived, run-scoped token,
+  not a long-lived registration secret.
 
 Kubernetes already answers "which host has capacity?", so Plimsoll does not
 reimplement it. There is no Redis-based capacity lock and no admin-provisioned
@@ -190,27 +189,83 @@ Produced once, immutable, snapshotted onto the run:
 The pinned `commitSha` is what makes historical runs reproducible. A branch
 moving mid-run cannot change what executed.
 
+## A run, from start to verdict
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Person, pipeline or schedule
+    participant A as api
+    participant G as Git
+    participant W as worker
+    participant X as generators
+    participant S as object storage
+    participant T as system under test
+
+    P->>A: start this test
+    A->>G: which commit? read the plan
+    A->>A: check plan, targets, limits, capacity
+    A-->>P: refused, with every reason, or QUEUED
+    Note over A: Snapshot kept: commit, load, limits, targets
+    A->>W: run queued
+    W->>G: fetch the plan once
+    W->>S: one bundle, with its digest
+    W->>X: make one for each share of the users
+    W->>X: limit their network to what is permitted
+    X->>A: connect with this run's token
+    A-->>X: signed link, variables, permitted targets
+    X->>S: fetch the bundle, check its digest
+    X->>X: check the targets again
+    X->>A: READY
+    W->>X: START, once all are ready
+    X->>T: load
+    loop every five seconds
+        X->>A: histogram sketches
+        A->>W: to be merged and stored
+    end
+    X->>S: raw results and logs
+    X->>A: COMPLETED, and how many samples it measured
+    W->>W: is everything here? then judge
+    Note over W: Verdict: limits, baseline, nothing missing
+    W-->>P: notification, webhook, exported results
+```
+
+A schedule asks the worker, which starts the run by the same code and the same checks.
+What the worker tells a generator goes through Redis and the socket that the generator
+opened: nothing ever connects to a generator.
+
 ## Run state machine
 
 ```mermaid
 stateDiagram-v2
-    [*] --> QUEUED
-    QUEUED --> ALLOCATING: worker claims the run
-    ALLOCATING --> STARTING: generators provisioned
-    STARTING --> RUNNING: all agents READY
-    RUNNING --> STOPPING: stop requested, or the target keeps failing
-    STOPPING --> COMPLETED
-    RUNNING --> COMPLETED: duration elapsed
-    ALLOCATING --> FAILED: insufficient capacity
-    STARTING --> FAILED: agents failed to start
-    RUNNING --> FAILED: capacity loss over threshold
-    RUNNING --> CANCELLED: cancel requested
-    QUEUED --> CANCELLED: cancel requested
-    ALLOCATING --> CANCELLED: cancel requested
-    STARTING --> CANCELLED: cancel requested
+    [*] --> QUEUED: a person, a pipeline or a schedule
+    QUEUED --> ALLOCATING: a worker takes it
+    ALLOCATING --> STARTING: generators made
+    STARTING --> RUNNING: network limits in place, all agents READY
+    RUNNING --> STOPPING: stop, target keeps failing, or over its time
+    RUNNING --> COMPLETED: every generator is done
+    STOPPING --> COMPLETED: load is down, results are in
+
+    QUEUED --> FAILED: could not be queued
+    ALLOCATING --> FAILED: not made in time
+    STARTING --> FAILED: not ready in time, or limits not applied
+    RUNNING --> FAILED: more capacity lost than allowed
+    STOPPING --> FAILED: more capacity lost than allowed
+
+    QUEUED --> CANCELLED
+    ALLOCATING --> CANCELLED
+    STARTING --> CANCELLED
+    RUNNING --> CANCELLED
+    STOPPING --> CANCELLED
+
     COMPLETED --> [*]
     FAILED --> [*]
     CANCELLED --> [*]
+
+    note right of CANCELLED
+        One run, or every run
+        of the organisation at once
+    end note
 ```
 
 A run begins at `QUEUED`. `DRAFT`, `READY`, and `SCHEDULED` describe a
@@ -219,6 +274,22 @@ not a run, which exists only once someone has started one. The distinction
 matters because a run is immutable: it carries a snapshot, and nothing about it
 is edited after it is created. Scheduling produces a run when it fires; it is
 not a state a run passes through.
+
+### What starts by itself
+
+```mermaid
+flowchart TB
+    DUE["A schedule is due"] --> HELD{"Taken by one worker<br/>for two minutes"}
+    HELD --> WAS{"A run for this moment<br/>already exists?"}
+    WAS -->|"yes: a worker died<br/>before saying so"| NEXT["Wait for its next time"]
+    WAS -->|no| LATE{"More than 15<br/>minutes late?"}
+    LATE -->|yes| TELL["Say why: on the test's page<br/>and in the project's channels"] --> NEXT
+    LATE -->|no| WHO{"May its person<br/>still run tests?"}
+    WHO -->|no| OFF["Turn it off, and say why"]
+    WHO -->|yes| START{"Checks and limits"}
+    START -->|pass| RUN["One run, unique for<br/>schedule and moment"] --> NEXT
+    START -->|"fail"| AGAIN["Again in a minute"] --> DUE
+```
 
 Before `RUNNING` there is no load to wind down, so a stop is a cancel. Both
 `stop` and `cancel` are idempotent, and both answer `200` on a run that has
