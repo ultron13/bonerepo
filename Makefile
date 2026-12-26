@@ -19,10 +19,12 @@ WEB := docker run --rm -u "$$(id -u):$$(id -g)" -e HOME=/tmp -e npm_config_cache
 # The browser has to resolve the identity provider by the same name the API
 # does, and host networking has no Docker DNS: the name maps to loopback,
 # where its published port is.
+# The image holds the browser of one version of Playwright: the same as in
+# apps/web/package-lock.json, which test_versions.py checks.
 WEB_E2E := docker run --rm --network host --add-host idp-fixture:127.0.0.1 -u "$$(id -u):$$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
   -v "$$PWD/apps/web:/srv" -w /srv \
   -e PLIMSOLL_WEB_URL=http://localhost:3000 \
-  mcr.microsoft.com/playwright:v1.62.1-noble \
+  mcr.microsoft.com/playwright:v1.66.1-noble \
   sh -c 'npm ci --no-audit --no-fund && npx playwright test'
 
 test:

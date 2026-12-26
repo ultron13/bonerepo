@@ -257,8 +257,7 @@ class RedisStreamBus:
             yield messages()
         finally:
             await pubsub.unsubscribe(channel)
-            # PubSub.aclose has no stub signature in redis-py.
-            await pubsub.aclose()  # type: ignore[no-untyped-call]
+            await pubsub.aclose()
 
 
 _bus: RedisStreamBus | None = None

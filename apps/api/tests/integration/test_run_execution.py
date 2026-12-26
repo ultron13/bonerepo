@@ -67,7 +67,7 @@ def _await_status(
     while time.monotonic() < deadline:
         last = client.get(f"/api/v1/runs/{run_id}/status").json()
         if last["status"] in wanted:
-            return last
+            return dict(last)
         time.sleep(2)
     raise AssertionError(f"run stayed at {last.get('status')}: {last}")
 

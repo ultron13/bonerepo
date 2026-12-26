@@ -124,7 +124,8 @@ class Link:
             reply = self._replies[name] = asyncio.get_running_loop().create_future()
             await self._transmit({"type": "artifact_url_request", "name": name})
             with contextlib.suppress(TimeoutError):
-                return await asyncio.wait_for(reply, timeout=15)
+                answer: tuple[str, dict[str, str]] = await asyncio.wait_for(reply, timeout=15)
+                return answer
         return None
 
     async def wait_for_command(self) -> Command:
