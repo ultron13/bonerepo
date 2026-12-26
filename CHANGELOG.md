@@ -5,6 +5,29 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Added
+- What was refused is an event: a wrong password, a throttled caller, a session used
+  twice, a target that is not permitted. Each is counted, and is in the audit log and the
+  feed to your SIEM.
+- What an API key did names the key, in the feed and as a filter of the audit log.
+- `GET /webhooks` says what waits, since when a receiver fails and why.
+  `POST /webhooks/{id}/resume` starts a suspended one again.
+- Two alerts: a receiver that is away, and one that was given up on.
+
+### Fixed
+- **A webhook receiver that was away for ten seconds was cut off**, and missed what
+  happened. Events are now kept for three days, and sent in order.
+- Events were lost while Redis was away.
+- Signing in and out with a password was not in the audit log.
+
+### Upgrading
+- Migration 0023 runs by itself and deletes nothing. Webhook events from the minutes of
+  the upgrade itself are in the audit log and may not be sent.
+- `x-plimsoll-delivery` is now the number of the delivery. It was the subscription's.
+- A receiver that answers 401, 403, 404 or a redirect is asked again. It was given up on.
+
 ## 0.1.4 (2026-12-26)
 
 ### Fixed

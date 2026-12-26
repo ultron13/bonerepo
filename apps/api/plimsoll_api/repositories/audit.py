@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import uuid
 from datetime import datetime
@@ -7,6 +8,14 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
+
+
+def _address(said: str | None) -> str | None:
+    """What a proxy put in its header may be anything, and must not lose the entry."""
+    try:
+        return str(ipaddress.ip_address(said)) if said else None
+    except ValueError:
+        return None
 
 
 async def insert(
@@ -19,14 +28,15 @@ async def insert(
     entity_type: str | None,
     entity_id: uuid.UUID | None,
     metadata: dict[str, Any] | None,
+    address: str | None = None,
 ) -> None:
     await session.execute(
         sa.text(
             "INSERT INTO audit_logs "
             "(id, organization_id, user_id, api_key_id, action, entity_type, entity_id, "
-            " metadata) "
+            " metadata, ip_address) "
             "VALUES (:id, :org, :user, :api_key, :action, :entity_type, :entity_id, "
-            "CAST(:metadata AS jsonb))"
+            "CAST(:metadata AS jsonb), CAST(:address AS inet))"
         ),
         {
             "id": uuid.uuid4(),
@@ -37,6 +47,7 @@ async def insert(
             "entity_type": entity_type,
             "entity_id": entity_id,
             "metadata": json.dumps(metadata) if metadata is not None else None,
+            "address": _address(address),
         },
     )
 
@@ -50,6 +61,7 @@ async def list_page(
     entity_type: str | None = None,
     entity_id: uuid.UUID | None = None,
     user_id: uuid.UUID | None = None,
+    api_key_id: uuid.UUID | None = None,
 ) -> list[sa.Row[Any]]:
     """Newest first, keyset paginated.
 
@@ -76,6 +88,9 @@ async def list_page(
     if user_id is not None:
         where.append("user_id = :user_id")
         parameters["user_id"] = user_id
+    if api_key_id is not None:
+        where.append("api_key_id = :api_key_id")
+        parameters["api_key_id"] = api_key_id
 
     return list(
         (

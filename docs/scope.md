@@ -19,7 +19,7 @@ another way, the last section says so and why.
 | Single sign-on | Built: OpenID Connect, with groups to roles. SAML through a provider that speaks both, such as Keycloak |
 | Two-factor sign-in | Through single sign-on. For local accounts: later |
 | Passwords | Partly. The first one is made for you, and you cannot change it yourself yet |
-| Audit trail | Built, with an API and a feed. No page yet |
+| Audit trail | Built, with an API and a feed that also has what was refused. No page yet |
 
 ## Projects and tests
 

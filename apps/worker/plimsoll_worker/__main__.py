@@ -31,8 +31,6 @@ from plimsoll_api.messaging import (
     METRICS_INGESTION,
     POOL_PROBES,
     RUNS_EXECUTION,
-    WEBHOOK_DELIVERIES,
-    WEBHOOK_GROUP,
     WORKER_GROUP,
     Delivery,
     RedisStreamBus,
@@ -104,7 +102,7 @@ from plimsoll_worker.safety import (
 )
 from plimsoll_worker.schedules import start_due
 from plimsoll_worker.serving import serve
-from plimsoll_worker.webhooks import deliver as deliver_event
+from plimsoll_worker.webhooks import deliver_due
 
 TICK_SECONDS = 2
 # The probe consumer's own block. The API waits five seconds for an answer, so
@@ -122,6 +120,7 @@ SHUTDOWN_GRACE_SECONDS = 20
 EXPORT_INTERVAL_SECONDS = 5
 NOTIFY_INTERVAL_SECONDS = 5
 SCHEDULE_INTERVAL_SECONDS = 5
+WEBHOOK_INTERVAL_SECONDS = 1
 MAINTENANCE_INTERVAL_SECONDS = 3600
 # Short and flat: the broker is on the same private network, and the useful
 # behaviour is to be waiting when it returns rather than to have backed off.
@@ -727,6 +726,15 @@ class Orchestrator:
                 sla_result=outcome,
                 degraded=degraded or missing > 0,
             )
+            if moved is not None:
+                await announce_run(session, org_id=org_id, run_id=run.id, event=RUN_COMPLETED)
+                if outcome == "FAIL":
+                    # A separate event, because a breach is the thing a pipeline
+                    # gates on and a completion is not. A run can complete and still
+                    # fail its thresholds -- that is the point of having them.
+                    await announce_run(
+                        session, org_id=org_id, run_id=run.id, event=RUN_SLA_BREACHED
+                    )
         if moved is None:
             # Cancelled in the meantime. That ending stands, and has already
             # been announced by whoever decided it.
@@ -734,24 +742,6 @@ class Orchestrator:
         incomplete = degraded or missing > 0
         ended = {"PASS": "passed", "WARNING": "warning"}.get(outcome, "failed")
         RUNS_ENDED.labels(outcome="incomplete" if incomplete else ended).inc()
-        await announce_run(
-            org_id=org_id,
-            run_id=run.id,
-            project_id=run.project_id,
-            event=RUN_COMPLETED,
-            detail={"status": str(RunStatus.COMPLETED), "slaResult": outcome},
-        )
-        if outcome == "FAIL":
-            # A separate event, because a breach is the thing a pipeline gates
-            # on and a completion is not. A run can complete and still fail its
-            # thresholds -- that is the whole point of having them.
-            await announce_run(
-                org_id=org_id,
-                run_id=run.id,
-                project_id=run.project_id,
-                event=RUN_SLA_BREACHED,
-                detail={"detail": detail},
-            )
         return True
 
     async def _fail(self, run: sa.Row[Any], org_id: uuid.UUID, reason: str) -> None:
@@ -768,15 +758,10 @@ class Orchestrator:
                     "reason": reason,
                 },
             )
+            if moved is not None:
+                await announce_run(session, org_id=org_id, run_id=run.id, event=RUN_FAILED)
         if moved is not None:
             RUNS_ENDED.labels(outcome="could_not_run").inc()
-            await announce_run(
-                org_id=org_id,
-                run_id=run.id,
-                project_id=run.project_id,
-                event=RUN_FAILED,
-                detail={"status": str(RunStatus.FAILED), "reason": reason},
-            )
 
 
 def _stopped_rule(run: sa.Row[Any], stopped: dict[str, int]) -> dict[str, Any]:
@@ -947,25 +932,18 @@ async def _serve_probes(
             await bus.acknowledge(POOL_PROBES, WORKER_GROUP, delivery)
 
 
-async def _deliver_webhooks(bus: RedisStreamBus, consumer: str, stopping: asyncio.Event) -> None:
-    """Send events onward, on its own task.
-
-    Somebody else's server answering at somebody else's pace, so it gets a
-    task of its own rather than a place in a queue that also carries runs.
-    Every delivery is acknowledged whatever the outcome: retries and the
-    decision to give up belong to the delivery itself, and a message left
-    unacknowledged would be redelivered on top of them.
-    """
-    while not stopping.is_set():
-        deliveries = await bus.read(
-            WEBHOOK_DELIVERIES, WEBHOOK_GROUP, consumer, count=20, block_ms=1000
-        )
-        for delivery in deliveries:
-            try:
-                await deliver_event(delivery.payload)
-            except Exception:
-                logger.exception("delivering %s failed", delivery.payload.get("event"))
-            await bus.acknowledge(WEBHOOK_DELIVERIES, WEBHOOK_GROUP, delivery)
+async def _deliver_webhooks(stopping: asyncio.Event) -> None:
+    """Send events onward, on its own task: somebody else's server answers at
+    somebody else's pace."""
+    working: set[asyncio.Task[None]] = set()
+    try:
+        while not stopping.is_set():
+            await deliver_due(working)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stopping.wait(), timeout=WEBHOOK_INTERVAL_SECONDS)
+    finally:
+        if working:
+            await asyncio.wait(working, timeout=SHUTDOWN_GRACE_SECONDS - 5)
 
 
 async def _export_results(stopping: asyncio.Event) -> None:
@@ -1229,7 +1207,6 @@ async def main() -> None:
     await bus.ensure_group(RUNS_EXECUTION, WORKER_GROUP)
     await bus.ensure_group(POOL_PROBES, WORKER_GROUP)
     await bus.ensure_group(METRICS_INGESTION, METRICS_GROUP)
-    await bus.ensure_group(WEBHOOK_DELIVERIES, WEBHOOK_GROUP)
     orchestrator = Orchestrator()
     consumer = f"worker-{socket.gethostname()}"
     # SIGTERM is how an orchestrator asks a process to stop, and how a
@@ -1261,9 +1238,7 @@ async def main() -> None:
             "probes", stopping, lambda: _serve_probes(bus, orchestrator, consumer, stopping)
         ),
         _survive_the_broker("metrics", stopping, lambda: _ingest_metrics(bus, consumer, stopping)),
-        _survive_the_broker(
-            "webhooks", stopping, lambda: _deliver_webhooks(bus, consumer, stopping)
-        ),
+        _survive_the_broker("webhooks", stopping, lambda: _deliver_webhooks(stopping)),
         _survive_the_broker("exports", stopping, lambda: _export_results(stopping)),
         _survive_the_broker("notifications", stopping, lambda: _notify(stopping)),
         _survive_the_broker("schedules", stopping, lambda: _start_schedules(stopping)),

@@ -19,6 +19,10 @@ tests:
       - { series: 'plimsoll_auth_failures_total{reason="password"}', values: "0+1x60" }
       - { series: 'plimsoll_auth_failures_total{reason="replayed"}', values: "0x60" }
       - { series: 'plimsoll_worker_failures_total{stage="metrics"}', values: "0 1x59" }
+      # A receiver that was restarted, and one that takes what it is sent.
+      - { series: 'plimsoll_webhook_attempts_total{outcome="unreachable"}', values: "0 2x59" }
+      - { series: 'plimsoll_webhook_attempts_total{outcome="delivered"}', values: "0+5x60" }
+      - { series: 'plimsoll_webhook_attempts_total{outcome="suspended"}', values: "0x60" }
     promql_expr_test:
       - { expr: 'count(ALERTS{alertstate="firing"}) or vector(0)', eval_time: 50m, exp_samples: [{ labels: "{}", value: 0 }] }
 
@@ -58,3 +62,13 @@ tests:
           - { labels: '{alertname="PlimsollApiSlow"}', value: 1 }
           - { labels: '{alertname="PlimsollSignInsRefused"}', value: 1 }
           - { labels: '{alertname="PlimsollSessionReplayed"}', value: 1 }
+
+  - name: A receiver that stays away, and then is given up on
+    interval: 1m
+    input_series:
+      - { series: 'plimsoll_worker_last_tick_timestamp{instance="a"}', values: "1+60x90" }
+      - { series: 'plimsoll_webhook_attempts_total{outcome="unreachable"}', values: "0+0.2x60 12x30" }
+      - { series: 'plimsoll_webhook_attempts_total{outcome="suspended"}', values: "0x60 1x30" }
+    promql_expr_test:
+      - { expr: 'sum by (alertname) (ALERTS{alertstate="firing"})', eval_time: 50m, exp_samples: [{ labels: '{alertname="PlimsollReceiverAway"}', value: 1 }] }
+      - { expr: 'sum by (alertname) (ALERTS{alertstate="firing"})', eval_time: 85m, exp_samples: [{ labels: '{alertname="PlimsollReceiverSuspended"}', value: 1 }] }

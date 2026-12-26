@@ -12,7 +12,10 @@ description: "Work as Plimsoll's SecOps: security events, alerts, audit trail an
 - A refusal is an event as much as a change: a failed sign-in, a throttled caller, a refused target, a replayed refresh token.
 - Log it, count it, and audit it when it has an organisation. Write the audit row in its own transaction if the request is about to be rolled back.
 - Never put an email, address, token or run id in a metric label. Say who by id, and for a key by the key's id.
-- `plimsoll_auth_failures_total{reason}` counts refused sign-ins, throttled ones and replayed sessions.
+- `services/security_events.py` is where a refusal is recorded, after the answer and apart from it: a sign-in must take as long for an account that exists as for one that does not. What belongs to no organisation is only counted.
+- What can be repeated at will makes one event for a stretch of time and a count for each, or whoever is refused fills the database.
+- `plimsoll_auth_failures_total{reason}` counts who did not get in, `plimsoll_refused_total{reason}` what somebody signed in did not get.
+- An event for a receiver is a row (`services/outgoing.py`), written in the transaction it is about. Never publish one to Redis. The worker sends them in order and forgets one only when the receiver has it.
 - An event nobody can receive is not detection. A new one gets a line in `docs/operations.md` saying what to do about it.
 
 ## Incidents

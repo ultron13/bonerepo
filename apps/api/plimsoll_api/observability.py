@@ -34,8 +34,23 @@ AUTH_FAILURES = Counter(
 )
 # Each there from the start, at nothing. A series that begins at one has not risen,
 # as far as an alert on its rise can tell.
-for _reason in ("password", "throttled", "replayed"):
+for _reason in ("password", "throttled", "replayed", "single_sign_on", "api_key"):
     AUTH_FAILURES.labels(reason=_reason)
+
+REFUSED = Counter(
+    "plimsoll_refused_total",
+    "What somebody signed in asked for and did not get, by reason.",
+    ["reason"],
+)
+for _reason in ("target", "rate"):
+    REFUSED.labels(reason=_reason)
+WEBHOOK_ATTEMPTS = Counter(
+    "plimsoll_webhook_attempts_total",
+    "Events offered to the receivers that asked for them, by what came of it.",
+    ["outcome"],
+)
+for _outcome in ("delivered", "unwanted", "unreachable", "suspended"):
+    WEBHOOK_ATTEMPTS.labels(outcome=_outcome)
 
 WORKER_TICKS = Counter(
     "plimsoll_worker_ticks_total",

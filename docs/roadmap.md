@@ -84,20 +84,17 @@ In 0.1.4:
 - [x] Schedules, that start one run for each of their times
 - [x] Copying a test, and results as CSV
 
+On `main`, for the next release:
+
+- [x] Security events: what was refused, who or which key, and a receiver that is away
+  misses nothing
+
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. Security events that can be seen** (SecOps, DevOps)
-*As a security team, we notice an attack, and see who did what.*
-
-- A failed sign-in, a throttled caller, a replayed session and a refused target each
-  make one event, one count, and no secret in either
-- What an API key did names the key
-- A receiver that is away for an hour misses nothing
-
-**2. Say when the generators were the limit** (performance)
+**1. Say when the generators were the limit** (performance)
 *As a release owner, I do not blame the application for a generator that was
 overloaded.*
 
@@ -105,27 +102,27 @@ overloaded.*
 - A healthy run at the same load is not affected
 - A generator whose clock is wrong is corrected or flagged
 
-**3. The steady part of a run** (performance)
+**2. The steady part of a run** (performance)
 *As a performance engineer, I judge the load I asked for and not the climb to it.*
 
 - Limits and baselines use what was measured after the ramp, and the page says so
 - Both figures are shown
 
-**4. Charts** (developer, performance)
+**3. Charts** (developer, performance)
 *As an engineer, I see when it went wrong, not only that it did.*
 
 - Response times, errors, throughput and active users over time, live and afterwards
 - Reloading during a run keeps what was already drawn
 - An eight-hour run opens in under three seconds
 
-**5. Data that is not shared by accident** (developer)
+**4. Data that is not shared by accident** (developer)
 *As a tester, every virtual user has its own account.*
 
 - A file split over three generators gives each different rows, and all of them
 - "Unique" refuses to start with fewer rows than users
 - A setting that is not supported is refused, never ignored
 
-**6. Load shapes** (developer, performance)
+**5. Load shapes** (developer, performance)
 *As a tester, I ask for fifty requests a second, or steps, or a spike.*
 
 - A target that stalls for ten seconds is still sent fifty a second, and the 99th

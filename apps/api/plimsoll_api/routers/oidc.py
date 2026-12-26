@@ -13,7 +13,7 @@ import json
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from plimsoll_api.config import get_settings
@@ -21,11 +21,13 @@ from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import AnonymousSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import get_bus
+from plimsoll_api.observability import AUTH_FAILURES
 from plimsoll_api.repositories import identity_providers as repo
 from plimsoll_api.security import oidc
 from plimsoll_api.security.oidc import OidcError
 from plimsoll_api.security.secrets import get_key_provider
-from plimsoll_api.services import audit
+from plimsoll_api.security.throttle import client_address
+from plimsoll_api.services import audit, security_events
 from plimsoll_api.services import oidc as service
 from plimsoll_api.services.refresh import issue_family
 from plimsoll_contracts.errors import ErrorCode
@@ -94,6 +96,7 @@ async def start(slug: str, session: AnonymousSession) -> RedirectResponse:
 
 @router.get("/callback")
 async def callback(
+    request: Request,
     response: Response,
     state: str = Query(...),
     code: str | None = Query(default=None),
@@ -158,6 +161,8 @@ async def callback(
                 session, org_id=org_id, identity=identity, provider=provider
             )
         except OidcError as exc:
+            AUTH_FAILURES.labels(reason="single_sign_on").inc()
+            security_events.later(security_events.sso_refused(org_id, client_address(request)))
             raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
 
         await audit.record_for_user(
@@ -168,6 +173,7 @@ async def callback(
             entity_type="user",
             entity_id=user_id,
             metadata={"issuer": provider.issuer, "subject": identity.subject},
+            address=client_address(request),
         )
         refresh = await issue_family(session, user_id, org_id)
 

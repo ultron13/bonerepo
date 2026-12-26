@@ -113,7 +113,7 @@ flowchart LR
     PG -->|"due"| SCH -->|"runs.execution"| REDIS
     REDIS -->|"runs.execution"| REC
     REDIS -->|"metrics.ingestion"| MET --> PG
-    REDIS -->|"webhooks.deliveries"| HOOK --> OUT3["Any signed receiver"]
+    PG -->|"waiting events"| HOOK --> OUT3["Any signed receiver"]
     REDIS -->|"pools.probe"| PRO
     REC --> GEN["generators"]
     PG -->|"stored windows"| EXP --> OUT1["InfluxDB"]

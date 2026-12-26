@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from plimsoll_api import storage
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import session_for_org
-from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
+from plimsoll_api.dependencies import CurrentPrincipal, TenantSession, within_rate
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import get_bus, run_channel
 from plimsoll_api.pagination import page_of, position_from
@@ -19,7 +19,6 @@ from plimsoll_api.reporting import report as reporting
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.permissions import Permission, requires
-from plimsoll_api.security.throttle import refuse_if_over_rate
 from plimsoll_api.services import baselines, idempotency, results, starting
 from plimsoll_api.services import runs as service
 from plimsoll_contracts.agent import Command
@@ -90,8 +89,8 @@ async def start_run(
     transactions rather than one long one.
     """
     ref = body.ref if body else None
-    await refuse_if_over_rate(
-        "runs", str(principal.organization_id), get_settings().runs_per_minute
+    await within_rate(
+        principal, "runs", str(principal.organization_id), get_settings().runs_per_minute
     )
 
     async def start() -> RunResponse:
@@ -329,7 +328,7 @@ async def get_run_report(
 ) -> Response:
     """One file about a finished run, for people who cannot sign in, or for a spreadsheet."""
     # Setting a page is seconds of work, and nobody needs many.
-    await refuse_if_over_rate("reports", str(principal.organization_id), REPORTS_PER_MINUTE)
+    await within_rate(principal, "reports", str(principal.organization_id), REPORTS_PER_MINUTE)
     async with session_for_org(principal.organization_id) as session:
         facts = await reporting.gather(session, run_id)
     if kind == "csv":

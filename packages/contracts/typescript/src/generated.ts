@@ -396,6 +396,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks/{webhook_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Webhook
+         * @description Once its receiver is mended. What happened while it was suspended is in the
+         *     audit log, and is not sent.
+         */
+        post: operations["resume_webhook_api_v1_webhooks__webhook_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/{webhook_id}": {
         parameters: {
             query?: never;
@@ -2584,6 +2605,14 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** Waiting */
+            waiting: number;
+            /** Lastsentat */
+            lastSentAt: string | null;
+            /** Failingsince */
+            failingSince: string | null;
+            /** Lasterror */
+            lastError: string | null;
         };
         /**
          * WebhookCreated
@@ -2603,6 +2632,14 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** Waiting */
+            waiting: number;
+            /** Lastsentat */
+            lastSentAt: string | null;
+            /** Failingsince */
+            failingSince: string | null;
+            /** Lasterror */
+            lastError: string | null;
             /** Secret */
             secret: string;
         };
@@ -2805,6 +2842,7 @@ export interface operations {
                 entityType?: string | null;
                 entityId?: string | null;
                 userId?: string | null;
+                apiKeyId?: string | null;
             };
             header?: never;
             path?: never;
@@ -3294,6 +3332,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebhookCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_webhook_api_v1_webhooks__webhook_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                webhook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
                 };
             };
             /** @description Validation Error */

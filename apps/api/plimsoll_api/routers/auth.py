@@ -17,6 +17,7 @@ from plimsoll_api.security.throttle import (
     refuse_if_throttled,
 )
 from plimsoll_api.security.tokens import issue_access_token
+from plimsoll_api.services import audit, security_events
 from plimsoll_api.services.auth import AuthenticationFailed, authenticate
 from plimsoll_api.services.refresh import RefreshRejected, organization_for, revoke, rotate
 from plimsoll_contracts.auth import LoginRequest, MeResponse, TokenResponse
@@ -57,12 +58,16 @@ async def login(
         await refuse_if_throttled(body.email, address)
     except PlimsollError:
         AUTH_FAILURES.labels(reason="throttled").inc()
+        security_events.later(security_events.sign_in_throttled(body.email, address))
         raise
     try:
-        access, refresh, ttl = await authenticate(session, body.email, body.password)
+        access, refresh, ttl = await authenticate(session, body.email, body.password, address)
     except AuthenticationFailed as exc:
         AUTH_FAILURES.labels(reason="password").inc()
         await record_failure(body.email, address)
+        security_events.later(
+            security_events.sign_in_refused(body.email, address, "auth.sign_in_refused")
+        )
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
     await record_success(body.email)
     _set_refresh_cookie(response, refresh)
@@ -71,6 +76,7 @@ async def login(
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh_tokens(
+    request: Request,
     response: Response,
     plimsoll_refresh: str | None = Cookie(default=None),
 ) -> TokenResponse:
@@ -96,6 +102,16 @@ async def refresh_tokens(
             if exc.replayed:
                 AUTH_FAILURES.labels(reason="replayed").inc()
                 logger.warning("a used session token was presented again; the session is ended")
+                # In this transaction, which is committed for the same reason: the
+                # session it ends and the record of why belong together.
+                await audit.record_unattributed(
+                    session,
+                    org_id=org_id,
+                    action="auth.session_replayed",
+                    entity_type="user",
+                    entity_id=exc.user_id,
+                    address=client_address(request),
+                )
         else:
             profile = await user_repo.get_profile(session, user_id)
     if rejected is not None:
@@ -120,7 +136,9 @@ async def refresh_tokens(
 
 
 @router.post("/logout", status_code=204)
-async def logout(response: Response, plimsoll_refresh: str | None = Cookie(default=None)) -> None:
+async def logout(
+    request: Request, response: Response, plimsoll_refresh: str | None = Cookie(default=None)
+) -> None:
     """Ends the session on the server, not only in this browser: a copied cookie
     has to stop working too. Repeating it is a no-op."""
     if plimsoll_refresh is not None:
@@ -128,7 +146,17 @@ async def logout(response: Response, plimsoll_refresh: str | None = Cookie(defau
             org_id = await organization_for(session, plimsoll_refresh)
         if org_id is not None:
             async with session_for_org(org_id) as session:
-                await revoke(session, plimsoll_refresh)
+                user_id = await revoke(session, plimsoll_refresh)
+                if user_id is not None:
+                    await audit.record_for_user(
+                        session,
+                        org_id=org_id,
+                        user_id=user_id,
+                        action="auth.signed_out",
+                        entity_type="user",
+                        entity_id=user_id,
+                        address=client_address(request),
+                    )
     response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
 
 

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -14,13 +17,20 @@ from plimsoll_api.middleware import (
 )
 from plimsoll_api.observability import measure
 from plimsoll_api.security.secrets import get_key_provider
+from plimsoll_api.services import security_events
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
 
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await security_events.finish()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Plimsoll",
         version=settings.version,
         # A map of the whole surface, served where it is useful and nowhere else.

@@ -9,6 +9,7 @@ from plimsoll_api.db.session import bind_session_to_org
 from plimsoll_api.repositories import users as user_repo
 from plimsoll_api.security.passwords import hash_password, verify_password_async
 from plimsoll_api.security.tokens import issue_access_token
+from plimsoll_api.services import audit
 from plimsoll_api.services.refresh import issue_family
 
 # A real hash of a value nobody knows. Verifying against it when the account
@@ -21,7 +22,9 @@ class AuthenticationFailed(Exception):
     """Credentials did not match, or the account is not active."""
 
 
-async def authenticate(session: AsyncSession, email: str, password: str) -> tuple[str, str, int]:
+async def authenticate(
+    session: AsyncSession, email: str, password: str, address: str
+) -> tuple[str, str, int]:
     """Returns (access_token, refresh_token, access_ttl_seconds).
 
     The session arrives unscoped, because no organisation is known until the
@@ -41,4 +44,13 @@ async def authenticate(session: AsyncSession, email: str, password: str) -> tupl
 
     access = issue_access_token(row.id, row.organization_id, row.org_role)
     refresh = await issue_family(session, row.id, row.organization_id)
+    await audit.record_for_user(
+        session,
+        org_id=row.organization_id,
+        user_id=row.id,
+        action="auth.signed_in",
+        entity_type="user",
+        entity_id=row.id,
+        address=address,
+    )
     return access, refresh, get_settings().access_token_ttl_seconds

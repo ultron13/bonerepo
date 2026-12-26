@@ -16,6 +16,8 @@ class RefreshRejected(Exception):
 
     # One that was good once and has been used: somebody has a copy.
     replayed = False
+    # Whose session that was.
+    user_id: uuid.UUID | None = None
 
 
 def _hash(raw: str) -> str:
@@ -40,9 +42,10 @@ async def issue_family(session: AsyncSession, user_id: uuid.UUID, org_id: uuid.U
     return raw
 
 
-async def revoke(session: AsyncSession, raw_token: str) -> None:
-    """Kill the whole family a token belongs to, live or already consumed."""
-    await repo.revoke_family_containing(session, _hash(raw_token))
+async def revoke(session: AsyncSession, raw_token: str) -> uuid.UUID | None:
+    """Kill the whole family a token belongs to, live or already consumed. Whose it
+    was, or nothing if it had ended already."""
+    return await repo.revoke_family_containing(session, _hash(raw_token))
 
 
 async def rotate(session: AsyncSession, raw_token: str) -> tuple[str | None, uuid.UUID, uuid.UUID]:
@@ -64,7 +67,7 @@ async def rotate(session: AsyncSession, raw_token: str) -> tuple[str | None, uui
         # Not the live token. If we have ever seen it, it is a replay: kill the family.
         ended = await repo.revoke_family_containing(session, token_hash)
         rejected = RefreshRejected("Unknown or already-consumed refresh token.")
-        rejected.replayed = ended
+        rejected.replayed, rejected.user_id = ended is not None, ended
         raise rejected
 
     if row.revoked_at is not None:

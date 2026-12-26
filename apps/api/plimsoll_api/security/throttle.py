@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+from typing import Any
 
 from fastapi import Request
 from redis.exceptions import RedisError
@@ -106,6 +107,13 @@ async def record_success(identifier: str) -> None:
     await get_bus().client.delete(_identifier_key(identifier))
 
 
+class OverRate(PlimsollError):
+    def __init__(self, first: bool, *said: Any, **more: Any) -> None:
+        super().__init__(*said, **more)
+        # The one that went over, of all that will in this minute.
+        self.first = first
+
+
 async def refuse_if_over_rate(bucket: str, subject: str, limit: int) -> None:
     """At most `limit` calls a minute for one caller.
 
@@ -123,7 +131,8 @@ async def refuse_if_over_rate(bucket: str, subject: str, limit: int) -> None:
         return
     if count > limit:
         wait = 60 - int(time.time()) % 60
-        raise PlimsollError(
+        raise OverRate(
+            count == limit + 1,
             ErrorCode.RATE_LIMITED,
             f"More than {limit} requests in a minute. Try again in {wait} seconds.",
             headers={"Retry-After": str(wait)},

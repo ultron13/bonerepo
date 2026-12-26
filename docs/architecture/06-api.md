@@ -334,11 +334,13 @@ refused if that does not arrive.
 GET    /webhooks
 POST   /webhooks
 DELETE /webhooks/{id}
+POST   /webhooks/{id}/resume
 ```
 
 A subscription names its target URL and the events it wants. The HMAC signing
 secret is shown once, at creation. To change it, subscribe again and delete the
-old one.
+old one. An event is kept until its receiver has it, for three days; see
+[operations](../operations.md#sending-events-to-a-siem).
 
 ## Idempotency
 
