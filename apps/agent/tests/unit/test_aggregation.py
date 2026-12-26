@@ -106,3 +106,23 @@ def test_the_most_users_at_once_leave_with_the_window() -> None:
     old, pay = sorted(folder.drain_all(), key=lambda window: window.transaction)
     assert (pay.users, pay.as_message()["users"]) == (9, "9")
     assert (old.users, old.as_message()["users"]) == (None, "")
+
+
+def test_it_knows_how_many_users_had_come_before_the_load_was_to_end() -> None:
+    folder = Folder(run_id="r", ordinal=0, duration_seconds=60)
+    for at, user, there in [(100.0, 1, 1), (130.0, 40, 12), (120.0, 25, 13), (161.0, 90, 3)]:
+        folder.record(
+            Sample(
+                at=at,
+                label="A",
+                elapsed=5,
+                success=True,
+                response_code="200",
+                message="OK",
+                users=there,
+                user=user,
+            )
+        )
+    # The one that came late was to have come in time.
+    assert folder.arrived == 40
+    assert folder.users == 3

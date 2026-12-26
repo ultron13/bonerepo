@@ -80,6 +80,14 @@ export interface Channel {
   createdAt: string;
 }
 
+/** So many new users a second, for so long. */
+export interface ArrivalStage {
+  seconds: number;
+  perSecond: number;
+  /** Climbs or falls to its rate over the whole stage. */
+  ramped: boolean;
+}
+
 export interface PerformanceTest {
   id: string;
   projectId: string;
@@ -95,6 +103,8 @@ export interface PerformanceTest {
     stopOnErrorsSeconds: number;
     /** Whether whoever starts a run may name the commit of the plan. */
     allowRunRef: boolean;
+    /** Load as a rate. Then virtualUsers is the most who may be there at once. */
+    arrivals: ArrivalStage[] | null;
   };
   plans: TestPlan[];
   slaRules: SlaRule[];

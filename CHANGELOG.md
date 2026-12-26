@@ -26,6 +26,9 @@ version may change an interface.
   keeps its charts when its measurements are past their retention.
 - **Data files are shared out** when the manifest asks: `partitioned` gives each generator
   rows of its own, and `unique` each virtual user. A test with too few rows does not start.
+- **Load as a rate**: new users who keep arriving, at a steady rate, in steps or in a spike.
+  A target that stalls is still sent all of it, so the stall is in the percentiles. The plan
+  needs an Open Model Thread Group. A run whose rate was not held is `INCONCLUSIVE`.
 
 ### Fixed
 - **A webhook receiver that was away for ten seconds was cut off**, and missed what
@@ -53,7 +56,9 @@ version may change an interface.
 - **A manifest is now read at every start, and what it says must be known.** A misspelt
   setting, a declared file that is not there, or a promise about data that cannot be kept
   stops a test that ran before. Validate your tests after the upgrade.
-- A test that shares out data needs the new generator image, and is refused with an older one.
+- A test that shares out data, or asks for a rate, needs the new generator image, and is
+  refused with an older one.
+- A plan's property called `schedule` is now Plimsoll's to set, as `threads` is.
 
 ## 0.1.4 (2026-12-26)
 

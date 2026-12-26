@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from plimsoll_contracts.arrivals import ArrivalStage
 from plimsoll_contracts.data import SharedOut
 
 # One number, because the two sides have to agree on it. After this long without
@@ -19,6 +20,8 @@ from plimsoll_contracts.data import SharedOut
 CONTROL_LOST_SECONDS = 60
 # In `Register.supports`: shares out data files.
 SHARES_DATA = "shares-data"
+# Hands its engine a rate of arrivals, and holds the most who may be under way.
+SENDS_ARRIVALS = "sends-arrivals"
 
 
 class AgentState(StrEnum):
@@ -78,6 +81,10 @@ class GeneratorHealth(BaseModel):
     clock_moved: _Share = 0
     # When its first request began, on the control plane's clock.
     first_request: _Moment | None = None
+    # Of a rate: how many users were to arrive, and how many did in time. Nought where no
+    # rate was asked for, or the run did not get to its end.
+    arrivals_planned: int = Field(default=0, ge=0)
+    arrivals_made: int = Field(default=0, ge=0)
 
 
 class StateReport(BaseModel):
@@ -121,6 +128,8 @@ class Registered(BaseModel):
     generators: int = 1
     first_user: int = Field(default=0, serialization_alias="firstUser")
     total_users: int = Field(default=0, serialization_alias="totalUsers")
+    # What this generator sends of the whole, when a rate was asked for.
+    arrivals: list[ArrivalStage] = Field(default_factory=list)
     # What time it is here.
     server_time: float | None = Field(default=None, serialization_alias="serverTime")
 

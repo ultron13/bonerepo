@@ -93,7 +93,8 @@ lifecycle:
    exactly the two things that drift apart, and the drift favours the attacker.
    The check rejects and the generator exits; it never warns.
 5. **Run JMeter** headless:
-   `jmeter -n -t <plan>.jmx -l results.jtl -Jthreads=<n> -Jrampup=<s> -Jduration=<s>`
+   `jmeter -n -t <plan>.jmx -l results.jtl -Jthreads=<n> -Jrampup=<s> -Jduration=<s>`,
+   and `-Jschedule=…` when users arrive at a rate.
    Workload parameters are passed as properties; the plan is never rewritten.
 6. **Stream measurements** — tail the JTL sample stream, fold into HDR
    histograms, ship sketches. See [the metrics pipeline](03-metrics-pipeline.md).
@@ -116,8 +117,7 @@ plane. Generators in a locked-down network never need inbound connectivity.
 A performance test combines plans, workload, duration, ramp, generators,
 thresholds, and environment.
 
-Supported at v0.1: **virtual users** and **percentage split**. Throughput and
-arrival-rate models come later.
+Load is a **number of virtual users**, or **new users at a rate**.
 
 ```
 Total: 5,000 VUs          Login      10%    500
@@ -135,10 +135,36 @@ silently normalising.
 Even is the default. The remainder from an uneven division is distributed one
 VU at a time to the earliest generators, so totals always reconcile exactly.
 
-**Ramp profiles.** Linear ramp-up and ramp-down are stock JMeter Thread Group
-behaviour and ship at v0.1. Step, spike, and custom profiles require the
-`jpgc-casutg` Custom Thread Groups plugin, and are marked plugin-dependent
-rather than pretended to be universal.
+**A number of users** has a linear ramp-up. Each waits for its answer before it asks again,
+so a target that stalls is sent less just then.
+
+**New users at a rate** keep arriving whatever the target does
+([ADR-0012](../adr/0012-load-as-a-rate.md)). The workload has stages:
+
+```json
+"virtualUsers": 1000,
+"durationSeconds": 330,
+"arrivals": [
+  { "perSecond": 50,  "seconds": 60,  "ramped": true },
+  { "perSecond": 50,  "seconds": 180 },
+  { "perSecond": 200, "seconds": 30 },
+  { "perSecond": 50,  "seconds": 60 }
+]
+```
+
+- `ramped` climbs or falls to the rate over the whole stage, from the one before it and at
+  first from nothing. Without it the rate is there at once. So steps are stages one after
+  another, a spike is a short high one, and a ramp-down ends at 0.
+- The stages must take `durationSeconds` together. `rampUpSeconds` follows from them.
+- One arrival goes through the plan once. With one request in the plan that is a rate of
+  requests.
+- `virtualUsers` is the most who may be under way at once, in all. Each generator has its
+  part of it and sends the same part of the rate. One that has more than its part stops, and
+  the run fails: "more users were under way at once than the test allows". Leave room for a
+  stall: 50 a second for ten seconds is 500 users.
+- The plan needs an [Open Model Thread Group](07-script-repos.md#a-plan-for-a-rate).
+- After the last arrival the run waits 15 seconds for whoever is still under way.
+- A generator from before this is refused: it would run the plan without a schedule.
 
 Think time maps to JMeter Timers; pacing maps to Constant Throughput Timer;
 parameterisation maps to CSV Data Set Config; transactions map to Transaction

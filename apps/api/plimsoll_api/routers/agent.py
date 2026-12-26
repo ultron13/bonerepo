@@ -21,7 +21,9 @@ from plimsoll_api.messaging import ERRORS_KIND, METRICS_INGESTION, get_bus, run_
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.tokens import AgentClaims, TokenError, decode_agent_token
 from plimsoll_api.services import credentials
+from plimsoll_contracts import arrivals
 from plimsoll_contracts.agent import (
+    SENDS_ARRIVALS,
     SHARES_DATA,
     Accepted,
     AgentState,
@@ -36,15 +38,13 @@ from plimsoll_contracts.agent import (
     Registered,
     StateReport,
 )
+from plimsoll_contracts.arrivals import ArrivalStage
 from plimsoll_contracts.runs import GeneratorStatus, RunStatus
 
 router = APIRouter()
 
 MAX_REASON = 2000
-TOO_OLD = (
-    "This generator image is too old to share out data files. Point the pool at the image of "
-    "this version."
-)
+TOO_OLD = "This generator image is too old to {what}. Point the pool at the image of this version."
 
 logger = logging.getLogger(__name__)
 
@@ -130,11 +130,24 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                 workload = snapshot["workload"]
                 plan = snapshot["plans"][0]
                 shared_out = plan.get("sharedOut") or []
-                if shared_out and SHARES_DATA not in (raw.get("supports") or []):
+                stages = [
+                    ArrivalStage.model_validate(stage) for stage in workload.get("arrivals") or []
+                ]
+                supports = raw.get("supports") or []
+                lacks = None
+                if shared_out and SHARES_DATA not in supports:
                     # It would read the whole file and say nothing.
+                    lacks = TOO_OLD.format(what="share out data files")
+                elif stages and SENDS_ARRIVALS not in supports:
+                    lacks = TOO_OLD.format(what="send a rate of new users")
+                if lacks:
                     async with session_for_org(claims.organization_id) as session:
                         await repo.report_from_agent(
-                            session, claims.run_id, claims.ordinal, AgentState.FAILED, TOO_OLD
+                            session,
+                            claims.run_id,
+                            claims.ordinal,
+                            AgentState.FAILED,
+                            TOO_OLD.format(what=lacks),
                         )
                     await websocket.close(code=4404)
                     return
@@ -155,6 +168,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                     storage.bundle_key(claims.run_id),
                     seconds=int(workload["durationSeconds"]) + 600,
                 )
+                total_users = sum(g.assigned_users for g in generators)
                 await websocket.send_text(
                     Registered(
                         desired_state=run.status,
@@ -175,7 +189,8 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         first_user=sum(
                             g.assigned_users for g in generators if g.ordinal < claims.ordinal
                         ),
-                        total_users=sum(g.assigned_users for g in generators),
+                        total_users=total_users,
+                        arrivals=arrivals.part(stages, mine.assigned_users / total_users),
                         server_time=time.time(),
                     ).model_dump_json(by_alias=True)
                 )

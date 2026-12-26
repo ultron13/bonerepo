@@ -45,6 +45,25 @@ for WAY in partitioned unique sharded; do
     git commit --quiet -am "Accounts that are $WAY"
     git checkout --quiet main
 done
+
+# New users at a rate, each asking once for a page that stalls for ten seconds of thirty.
+git checkout --quiet -b arrivals
+cat > /tmp/visitors.xml <<'XML'
+      <org.apache.jmeter.threads.openmodel.OpenModelThreadGroup guiclass="org.apache.jmeter.threads.openmodel.gui.OpenModelThreadGroupGui" testclass="org.apache.jmeter.threads.openmodel.OpenModelThreadGroup" testname="Visitors" enabled="true">
+        <elementProp name="ThreadGroup.main_controller" elementType="org.apache.jmeter.threads.openmodel.OpenModelThreadGroupController"/>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <stringProp name="OpenModelThreadGroup.schedule">${__P(schedule)}</stringProp>
+        <stringProp name="OpenModelThreadGroup.random_seed"></stringProp>
+      </org.apache.jmeter.threads.openmodel.OpenModelThreadGroup>
+XML
+sed -i '/<\/ThreadGroup>/r /tmp/visitors.xml
+    /<ThreadGroup /,/<\/ThreadGroup>/d
+    s|>/browse<|>/stalls<|
+    /<HTTPSamplerProxy .*testname="Checkout"/s|enabled="true"|enabled="false"|
+    s|\(testname="Think time" enabled=\)"true"|\1"false"|' perf/checkout.jmx
+git commit --quiet -am "New users at a rate"
+git checkout --quiet main
+
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -53,7 +72,7 @@ for VISIBILITY in public private; do
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
     git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
-        data/partitioned data/unique data/sharded
+        data/partitioned data/unique data/sharded arrivals
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true

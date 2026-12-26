@@ -44,7 +44,7 @@
 
 <h2>What was tested</h2>
 <dl>
-  <dt>Load</dt><dd>{{ users }} virtual users for {{ duration }}, all there after {{ ramp }}</dd>
+  <dt>Load</dt><dd>{% if arrivals %}New users at {{ arrivals }} for {{ duration }}, at most {{ users }} at once{% else %}{{ users }} virtual users for {{ duration }}, all there after {{ ramp }}{% endif %}</dd>
   <dt>It took</dt><dd>{{ took }}, from {{ generators }} generator{{ '' if generators == 1 else 's' }}</dd>
   {% if targets %}
   <dt>Against</dt><dd>{{ targets|join(', ') }}</dd>
