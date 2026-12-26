@@ -54,12 +54,12 @@ from plimsoll_api.repositories import pools as pools_repo
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.tokens import issue_agent_token
-from plimsoll_api.services import baselines, script_repos
+from plimsoll_api.services import baselines, capacity, script_repos
 from plimsoll_api.services import results as results_service
 from plimsoll_api.services.comparison import Side
-from plimsoll_api.services.sla import RuleOutcome, SlaResult, evaluate
+from plimsoll_api.services.sla import RuleOutcome, SlaResult, Verdict, evaluate
 from plimsoll_api.storage import bundle_key, clear_expired, ensure_bucket, presign_get
-from plimsoll_contracts.agent import Command
+from plimsoll_contracts.agent import Command, GeneratorHealth
 from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.metrics import percentile
 from plimsoll_contracts.performance_tests import SlaRuleSpec
@@ -603,10 +603,21 @@ class Orchestrator:
         ]
         async with session_for_org(org_id) as session:
             measured = await results_service.measured(session, run.id)
-        return (
-            evaluate(rules, measured.results, degraded=degraded, missing_samples=missing_samples),
-            measured,
+            generators = await repo.generators_for(session, run.id)
+        verdict = evaluate(
+            rules,
+            measured.results,
+            degraded=degraded,
+            missing_samples=missing_samples,
+            doubts=capacity.doubts(
+                [
+                    (row.ordinal, GeneratorHealth.model_validate(row.health))
+                    for row in generators
+                    if row.health is not None
+                ]
+            ),
         )
+        return verdict, measured
 
     async def _hold_against_baseline(
         self, run: sa.Row[Any], org_id: uuid.UUID, measured: Side
@@ -701,9 +712,12 @@ class Orchestrator:
                 summary[results_service.KEPT_COMPARISON] = comparison.model_dump(mode="json")
             if gate is not None:
                 summary["sla"]["rules"].append(gate)
-                if gate["verdict"] != "PASS":
+                if gate["verdict"] != "PASS" and verdict.outcome is not Verdict.INCONCLUSIVE:
                     outcome = "FAIL"
 
+        # One whose generators were the limit is no more to be built on than one that
+        # lost some of them.
+        degraded = degraded or outcome == Verdict.INCONCLUSIVE.name
         self._judging_failures.pop(run.id, None)
         self._waiting_since.pop(run.id, None)
         if missing:
@@ -739,9 +753,14 @@ class Orchestrator:
             # Cancelled in the meantime. That ending stands, and has already
             # been announced by whoever decided it.
             return True
-        incomplete = degraded or missing > 0
-        ended = {"PASS": "passed", "WARNING": "warning"}.get(outcome, "failed")
-        RUNS_ENDED.labels(outcome="incomplete" if incomplete else ended).inc()
+        ended = {
+            "PASS": "passed",
+            "WARNING": "warning",
+            "INCONCLUSIVE": "generators_were_the_limit",
+        }.get(outcome, "failed")
+        if outcome != "INCONCLUSIVE" and (degraded or missing > 0):
+            ended = "incomplete"
+        RUNS_ENDED.labels(outcome=ended).inc()
         return True
 
     async def _fail(self, run: sa.Row[Any], org_id: uuid.UUID, reason: str) -> None:

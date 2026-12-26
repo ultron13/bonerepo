@@ -40,7 +40,7 @@ cancels the run, and exits 3.
 | 1 | A limit was broken, the run was worse than its [baseline](architecture/03-metrics-pipeline.md#baselines-and-comparison), or the run was stopped early because the service kept failing | Whoever made the release |
 | 2 | The command was used wrongly | Whoever wrote the pipeline |
 | 3 | The test could not run: refused before it started, or failed on the way | Whoever owns the test |
-| 4 | Inconclusive: it ran, or may have, and proved nothing. Generators were lost, a limit had no data, it was cancelled, or the wait ran out | Whoever owns the test |
+| 4 | Inconclusive: it ran, or may have, and proved nothing. Generators were lost or were [short of processor](adr/0011-when-the-generator-was-the-limit.md), a limit had no data, it was cancelled, or the wait ran out | Whoever owns the test |
 
 They are separate because a slow release and a broken test need different people.
 A test **with no limits passes** whenever it completes, and the output says so,

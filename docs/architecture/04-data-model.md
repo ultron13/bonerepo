@@ -283,6 +283,8 @@ CREATE TABLE run_generators (
     last_heartbeat  TIMESTAMPTZ,
     started_at      TIMESTAMPTZ,
     ended_at        TIMESTAMPTZ,
+    samples_measured BIGINT,               -- what is stored is held against it
+    health          JSONB,                 -- short of processor? a wrong clock?
     UNIQUE (run_id, ordinal)
 );
 ```

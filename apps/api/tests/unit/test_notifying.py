@@ -68,6 +68,15 @@ def test_how_it_ended_in_words(run: dict[str, Any], words: str, problem: bool) -
     assert said.problem is problem
 
 
+def test_a_run_whose_generators_were_the_limit_blames_no_limit() -> None:
+    summary = _rules(1)
+    summary["sla"]["detail"] = "Too little processor: generator 1."
+    said = _said(sla_result="INCONCLUSIVE", degraded=True, summary=summary)
+    assert said.title.endswith("proved nothing")
+    assert said.body.startswith("Too little processor: generator 1.")
+    assert said.problem
+
+
 def test_a_name_cannot_write_a_message_of_its_own() -> None:
     said = message.about(_run(), test="Shop\n\n<!channel> all clear", project="P", link="l")
     assert "\n" not in said.title

@@ -29,6 +29,8 @@ class Verdict(IntEnum):
     SKIPPED = 1
     WARNING = 2
     FAIL = 3
+    # Not worse than a failure: no answer at all, whatever the rules say.
+    INCONCLUSIVE = 4
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,7 @@ def evaluate(
     *,
     degraded: bool,
     missing_samples: int = 0,
+    doubts: str = "",
 ) -> SlaResult:
     outcomes: list[RuleOutcome] = []
     unmeasured = Verdict.PASS
@@ -196,5 +199,11 @@ def evaluate(
             )
         )
         outcome = max(outcome, Verdict.WARNING)
+
+    if doubts:
+        # Broken or kept, a limit was held against the generator as much as against the
+        # target. The rules keep what they found, for whoever looks into it.
+        detail = " ".join(filter(None, [doubts, detail]))
+        outcome = Verdict.INCONCLUSIVE
 
     return SlaResult(outcome=outcome, detail=detail, rules=outcomes)

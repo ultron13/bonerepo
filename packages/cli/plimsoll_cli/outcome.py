@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from typing import Any
 
@@ -52,6 +52,16 @@ def judge(run: dict[str, Any]) -> Outcome:
     ]
     said = sla.get("detail") or ""
     result = run.get("slaResult")
+
+    if result == "INCONCLUSIVE":
+        # Before the limits: one that looks broken may be the generator's doing.
+        unjudged = [
+            replace(rule, verdict="SKIPPED", detail=f"Not judged. {rule.detail}")
+            if rule.verdict == "FAIL"
+            else rule
+            for rule in rules
+        ]
+        return Outcome(Exit.INCONCLUSIVE, said or "The run proved nothing.", unjudged)
 
     broken = [rule for rule in rules if rule.verdict == "FAIL"]
     if broken:

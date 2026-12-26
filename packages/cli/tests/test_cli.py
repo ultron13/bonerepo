@@ -190,6 +190,11 @@ def invoke(monkeypatch: pytest.MonkeyPatch) -> Callable[..., int]:
         (_run(sla_result="WARNING", summary=_rules("PASS"), degraded=True), Exit.INCONCLUSIVE),
         (_run(sla_result=None), Exit.INCONCLUSIVE),
         (_run(sla_result="SOMETHING_NEW"), Exit.INCONCLUSIVE),
+        # The generators were the limit. Whose slowness that was nobody can say.
+        (
+            _run(sla_result="INCONCLUSIVE", summary=_rules("FAIL"), degraded=True),
+            Exit.INCONCLUSIVE,
+        ),
         (_run("CANCELLED", sla_result=None, summary=None), Exit.INCONCLUSIVE),
         (_run("FAILED", sla_result=None, summary={"reason": "no disk"}), Exit.COULD_NOT_RUN),
         (_run("FAILED", sla_result=None, summary=None), Exit.COULD_NOT_RUN),
@@ -197,6 +202,14 @@ def invoke(monkeypatch: pytest.MonkeyPatch) -> Callable[..., int]:
 )
 def test_each_ending_has_its_own_exit_code(run: dict[str, Any], code: Exit) -> None:
     assert judge(run).code is code
+
+
+def test_a_limit_that_the_generators_broke_is_not_a_failure_in_the_report() -> None:
+    summary = _rules("PASS", "FAIL", detail="Too little processor: generator 1.")
+    outcome = judge(_run(sla_result="INCONCLUSIVE", summary=summary, degraded=True))
+    assert outcome.reason == "Too little processor: generator 1."
+    totals = ElementTree.fromstring(render("Checkout", outcome, None)).attrib  # noqa: S314
+    assert (totals["failures"], totals["errors"], totals["skipped"]) == ("0", "1", "1")
 
 
 def test_the_reason_a_run_failed_is_passed_on() -> None:

@@ -24,10 +24,12 @@ from typing import Any, Self
 
 import websockets
 
+from plimsoll_agent.clock import Clock
 from plimsoll_contracts.agent import (
     CONTROL_LOST_SECONDS,
     AgentState,
     Command,
+    GeneratorHealth,
     Heartbeat,
     Register,
 )
@@ -65,6 +67,7 @@ class Link:
         self._drained = asyncio.Event()
         self._drained.set()
         self._last_contact = time.monotonic()
+        self.clock = Clock()
         self._tasks: list[asyncio.Task[None]] = []
         self.command = Command.WAIT
         self.changed = asyncio.Event()
@@ -92,10 +95,20 @@ class Link:
         return await asyncio.wait_for(asyncio.shield(self._registered), within)
 
     async def report(
-        self, state: AgentState, reason: str | None = None, samples: int | None = None
+        self,
+        state: AgentState,
+        reason: str | None = None,
+        samples: int | None = None,
+        health: GeneratorHealth | None = None,
     ) -> None:
         await self.send(
-            {"type": "state", "state": state.value, "reason": reason, "samples": samples}
+            {
+                "type": "state",
+                "state": state.value,
+                "reason": reason,
+                "samples": samples,
+                "health": health.model_dump() if health else None,
+            }
         )
 
     async def send(self, frame: dict[str, Any]) -> None:
@@ -145,7 +158,7 @@ class Link:
     async def _heartbeat(self) -> None:
         while True:
             await asyncio.sleep(HEARTBEAT_SECONDS)
-            await self._transmit(Heartbeat().model_dump())
+            await self._transmit(Heartbeat(sent=time.monotonic()).model_dump())
             if time.monotonic() - self._last_contact > CONTROL_LOST_SECONDS:
                 logger.error("no contact with the control plane; ending the load")
                 self._end()
@@ -165,10 +178,12 @@ class Link:
                     ping_interval=20,
                     max_size=8 * 1_048_576,
                 ) as socket:
+                    asked = time.monotonic()
                     await socket.send(
                         Register(ordinal=self._ordinal, version=VERSION).model_dump_json()
                     )
-                    self._handle(json.loads(await asyncio.wait_for(socket.recv(), 60)))
+                    answer = json.loads(await asyncio.wait_for(socket.recv(), 60))
+                    self._handle({"sent": asked, **answer})
                     self._socket = socket
                     for frame in list(self._outbox.values()):
                         await self._transmit(frame)
@@ -187,6 +202,10 @@ class Link:
 
     def _handle(self, message: dict[str, Any]) -> None:
         self._last_contact = time.monotonic()
+        if message.get("serverTime") is not None and message.get("sent") is not None:
+            self.clock.heard(
+                float(message["serverTime"]), time.monotonic() - float(message["sent"])
+            )
         kind = message.get("type")
         if kind == "registered" and not self._registered.done():
             self._registered.set_result(message)

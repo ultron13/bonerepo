@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -24,6 +25,7 @@ class ControlPlane:
         self.connections = 0
         self.acknowledge = True
         self.command = "WAIT"
+        self.ahead = 3600.0
         self.refuse: int | None = None
         self.sockets: list[websockets.ServerConnection] = []
 
@@ -37,9 +39,22 @@ class ControlPlane:
             frame = json.loads(raw)
             self.frames.append(frame)
             if frame["type"] == "register":
-                await socket.send(json.dumps({**REGISTERED, "command": self.command}))
+                await socket.send(
+                    json.dumps(
+                        {**REGISTERED, "command": self.command, "serverTime": time.time() + 3600}
+                    )
+                )
             elif frame["type"] == "heartbeat":
-                await socket.send(json.dumps({"type": "heartbeat_ack", "command": self.command}))
+                await socket.send(
+                    json.dumps(
+                        {
+                            "type": "heartbeat_ack",
+                            "command": self.command,
+                            "sent": frame["sent"],
+                            "serverTime": time.time() + self.ahead,
+                        }
+                    )
+                )
             elif frame.get("seq") and self.acknowledge:
                 await socket.send(json.dumps({"type": "accepted", "seq": frame["seq"]}))
 
@@ -150,3 +165,17 @@ async def test_an_outage_cannot_fill_the_generators_memory(monkeypatch: pytest.M
     assert len(link._outbox) == 10
     # Live detail goes; where the generator has got to does not.
     assert next(frame["type"] for frame in link._outbox.values()) == "state"
+
+
+async def test_it_learns_what_time_the_control_plane_has(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(channel, "HEARTBEAT_SECONDS", 0.05)
+    plane = ControlPlane()
+    async with _linked(plane) as link:
+        await link.registration()
+        link.clock.settle()
+        assert link.clock.correction == pytest.approx(3600, abs=1)
+        await asyncio.sleep(0.2)
+        assert link.clock.report()["clock_moved"] < 1
+        plane.ahead = 3700
+        await _until(lambda: link.clock.report()["clock_moved"] > 90)
+        assert link.clock.correction == pytest.approx(3600, abs=1)

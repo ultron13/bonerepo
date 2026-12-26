@@ -224,9 +224,9 @@ sequenceDiagram
         A->>W: to be merged and stored
     end
     X->>S: raw results and logs
-    X->>A: COMPLETED, and how many samples it measured
+    X->>A: how many samples it measured, whether it<br/>was short of processor, and COMPLETED
     W->>W: is everything here? then judge
-    Note over W: Verdict: limits, baseline, nothing missing
+    Note over W: Verdict: generators fit, nothing missing,<br/>limits, baseline
     W-->>P: notification, webhook, exported results
 ```
 

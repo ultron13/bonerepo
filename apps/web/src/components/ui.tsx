@@ -17,6 +17,7 @@ const VERDICT_STYLE: Record<string, string> = {
   PASS: "border-pass/40 bg-pass/10 text-pass",
   COMPLETED: "border-pass/40 bg-pass/10 text-pass",
   WARNING: "border-warn/40 bg-warn/10 text-warn",
+  INCONCLUSIVE: "border-warn/40 bg-warn/10 text-warn",
   SKIPPED: "border-line bg-line/40 text-muted",
   FAIL: "border-fail/40 bg-fail/10 text-fail",
   FAILED: "border-fail/40 bg-fail/10 text-fail",

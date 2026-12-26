@@ -21,7 +21,7 @@ from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.permissions import Permission, requires
 from plimsoll_api.services import baselines, idempotency, results, starting
 from plimsoll_api.services import runs as service
-from plimsoll_contracts.agent import Command
+from plimsoll_contracts.agent import Command, GeneratorHealth
 from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
@@ -152,6 +152,17 @@ async def get_run(run_id: uuid.UUID, session: TenantSession) -> RunResponse:
     return response
 
 
+def _health(said: dict[str, Any] | None) -> dict[str, float]:
+    if said is None:
+        return {}
+    health = GeneratorHealth.model_validate(said)
+    return {
+        "watched_seconds": round(health.watched_seconds, 1),
+        "starved_seconds": round(health.starved_seconds, 1),
+        "clock_correction_seconds": round(health.clock_correction, 3),
+    }
+
+
 @router.get(
     "/api/v1/runs/{run_id}/status",
     response_model=RunStatusResponse,
@@ -173,6 +184,7 @@ async def get_run_status(run_id: uuid.UUID, session: TenantSession) -> RunStatus
                 assigned_users=generator.assigned_users,
                 last_heartbeat=generator.last_heartbeat,
                 detail=generator.detail,
+                **_health(generator.health),
             )
             for generator in generators
         ],

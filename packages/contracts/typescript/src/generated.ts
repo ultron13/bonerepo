@@ -1590,6 +1590,12 @@ export interface components {
             lastHeartbeat: string | null;
             /** Detail */
             detail?: string | null;
+            /** Watchedseconds */
+            watchedSeconds?: number | null;
+            /** Starvedseconds */
+            starvedSeconds?: number | null;
+            /** Clockcorrectionseconds */
+            clockCorrectionSeconds?: number | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {

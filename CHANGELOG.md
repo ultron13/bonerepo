@@ -15,6 +15,10 @@ version may change an interface.
 - `GET /webhooks` says what waits, since when a receiver fails and why.
   `POST /webhooks/{id}/resume` starts a suspended one again.
 - Two alerts: a receiver that is away, and one that was given up on.
+- **A run says when its generators were the limit.** One that was held back for want of
+  processor makes the run `INCONCLUSIVE`, exit 4, and is named with when. The application
+  is not blamed for it.
+- A generator whose clock is wrong is corrected.
 
 ### Fixed
 - **A webhook receiver that was away for ten seconds was cut off**, and missed what
@@ -23,9 +27,13 @@ version may change an interface.
 - Signing in and out with a password was not in the audit log.
 
 ### Upgrading
-- Migration 0023 runs by itself and deletes nothing. Webhook events from the minutes of
+- Migrations 0023 and 0024 run by themselves and delete nothing. Webhook events from the minutes of
   the upgrade itself are in the audit log and may not be sent.
 - `x-plimsoll-delivery` is now the number of the delivery. It was the subscription's.
+- A run that passed on a generator that is too small may now be inconclusive. Use more
+  generators, or a higher `cpuLimit` in the pool. Whatever reads `slaResult` meets a fourth
+  word. Upgrade the `plimsoll` command too: an older one exits 1 if a limit was broken.
+- Point generator pools at the new generator image. An older one does not say how it was.
 - A receiver that answers 401, 403, 404 or a redirect is asked again. It was given up on.
 
 ## 0.1.4 (2026-12-26)

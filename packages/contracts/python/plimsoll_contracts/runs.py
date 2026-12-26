@@ -57,6 +57,11 @@ class GeneratorView(BaseModel):
     last_heartbeat: datetime | None = Field(alias="lastHeartbeat")
     # Why it failed, when it did.
     detail: str | None = None
+    # How long it was looked at while it measured, for how much of that it was short of
+    # processor, and what was added to its clock. Nothing until it has finished.
+    watched_seconds: float | None = Field(default=None, alias="watchedSeconds")
+    starved_seconds: float | None = Field(default=None, alias="starvedSeconds")
+    clock_correction_seconds: float | None = Field(default=None, alias="clockCorrectionSeconds")
 
 
 class RunStart(BaseModel):
@@ -84,7 +89,8 @@ class RunResponse(BaseModel):
     created_at: datetime = Field(alias="createdAt")
     configuration_snapshot: dict[str, Any] = Field(alias="configurationSnapshot")
     summary: dict[str, Any] | None = None
-    # The run's overall verdict -- PASS, WARNING, or FAIL -- decided at
+    # The run's overall verdict -- PASS, WARNING, FAIL, or
+    # INCONCLUSIVE when the generators were the limit -- decided at
     # completion from merged data and the rules the run pinned. One word,
     # because this is what a list of runs filters on; the per-rule breakdown
     # is in `summary.sla`.

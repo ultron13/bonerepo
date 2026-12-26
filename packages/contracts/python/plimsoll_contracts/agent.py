@@ -7,7 +7,7 @@ every frame it sends is parsed into one of these before anything acts on it.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,6 +40,37 @@ class Register(BaseModel):
     version: str
 
 
+# A generator that was short of the processor all day says so in few words.
+MOST_STRETCHES = 20
+# Seconds since 1970, until 2100. What is outside is not a time.
+_Moment = Annotated[float, Field(ge=0, le=4_102_444_800, allow_inf_nan=False)]
+_Seconds = Annotated[float, Field(ge=0, le=31_536_000, allow_inf_nan=False)]
+_Share = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
+class Stretch(BaseModel):
+    """A time in which a generator was held back, and the worst of it."""
+
+    began: _Moment
+    ended: _Moment
+    # Of what it may use, of all moments, and of the time.
+    cpu: _Share
+    held: _Share
+    waited: _Share = 0
+
+
+class GeneratorHealth(BaseModel):
+    """How the generator itself was, so that nobody blames a target for it."""
+
+    # Nought where the kernel does not say: nothing is known, which is not "fine".
+    watched_seconds: _Seconds = 0
+    starved_seconds: _Seconds = 0
+    stretches: list[Stretch] = Field(default_factory=list, max_length=MOST_STRETCHES)
+    # Added to every time it measured, and how far its clock moved after that.
+    clock_correction: float = Field(default=0, allow_inf_nan=False)
+    clock_moved: _Share = 0
+
+
 class StateReport(BaseModel):
     type: Literal["state"] = "state"
     seq: int | None = None
@@ -48,10 +79,13 @@ class StateReport(BaseModel):
     # How many it measured, said once they have all been sent. What arrived is
     # held against it before the run is judged.
     samples: int | None = Field(default=None, ge=0)
+    health: GeneratorHealth | None = None
 
 
 class Heartbeat(BaseModel):
     type: Literal["heartbeat"] = "heartbeat"
+    # Handed back as it is, so that an answer is held against its own question.
+    sent: float | None = Field(default=None, allow_inf_nan=False)
 
 
 class Registered(BaseModel):
@@ -73,6 +107,8 @@ class Registered(BaseModel):
     allowed_elements: list[str] = Field(default_factory=list, serialization_alias="allowedElements")
     # Names to values, for the variables the plan references. In memory only.
     variables: dict[str, str] = Field(default_factory=dict)
+    # What time it is here.
+    server_time: float | None = Field(default=None, serialization_alias="serverTime")
 
 
 class HeartbeatAck(BaseModel):
@@ -81,6 +117,8 @@ class HeartbeatAck(BaseModel):
     type: Literal["heartbeat_ack"] = "heartbeat_ack"
     desired_state: str = Field(serialization_alias="desiredState")
     command: Command
+    sent: float | None = None
+    server_time: float | None = Field(default=None, serialization_alias="serverTime")
 
 
 class CommandFrame(BaseModel):
