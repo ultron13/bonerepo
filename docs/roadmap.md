@@ -62,7 +62,7 @@ managing multiple organisations is not.
 
 ## v0.2 — Results a team can act on
 
-Built, and in a release or on its way into the next:
+Built, and in a release:
 
 - [x] `plimsoll test run --wait`, with exit codes and JUnit XML (0.1.1)
 - [x] API keys with scopes and expiry; runs started once however often asked
@@ -70,6 +70,9 @@ Built, and in a release or on its way into the next:
 - [x] A run stops itself when its target keeps failing (0.1.3)
 - [x] Jenkins, results in InfluxDB and Grafana, any PostgreSQL, Azure and Google
       storage (0.1.3)
+
+In 0.1.4:
+
 - [x] No measurement is lost with several workers, and a run says when one is missing
 - [x] Baselines and comparison, tolerant of ordinary noise between runs
 - [x] Reports: one file, HTML or PDF, for people without an account

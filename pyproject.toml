@@ -1,6 +1,6 @@
 [project]
 name = "plimsoll"
-version = "0.1.3"
+version = "0.1.4"
 requires-python = ">=3.12"
 # The root pins the workspace members so that a bare `uv run` from the
 # repository root can import them, and so `uv sync --no-dev` in the image
