@@ -76,6 +76,16 @@ def _run(client: httpx.Client, test_id: str) -> dict[str, Any]:
     return _await_status(client, started.json()["id"], TERMINAL, timeout=300)
 
 
+def _engine_said(client: httpx.Client, run_id: str) -> str:
+    """The engine's own log, for whoever reads why this failed."""
+    answer = client.get(
+        f"/api/v1/runs/{run_id}/artifacts/jmeter.log",
+        params={"generator": 0},
+        headers={"accept": "application/json"},
+    )
+    return httpx.get(answer.json()["url"]).text[-6000:] if answer.is_success else answer.text
+
+
 def _wired(client: httpx.Client, test_id: str) -> tuple[str, str]:
     checks = client.post(f"/api/v1/tests/{test_id}/validate").json()["checks"]
     [check] = [item for item in checks if item["code"] == "WORKLOAD_WIRED"]
@@ -87,7 +97,7 @@ def test_a_stall_does_not_stop_the_load_and_is_in_the_results(admin_client: http
     test_id = _test(admin_client, [{"seconds": 45, "perSecond": RATE}], users=1400, each=700)
     assert "at 50 a second" in _wired(admin_client, test_id)[1]
     ended = _run(admin_client, test_id)
-    assert ended["status"] == "COMPLETED", ended
+    assert ended["status"] == "COMPLETED", (ended, _engine_said(admin_client, ended["id"]))
 
     began: Counter[int] = Counter()
     failed = 0
@@ -120,7 +130,9 @@ def test_more_users_at_once_than_allowed_stop_the_run(admin_client: httpx.Client
     test_id = _test(admin_client, [{"seconds": 60, "perSecond": RATE}], users=100, each=100)
     ended = _run(admin_client, test_id)
     assert ended["status"] == "FAILED", ended
-    assert "more users were under way at once than the test allows" in json.dumps(ended)
+    assert "more users were under way at once than the test allows" in json.dumps(ended), (
+        _engine_said(admin_client, ended["id"])
+    )
 
 
 def test_a_plan_and_a_test_that_do_not_agree_do_not_start(admin_client: httpx.Client) -> None:

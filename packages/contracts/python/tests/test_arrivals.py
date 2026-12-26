@@ -92,6 +92,13 @@ GROUP = """<jmeterTestPlan><hashTree><TestPlan testname="P"/><hashTree>
     ("kind", "value", "takes", "wired"),
     [
         ("OpenModelThreadGroup", "${__P(schedule)}", True, True),
+        # As JMeter saves it.
+        (
+            "org.apache.jmeter.threads.openmodel.OpenModelThreadGroup",
+            "${__P(schedule)}",
+            True,
+            True,
+        ),
         # As it could be written before there were rates.
         ("OpenModelThreadGroup", "rate(${__P(threads)}/sec)", False, True),
         ("OpenModelThreadGroup", "rate(5/sec)", False, False),

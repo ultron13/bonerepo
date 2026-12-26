@@ -48,21 +48,19 @@ done
 
 # New users at a rate, each asking once for a page that stalls for ten seconds of thirty.
 git checkout --quiet -b arrivals
-awk '
-    /<ThreadGroup / {
-        print "<OpenModelThreadGroup testclass=\"OpenModelThreadGroup\" testname=\"Visitors\">"
-        print "<elementProp name=\"ThreadGroup.main_controller\" elementType=\"OpenModelThreadGroupController\" testclass=\"OpenModelThreadGroupController\"/>"
-        print "<stringProp name=\"OpenModelThreadGroup.schedule\">${__P(schedule)}</stringProp>"
-        print "<stringProp name=\"ThreadGroup.on_sample_error\">continue</stringProp>"
-        print "</OpenModelThreadGroup>"
-        skip = 1
-    }
-    !skip { print }
-    /<\/ThreadGroup>/ { skip = 0 }
-' perf/checkout.jmx | sed 's|>/browse<|>/stalls<|
+cat > /tmp/visitors.xml <<'XML'
+      <org.apache.jmeter.threads.openmodel.OpenModelThreadGroup guiclass="org.apache.jmeter.threads.openmodel.gui.OpenModelThreadGroupGui" testclass="org.apache.jmeter.threads.openmodel.OpenModelThreadGroup" testname="Visitors" enabled="true">
+        <elementProp name="ThreadGroup.main_controller" elementType="org.apache.jmeter.threads.openmodel.OpenModelThreadGroupController"/>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <stringProp name="OpenModelThreadGroup.schedule">${__P(schedule)}</stringProp>
+        <stringProp name="OpenModelThreadGroup.random_seed"></stringProp>
+      </org.apache.jmeter.threads.openmodel.OpenModelThreadGroup>
+XML
+sed -i '/<\/ThreadGroup>/r /tmp/visitors.xml
+    /<ThreadGroup /,/<\/ThreadGroup>/d
+    s|>/browse<|>/stalls<|
     /<HTTPSamplerProxy .*testname="Checkout"/s|enabled="true"|enabled="false"|
-    s|\(testname="Think time" enabled=\)"true"|\1"false"|' > /tmp/arrivals.jmx
-mv /tmp/arrivals.jmx perf/checkout.jmx
+    s|\(testname="Think time" enabled=\)"true"|\1"false"|' perf/checkout.jmx
 git commit --quiet -am "New users at a rate"
 git checkout --quiet main
 
