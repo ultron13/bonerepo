@@ -216,7 +216,8 @@ the steady part under `steady`. What went wrong during the climb is still counte
 and listed under errors, but it does not break a limit.
 
 Two runs are compared steady part with steady part. If one of them ended before this was
-known, both are compared whole.
+known, or has fewer than a hundred requests there, both are compared whole, and the page
+says so. The same goes for each transaction.
 
 ## SLA evaluation
 

@@ -225,13 +225,19 @@ def _transaction(
 def _like_with_like(before: Side, after: Side) -> tuple[Side, Side, bool]:
     """The steady part of both, or the whole of both: a run from before the two were
     told apart has its climb in it, and so must the one that is held against it. The
-    same for each transaction."""
-    parts = before.results.steady, after.results.steady
-    if parts[0] is None or parts[1] is None:
+    same for one whose steady part is a handful of requests, and for each transaction."""
+
+    def enough(side: Side) -> set[str]:
+        part = side.results.steady
+        if part is None or part.overall.count < FEWEST_REQUESTS:
+            return set()
+        return {OVERALL} | {
+            item.transaction for item in part.transactions if item.count >= FEWEST_REQUESTS
+        }
+
+    names = enough(before) & enough(after)
+    if not names:
         return before, after, False
-    names = {item.transaction for item in parts[0].transactions} & {
-        item.transaction for item in parts[1].transactions
-    }
 
     def only(side: Side) -> Side:
         judged = side.results.judged()
@@ -242,7 +248,7 @@ def _like_with_like(before: Side, after: Side) -> tuple[Side, Side, bool]:
         return Side(
             results=judged.model_copy(update={"transactions": transactions}),
             stretches={
-                name: side.steady.get(name, []) if name in names or name == OVERALL else found
+                name: side.steady.get(name, []) if name in names else found
                 for name, found in side.stretches.items()
             },
         )

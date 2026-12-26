@@ -143,7 +143,7 @@ def same_load(one: Any, other: Any) -> bool:
     )
 
 
-def _differences(before: Any, after: Any, sides: tuple[Side, Side]) -> list[str]:
+def _differences(before: Any, after: Any, sides: tuple[Side, Side], steady: bool) -> list[str]:
     old, new = before.configuration_snapshot, after.configuration_snapshot
     said = []
     if before.performance_test_id != after.performance_test_id:
@@ -163,10 +163,10 @@ def _differences(before: Any, after: Any, sides: tuple[Side, Side]) -> list[str]
             "One of them is from before runs kept how they went along the way, so the "
             "tolerance decides alone."
         )
-    if (sides[0].results.steady is None) != (sides[1].results.steady is None):
+    if not steady and any(side.results.steady for side in sides):
         said.append(
-            "One of them has no figures for the time in which all users were there, so both "
-            "are compared from their beginning."
+            "One of them has no figures, or too few, for the time in which all users were "
+            "there. Both are compared from their beginning."
         )
     return said
 
@@ -192,7 +192,7 @@ def between(
             added=found.added,
             reasons=[sentence(name, metric) for name, metric in found.reasons]
             + [f"{name} was not measured this time." for name in found.missing],
-            warnings=_differences(before, after, (old, new)),
+            warnings=_differences(before, after, (old, new), found.steady),
         ),
         found,
     )

@@ -247,3 +247,15 @@ def test_a_baseline_from_before_is_compared_whole_with_whole() -> None:
     whole = new[0].results.overall
     assert whole is not None
     assert found[0].overall.metrics[1].current == whole.p95
+
+
+def test_a_short_run_whose_steady_part_is_a_handful_is_still_compared() -> None:
+    """A gate on a small test went on working before the climb was left out, and does now."""
+    before, after = (_run(seed, climb=20, windows=24, each=8, names=("Pay",)) for seed in (1, 2))
+    steady, overall = before.results.steady, before.results.overall
+    assert steady is not None and overall is not None
+    assert steady.overall.count < 100 < overall.count
+    found = compare(before, after, tolerance_percent=100, same_load=True)
+    assert (found.steady, found.verdict) == (False, Change.SAME)
+    assert found.overall is not None
+    assert found.overall.metrics[1].baseline == overall.p95
