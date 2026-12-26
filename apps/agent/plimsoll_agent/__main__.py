@@ -29,6 +29,7 @@ from plimsoll_agent.plan import prepare
 from plimsoll_agent.scrub import Scrubber
 from plimsoll_agent.targets import TargetRefused, refuse_blocked_addresses, refuse_disallowed
 from plimsoll_contracts.agent import AgentState, Command
+from plimsoll_contracts.data import DataProblem, Distribution, Share, SharedOut, share_out
 from plimsoll_contracts.jmx import PlanParseError, parse_plan_file
 from plimsoll_contracts.metrics import WINDOW_SECONDS, SketchWindow
 from plimsoll_executor.base import ExecutionContext, Outcome
@@ -203,7 +204,28 @@ async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[s
         variables=variables,
     )
     await asyncio.to_thread(refuse_blocked_addresses, hosts)
-    runnable = await asyncio.to_thread(prepare, plan_file, summary.undefined)
+    shared_out = [SharedOut.model_validate(item) for item in registered.get("sharedOut") or []]
+    if shared_out:
+        share = Share(
+            ordinal=int(os.environ["PLIMSOLL_ORDINAL"]),
+            generators=int(registered["generators"]),
+            first_user=int(registered["firstUser"]),
+            users=int(registered["assignedUsers"]),
+            total_users=int(registered["totalUsers"]),
+        )
+        for item in shared_out:
+            try:
+                await asyncio.to_thread(
+                    share_out, item, summary.data_sets, plan_file.parent, root, share
+                )
+            except (DataProblem, OSError) as exc:
+                raise BundleError(f"{item.path} could not be shared out: {exc}.") from exc
+    runnable = await asyncio.to_thread(
+        prepare,
+        plan_file,
+        summary.undefined,
+        [item.path for item in shared_out if item.distribution is Distribution.UNIQUE],
+    )
     return runnable, variables, Scrubber(variables, known=hosts)
 
 

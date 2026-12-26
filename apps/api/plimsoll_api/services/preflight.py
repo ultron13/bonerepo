@@ -12,6 +12,7 @@ closes it, and hands them here.
 from __future__ import annotations
 
 import asyncio
+import math
 import uuid
 from dataclasses import dataclass, field
 
@@ -20,14 +21,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.git.client import GitAccess, GitError, fetch_plan, resolve_ref
 from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan_file
+from plimsoll_api.repositories import pools as pools_repo
 from plimsoll_api.services import (
     credentials,
+    data_files,
     limits,
     performance_tests,
     pools,
     script_repos,
     target_policy,
 )
+from plimsoll_contracts.data import SharedOut
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.performance_tests import WorkloadSpec
 from plimsoll_contracts.targets import judge, refused_elements
@@ -61,6 +65,8 @@ class PreflightInput:
     # None means the pool is gone or no longer active, which is a capacity
     # failure rather than a reason to refuse the whole report.
     free_capacity: int | None = None
+    # How many the pool would spread these users over.
+    generators: int = 1
 
 
 async def gather(
@@ -105,6 +111,8 @@ async def gather(
         # An archived or deleted pool is a capacity failure to report, not a
         # reason to refuse the caller an answer about everything else.
         free_capacity = None
+    pool = await pools_repo.get(session, configuration.generator_pool_id)
+    each = pool.max_vus_per_generator if pool is not None else configuration.virtual_users
 
     return PreflightInput(
         requested_users=configuration.virtual_users,
@@ -120,6 +128,7 @@ async def gather(
         allowed_elements=list(policy.allowed_elements) if policy is not None else [],
         variables=await credentials.variables(session),
         free_capacity=free_capacity,
+        generators=math.ceil(configuration.virtual_users / max(each, 1)),
     )
 
 
@@ -236,6 +245,15 @@ def _workload_check(summaries: list[PlanSummary], *, blocked: bool) -> Check:
     return _passed("WORKLOAD_WIRED", "The plan takes its virtual users from the workload.")
 
 
+def _data_check(found: list[data_files.DataRead], *, blocked: bool) -> Check:
+    if problems := [problem for item in found for problem in item.problems]:
+        return _failed("DATA_FILES", " ".join(problems))
+    if blocked or not found:
+        return _skipped("DATA_FILES", "Not attempted: no plan was read.")
+    said = [line for item in found for line in item.said]
+    return _passed("DATA_FILES", " ".join(said) or "Nothing to share out.")
+
+
 def _capacity_check(inputs: PreflightInput) -> Check:
     if inputs.free_capacity is None:
         return _failed("CAPACITY", "The test's generator pool no longer exists or is not active.")
@@ -272,6 +290,8 @@ class Assessment:
     variables: dict[int, list[str]] = field(default_factory=dict)
     # The hosts the plans name, as they were when that was permitted.
     targets: list[str] = field(default_factory=list)
+    # The data files that are shared out, for each plan.
+    shared_out: dict[int, list[SharedOut]] = field(default_factory=dict)
 
 
 async def assess(inputs: PreflightInput) -> Assessment:
@@ -300,6 +320,7 @@ async def assess(inputs: PreflightInput) -> Assessment:
     # The plan-derived checks share one fetch each.
     read: dict[int, PlanSummary] = {}
     parse_failures: list[str] = []
+    data: dict[int, data_files.DataRead] = {}
     for index, sha in resolved.items():
         plan = inputs.plans[index]
         try:
@@ -307,6 +328,14 @@ async def assess(inputs: PreflightInput) -> Assessment:
                 # Off the event loop: a large plan takes long enough to parse
                 # that every other request would notice.
                 read[index] = await asyncio.to_thread(parse_plan_file, root / plan.plan_path, root)
+                data[index] = await asyncio.to_thread(
+                    data_files.read,
+                    root,
+                    plan.plan_path,
+                    read[index],
+                    users=plan.virtual_users,
+                    generators=inputs.generators,
+                )
         except FileNotFoundError:
             parse_failures.append(f"{plan.repo_name}: no plan at {plan.plan_path}")
         except (GitError, OSError, PlanParseError) as exc:
@@ -322,6 +351,7 @@ async def assess(inputs: PreflightInput) -> Assessment:
 
     blocked = bool(unresolved or parse_failures)
     checks.append(_workload_check(summaries, blocked=blocked))
+    checks.append(_data_check(list(data.values()), blocked=blocked))
     checks.append(_variables_check(summaries, inputs, blocked=blocked))
     checks.append(_targets_check(summaries, inputs, blocked=blocked))
     checks.append(_elements_check(summaries, inputs, blocked=blocked))
@@ -335,6 +365,7 @@ async def assess(inputs: PreflightInput) -> Assessment:
         report=report,
         resolved=resolved,
         variables={index: summary.variables for index, summary in read.items()},
+        shared_out={index: item.shared_out for index, item in data.items()},
         targets=sorted(
             {
                 host

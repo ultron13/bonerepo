@@ -29,6 +29,7 @@ another way, the last section says so and why.
 | Limits for a project: targets, users, duration | Built |
 | Environments | Partly. A project has one name for it. Several, each with its own targets: later |
 | Create and edit tests; users, duration, ramp-up | Built |
+| Test data: the same for all, or rows of its own for each generator or user | Built, [in the manifest](architecture/07-script-repos.md#data-files). Files over 32 MiB: later |
 | Copy a test | Built |
 | History of a test's settings | Partly. Every run keeps the settings it ran with; the test keeps only the latest |
 | Ramp-down, steps, spikes, fixed request rate | Next, as load shapes |

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds two identical repositories -- one anonymous, one behind Basic auth --
 # each with a `main` branch that verifies clean and a `broken` branch whose
-# manifest declares a data file that is not there.
+# manifest declares a data file that is not there. Others are described where they are made.
 set -eu
 
 WORK=/tmp/work
@@ -33,6 +33,18 @@ git checkout --quiet -b failing
 sed -i 's|>/browse<|>/nowhere<|; s|>/checkout<|>/nowhere<|' perf/checkout.jmx
 git commit --quiet -am "Ask for pages that are not there"
 git checkout --quiet main
+
+# Eight accounts, shared out in each of the ways, and requests that are named for the
+# account that makes them.
+for WAY in partitioned unique sharded; do
+    git checkout --quiet -b "data/$WAY"
+    { echo username,password; for N in 1 2 3 4 5 6 7 8; do echo "user$N,secret$N"; done; } \
+        > perf/data/users.csv
+    sed -i "s|- path: data/users.csv|&\n        distribution: $WAY|" perf/plimsoll.yaml
+    sed -i 's|testname="Browse"|testname="As ${username}"|' perf/checkout.jmx
+    git commit --quiet -am "Accounts that are $WAY"
+    git checkout --quiet main
+done
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -40,7 +52,8 @@ for VISIBILITY in public private; do
     rm -rf "/srv/git/$VISIBILITY"
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
-    git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1
+    git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
+        data/partitioned data/unique data/sharded
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true

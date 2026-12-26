@@ -201,6 +201,7 @@ def test_every_failing_check_is_reported_at_once(admin_client: httpx.Client) -> 
     assert statuses["CAPACITY"] == "FAIL"
     # Every check is reported, including the ones that could not run.
     assert set(statuses) == {
+        "DATA_FILES",
         "TEST_STRUCTURE",
         "SCRIPT_REF",
         "PLAN_PARSES",

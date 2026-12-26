@@ -98,15 +98,58 @@ Rules:
   is the worked example.
 - **Plugins pin a version and a checksum.** An unpinned plugin is a
   supply-chain hole and an unreproducible run.
-- **`distribution` defaults to `shared`.** `partitioned` and `unique` ship
-  with the v0.2 workload work — the [execution plane](02-execution-plane.md)
-  defines the modes and why replicated data distorts results.
+- **`distribution` defaults to `shared`.** [Data files](#data-files) says what
+  each way promises and what it asks of the plan.
+- **What Plimsoll does not know is refused**, here and at the start of every
+  run: a misspelt setting, a distribution that does not exist, another engine.
+  A setting that is read and not applied is worse than none.
 - **The manifest is optional** for a repository that needs nothing beyond stock
   JMeter: `verify` parses the plan, discovers referenced data files, and the
   run uses the pool's default generator image. It becomes required the moment a
   plan needs a plugin outside the default image — at that point inference would
   be guessing, and guessing is how a plan works locally and fails at 5,000
   virtual users.
+
+## Data files
+
+```yaml
+    data:
+      - path: data/users.csv
+        distribution: unique
+```
+
+| Distribution | Who has which rows | Good for |
+| --- | --- | --- |
+| `shared` | Every generator has all of them. With three, a row may be sent three times at once | Products, search words |
+| `partitioned` | Every generator has rows of its own, as many as the others or one more. Users of one generator take turns with them | Rows to be used up, orders to be paid once |
+| `unique` | Every virtual user has rows of its own for the whole run, and nobody else ever has them | Accounts |
+
+With `unique`, a file of 1,000 rows for 300 users gives each three or four, which that user
+goes through again and again. For one account each, give as many rows as users.
+
+**A test does not start when a promise cannot be kept.** The check `DATA_FILES` says why:
+
+- fewer rows than users for `unique`, or than generators for `partitioned`
+- the same row twice in a `unique` file: two users would share it
+- the first line is the names of the columns and the plan reads it as data. Tick *Ignore
+  first line* in the CSV Data Set
+- no CSV Data Set of the plan reads the file by that name, or two read it in different ways
+- a function such as `${__CSVRead(…)}` reads it too, and would not keep to the shares
+- `partitioned` with *Sharing mode: Current thread*, where every user begins at the top
+- `unique` with a thread group that starts new users as it goes, such as the Open Model
+  Thread Group
+- the file is larger than 32 MiB, in UTF-16, or outside the plan's directory
+
+Two rows are the same only when they are so to the letter. An account that is there twice
+with two passwords is not noticed.
+
+Rows are counted as JMeter counts them, with *Allow quoted data* and *Ignore first line* as
+the plan has them. Empty lines are left out: JMeter takes one for the end of the file.
+
+**In the plan** nothing changes. For `unique`, the generator runs a copy in which that CSV
+Data Set reads `users.csv.users/${__threadNum}.csv` with the sharing mode *Current thread*,
+which is JMeter's own way to do it. *Recycle on EOF* and *Stop thread on EOF* then count for
+each user's own rows.
 
 ## Plugin and JMeter-version resolution
 
@@ -135,6 +178,8 @@ contract and reports every failure at once:
 - Manifest parses and its schema `version` is supported
 - Every declared data file exists at the ref; every file the plan references
   is declared or discoverable
+- Files that are to be `partitioned` or `unique` can be. Whether there are rows
+  enough is known when a test says how many users
 - Every plugin resolves per the order above
 - Declared variables cover the `${…}` references in the plan — names only;
   values are checked at run start, not here

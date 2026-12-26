@@ -22,7 +22,9 @@ from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.tokens import AgentClaims, TokenError, decode_agent_token
 from plimsoll_api.services import credentials
 from plimsoll_contracts.agent import (
+    SHARES_DATA,
     Accepted,
+    AgentState,
     ArtifactUrl,
     ArtifactUrlRequest,
     Command,
@@ -39,6 +41,10 @@ from plimsoll_contracts.runs import GeneratorStatus, RunStatus
 router = APIRouter()
 
 MAX_REASON = 2000
+TOO_OLD = (
+    "This generator image is too old to share out data files. Point the pool at the image of "
+    "this version."
+)
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +129,15 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                 snapshot = run.configuration_snapshot
                 workload = snapshot["workload"]
                 plan = snapshot["plans"][0]
+                shared_out = plan.get("sharedOut") or []
+                if shared_out and SHARES_DATA not in (raw.get("supports") or []):
+                    # It would read the whole file and say nothing.
+                    async with session_for_org(claims.organization_id) as session:
+                        await repo.report_from_agent(
+                            session, claims.run_id, claims.ordinal, AgentState.FAILED, TOO_OLD
+                        )
+                    await websocket.close(code=4404)
+                    return
                 # Decrypted here and held only as long as the frame takes to
                 # send. The agent keeps them in memory and never writes them.
                 async with session_for_org(claims.organization_id) as session:
@@ -155,6 +170,12 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         allowlist=snapshot.get("allowlist", []),
                         allowed_elements=snapshot.get("allowedElements", []),
                         variables=resolved,
+                        shared_out=shared_out,
+                        generators=len(generators),
+                        first_user=sum(
+                            g.assigned_users for g in generators if g.ordinal < claims.ordinal
+                        ),
+                        total_users=sum(g.assigned_users for g in generators),
                         server_time=time.time(),
                     ).model_dump_json(by_alias=True)
                 )
