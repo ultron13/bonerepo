@@ -84,3 +84,18 @@ groups:
         annotations:
           summary: A session that was already used was presented again
           description: Somebody may have a copy of a user's session. That session has been ended.
+
+      - alert: PlimsollReceiverAway
+        expr: sum(increase(plimsoll_webhook_attempts_total{outcome="unreachable"}[15m])) > 0
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: A receiver of events has not answered for half an hour
+          description: What it should have had waits for it, for three days.
+
+      - alert: PlimsollReceiverSuspended
+        expr: sum(increase(plimsoll_webhook_attempts_total{outcome="suspended"}[1h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: A receiver of events was given up on
+          description: Nothing is sent to it, or kept for it, until somebody resumes it.

@@ -43,6 +43,10 @@ class WebhookRefused(Exception):
     """The URL is not somewhere this system will send anything."""
 
 
+class NotResolved(WebhookRefused):
+    """No such name, just now. A name server that is away says the same."""
+
+
 def address_url(address: str, url: str) -> str:
     """The same URL with a checked address in place of the name."""
     parsed = urlparse(url)
@@ -75,11 +79,11 @@ def resolved_targets(
             parsed.hostname, parsed.port or parsed.scheme, proto=socket.IPPROTO_TCP
         )
     except socket.gaierror as exc:
-        raise WebhookRefused(f"The host {parsed.hostname} does not resolve.") from exc
+        raise NotResolved(f"The host {parsed.hostname} does not resolve.") from exc
 
     addresses = sorted({str(info[4][0]) for info in found})
     if not addresses:
-        raise WebhookRefused(f"The host {parsed.hostname} does not resolve.")
+        raise NotResolved(f"The host {parsed.hostname} does not resolve.")
 
     for candidate in addresses:
         address = ipaddress.ip_address(candidate)

@@ -52,6 +52,7 @@ async def list_audit_logs(
     entity_type: Annotated[str | None, Query(alias="entityType", max_length=100)] = None,
     entity_id: Annotated[uuid.UUID | None, Query(alias="entityId")] = None,
     user_id: Annotated[uuid.UUID | None, Query(alias="userId")] = None,
+    api_key_id: Annotated[uuid.UUID | None, Query(alias="apiKeyId")] = None,
 ) -> Page[AuditEntry]:
     """Newest first. Every filter narrows; none of them widens past the
     organisation, which row-level security fixes rather than this query."""
@@ -63,5 +64,6 @@ async def list_audit_logs(
         entity_type=entity_type,
         entity_id=entity_id,
         user_id=user_id,
+        api_key_id=api_key_id,
     )
     return page_of(rows, limit, _response)

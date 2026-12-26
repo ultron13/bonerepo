@@ -91,19 +91,20 @@ async def replaced_just_now(
     ).first()
 
 
-async def revoke_family_containing(session: AsyncSession, token_hash: str) -> bool:
+async def revoke_family_containing(session: AsyncSession, token_hash: str) -> uuid.UUID | None:
     """Revoke by *previous* hash. Reuse of a consumed token is the theft signal.
-    Says whether there was a live family to revoke."""
+    Says whose live family it was, or nothing if there was none to revoke."""
     result = await session.execute(
         sa.text(
             "UPDATE refresh_token_families SET revoked_at = now() "
             "WHERE revoked_at IS NULL AND id = "
             "(SELECT family_id FROM refresh_token_history WHERE token_hash = :hash) "
-            "RETURNING id"
+            "RETURNING user_id"
         ),
         {"hash": token_hash},
     )
-    return result.first() is not None
+    ended: uuid.UUID | None = result.scalar_one_or_none()
+    return ended
 
 
 async def organization_for_token(session: AsyncSession, token_hash: str) -> uuid.UUID | None:

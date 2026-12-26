@@ -404,7 +404,20 @@ CREATE TABLE webhook_subscriptions (
     status             VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
     created_by         UUID REFERENCES users(id),
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    not_before         TIMESTAMPTZ,                   -- not asked again until then
+    failing_since      TIMESTAMPTZ,
+    last_error         TEXT,
+    last_sent_at       TIMESTAMPTZ
+);
+
+CREATE TABLE webhook_deliveries (
+    id               UUID PRIMARY KEY,
+    seq              BIGINT GENERATED ALWAYS AS IDENTITY,  -- the order they are sent in
+    organization_id  UUID NOT NULL,
+    webhook_id       UUID NOT NULL REFERENCES webhook_subscriptions(id) ON DELETE CASCADE,
+    body             TEXT NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE audit_logs (
@@ -427,10 +440,15 @@ run. A key replayed with a *different* `request_hash` is a client error, not a
 cache hit.
 
 Webhook signing secrets are encrypted with the same external-key scheme as
-credentials, shown once at creation, and rotation keeps the previous secret
-valid for an hour so receivers roll over without a delivery gap.
+credentials and shown once at creation. To change one, subscribe again and delete the
+old subscription once the new one delivers.
 
-Audited actions: login, logout, project changes, script-repo and credential
+`webhook_deliveries` holds each event for each receiver from the transaction it happened
+in until the receiver has it. What was rolled back was never announced, and what was
+committed cannot be forgotten.
+
+Audited actions: login, logout, what was refused (a sign-in, a replayed session, a
+throttled caller, a target), project changes, script-repo and credential
 changes, test modification, run start and stop, target-policy changes and
 overrides, user and role changes, API key creation and revocation, and webhook
 subscription changes.

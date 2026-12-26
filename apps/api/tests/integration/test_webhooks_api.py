@@ -1,17 +1,20 @@
 """Subscribing to what happens here, and where a subscription may point.
 
-The delivery behaviour -- signing, retries, suspension -- is covered by unit
-tests against a transport that can misbehave on demand. This covers the
+The delivery behaviour -- signing, retries, suspension -- is covered by the
+worker's tests, against a receiver that can misbehave on demand. This covers the
 surface an operator touches, and the refusals that make it safe to expose.
 """
 
 from __future__ import annotations
 
-import os
-from typing import Any, cast
+import json
+import uuid
 
 import httpx
 import pytest
+import sqlalchemy as sa
+
+from tests.integration.test_tenant_isolation import _owner_connection
 
 pytestmark = pytest.mark.integration
 
@@ -102,53 +105,40 @@ def test_creating_a_subscription_is_itself_audited(admin_client: httpx.Client) -
     admin_client.delete(f"/api/v1/webhooks/{created['id']}")
 
 
-def test_a_finished_run_announces_itself(completed_run: str) -> None:
-    """The event a pipeline waits for, on the stream that carries it.
+def test_a_subscription_says_how_it_is_doing_and_can_be_started_again(
+    admin_client: httpx.Client,
+) -> None:
+    created = _create(admin_client, events=["run.failed"]).json()
+    assert (created["waiting"], created["failingSince"], created["lastError"]) == (0, None, None)
+    resumed = admin_client.post(f"/api/v1/webhooks/{created['id']}/resume")
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["status"] == "ACTIVE"
+    assert "secret" not in resumed.json()
+    admin_client.delete(f"/api/v1/webhooks/{created['id']}")
+    assert admin_client.post(f"/api/v1/webhooks/{created['id']}/resume").status_code == 404
 
-    This exists because three run events were advertised by the API and
-    published by nothing: a subscription to `run.completed` was accepted,
-    stored, listed, and never fired. There is nothing to raise when an event
-    is simply never produced, so the only way to know is to look for it.
 
-    The whole stream is read, not a window of it. The first version took the
-    last two hundred entries, passed alone, and failed in the full suite where
-    three hundred later audit events had pushed the one it wanted out -- a
-    test that depends on how busy the system has been will lie eventually, and
-    that one lied the same day it was written. The second version started its
-    own run to get a position to read from, which worked and made a long suite
-    longer; the run this reuses had already happened.
+def test_a_viewer_cannot_start_one_again(viewer_client: httpx.Client) -> None:
+    assert viewer_client.post(f"/api/v1/webhooks/{uuid.uuid4()}/resume").status_code == 403
 
-    The stream rather than a receiver: whether a delivery reaches somebody
-    else's server is covered by the delivery tests, and putting a real
-    endpoint in the middle would make this a test about that endpoint.
+
+def test_a_finished_run_announces_itself(
+    run_events: uuid.UUID, completed_run: str, admin_org: uuid.UUID
+) -> None:
+    """The event a pipeline waits for.
+
+    Three run events were once advertised by the API and published by nothing: a
+    subscription to `run.completed` was accepted, stored, listed, and never fired.
+    There is nothing to raise when an event is never produced, so the only way to
+    know is to look for it.
     """
-    import redis
-
-    from plimsoll_api.messaging import DEFAULT_STREAM_CAP
-
-    client = redis.Redis.from_url(
-        os.environ.get("PLIMSOLL_TEST_REDIS_URL", "redis://localhost:6379/0")
-    )
-    try:
-        length = client.xlen("webhooks.deliveries")
-        raw = client.xrange("webhooks.deliveries", count=DEFAULT_STREAM_CAP * 2)
-    finally:
-        client.close()
-
-    entries = [
-        {
-            (k.decode() if isinstance(k, bytes) else str(k)): (
-                v.decode() if isinstance(v, bytes) else str(v)
-            )
-            for k, v in fields.items()
-        }
-        for _, fields in cast("list[tuple[Any, dict[Any, Any]]]", raw)
-    ]
-    # The premise: everything published since the stream was last trimmed was
-    # read, so an absence below is a real absence rather than a short read.
-    assert len(entries) == length, "the stream was read short"
-
-    mine = {entry["event"]: entry for entry in entries if entry.get("entityId") == completed_run}
-    assert "run.completed" in mine, sorted({entry["event"] for entry in entries})
+    with _owner_connection(admin_org) as connection:
+        rows = connection.execute(
+            sa.text("SELECT body FROM webhook_deliveries WHERE webhook_id = :id"),
+            {"id": run_events},
+        )
+        bodies = [json.loads(raw) for (raw,) in rows]
+    [mine] = [b for b in bodies if b["entity"]["id"] == completed_run]
+    assert mine["event"] == "run.completed"
     # A run is not an action somebody took, so nobody is named as its actor.
-    assert mine["run.completed"].get("actorId", "") == ""
+    assert (mine["actorId"], mine["apiKeyId"]) == (None, None)

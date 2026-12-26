@@ -37,6 +37,10 @@ def _response(row: Any) -> Webhook:
         events=list(row.events),
         status=row.status,
         created_at=row.created_at,
+        waiting=row.waiting,
+        last_sent_at=row.last_sent_at,
+        failing_since=row.failing_since,
+        last_error=row.last_error,
     )
 
 
@@ -86,6 +90,25 @@ async def create_webhook(
 @router.get("", response_model=Page[Webhook])
 async def list_webhooks(session: TenantSession) -> Page[Webhook]:
     return Page(items=[_response(row) for row in await repo.list_for_org(session)])
+
+
+@router.post("/{webhook_id}/resume", response_model=Webhook)
+async def resume_webhook(
+    webhook_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
+) -> Webhook:
+    """Once its receiver is mended. What happened while it was suspended is in the
+    audit log, and is not sent."""
+    row = await repo.resume(session, webhook_id)
+    if row is None:
+        raise PlimsollError(ErrorCode.NOT_FOUND, "No such webhook.")
+    await audit.record(
+        session,
+        principal=principal,
+        action="webhook.resumed",
+        entity_type="webhook",
+        entity_id=webhook_id,
+    )
+    return _response(row)
 
 
 @router.delete("/{webhook_id}", status_code=204)

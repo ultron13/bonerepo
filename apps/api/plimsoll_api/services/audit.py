@@ -6,54 +6,18 @@ went wrong -- the change rolls back and its record survives, or the reverse.
 
 from __future__ import annotations
 
-import logging
 import uuid
-from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from plimsoll_api.messaging import WEBHOOK_DELIVERIES, get_bus
 from plimsoll_api.repositories import audit as repo
 from plimsoll_api.security.tokens import AccessClaims
+from plimsoll_api.services import outgoing
 
-logger = logging.getLogger(__name__)
-
-
-async def _announce(
-    org_id: uuid.UUID,
-    action: str,
-    entity_type: str | None,
-    entity_id: uuid.UUID | None,
-    actor: uuid.UUID | None,
-) -> None:
-    """Offer the event to whatever is subscribed, without letting that decide
-    whether the action succeeded.
-
-    The trail row is written inside the caller's transaction and is the record
-    of truth. This is a copy leaving the building, and a broker that is down
-    must not roll back something that already happened -- so a failure here is
-    logged and dropped rather than raised.
-    """
-    try:
-        await get_bus().publish(
-            WEBHOOK_DELIVERIES,
-            {
-                "organizationId": str(org_id),
-                # Prefixed on the wire. An audit action is named for what it
-                # did -- "user.deactivated" -- so its own family is "user.*",
-                # and a subscription to "audit.*" would match nothing at all.
-                # Saying where the event came from is what makes the family
-                # mean "the whole trail".
-                "event": f"audit.{action}",
-                "entityType": entity_type or "",
-                "entityId": str(entity_id) if entity_id else "",
-                "actorId": str(actor) if actor else "",
-                "occurredAt": datetime.now(UTC).isoformat(),
-            },
-        )
-    except Exception:
-        logger.exception("could not queue %s for delivery", action)
+# An action is named for what it did -- "user.deactivated" -- so its own family would be
+# "user.*". Saying where the event came from makes "audit.*" mean the whole trail.
+FAMILY = "audit"
 
 
 async def record(
@@ -78,7 +42,15 @@ async def record(
         entity_id=entity_id,
         metadata=metadata,
     )
-    await _announce(principal.organization_id, action, entity_type, entity_id, principal.user_id)
+    await outgoing.queue(
+        session,
+        org_id=principal.organization_id,
+        event=f"{FAMILY}.{action}",
+        entity_type=entity_type,
+        entity_id=entity_id,
+        user_id=principal.user_id,
+        api_key_id=principal.api_key_id,
+    )
 
 
 async def record_for_user(
@@ -90,6 +62,7 @@ async def record_for_user(
     entity_type: str | None = None,
     entity_id: uuid.UUID | None = None,
     metadata: dict[str, Any] | None = None,
+    address: str | None = None,
 ) -> None:
     """For what happens before there is a principal to attribute it to.
 
@@ -106,5 +79,46 @@ async def record_for_user(
         entity_type=entity_type,
         entity_id=entity_id,
         metadata=metadata,
+        address=address,
     )
-    await _announce(org_id, action, entity_type, entity_id, user_id)
+    await outgoing.queue(
+        session,
+        org_id=org_id,
+        event=f"{FAMILY}.{action}",
+        entity_type=entity_type,
+        entity_id=entity_id,
+        user_id=user_id,
+        address=address,
+    )
+
+
+async def record_unattributed(
+    session: AsyncSession,
+    *,
+    org_id: uuid.UUID,
+    action: str,
+    entity_type: str | None = None,
+    entity_id: uuid.UUID | None = None,
+    address: str | None = None,
+) -> None:
+    """For what was done by somebody nobody can name: a refused sign-in is not an
+    action of the account it was tried on."""
+    await repo.insert(
+        session,
+        org_id=org_id,
+        user_id=None,
+        api_key_id=None,
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        metadata=None,
+        address=address,
+    )
+    await outgoing.queue(
+        session,
+        org_id=org_id,
+        event=f"{FAMILY}.{action}",
+        entity_type=entity_type,
+        entity_id=entity_id,
+        address=address,
+    )

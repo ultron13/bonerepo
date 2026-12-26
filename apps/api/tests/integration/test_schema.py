@@ -29,6 +29,7 @@ EXPECTED_TABLES = {
     "idempotency_keys",
     "api_keys",
     "webhook_subscriptions",
+    "webhook_deliveries",
     "audit_logs",
     "performance_metrics",
     "target_policies",

@@ -12,6 +12,7 @@ from typing import Any
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import RUNS_EXECUTION, get_bus
+from plimsoll_api.observability import REFUSED
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import (
@@ -20,6 +21,7 @@ from plimsoll_api.services import (
     performance_tests,
     pools,
     preflight,
+    security_events,
     target_policy,
 )
 from plimsoll_api.services import runs as service
@@ -45,6 +47,20 @@ async def start(
 
     assessment = await preflight.assess(inputs)
     if not assessment.report.ok:
+        outside = [
+            check.detail
+            for check in assessment.report.checks
+            if check.code == "TARGET_ALLOWED" and check.status == "FAIL"
+        ]
+        if outside:
+            REFUSED.labels(reason="target").inc()
+            await security_events.caller_refused(
+                principal,
+                "run.target_refused",
+                entity_type="performance_test",
+                entity_id=test_id,
+                metadata={"reason": outside[0][:1000]},
+            )
         raise PlimsollError(
             ErrorCode.TEST_NOT_RUNNABLE,
             "This test cannot run yet.",

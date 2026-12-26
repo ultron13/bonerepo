@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Iterator
 
 import httpx
 import pytest
+import sqlalchemy as sa
 
 os.environ["PLIMSOLL_DATABASE_URL"] = os.environ.get(
     "PLIMSOLL_TEST_APP_ASYNC_URL",
@@ -116,7 +117,33 @@ def admin_org(admin_client: httpx.Client) -> uuid.UUID:
 
 
 @pytest.fixture(scope="session")
-def completed_run() -> str:
+def run_events() -> Iterator[uuid.UUID]:
+    """A subscription to what runs announce, from before the one below is started. It is
+    held for ever, so what it is due stays where it can be read."""
+    from tests.integration.test_tenant_isolation import _owner_connection
+
+    webhook = uuid.uuid4()
+    for client in _signed_in(ADMIN):
+        org = uuid.UUID(client.get("/api/v1/auth/me").json()["organizationId"])
+    held, key_ref = secrets.get_key_provider().encrypt(b"held")
+    with _owner_connection(org) as connection:
+        connection.execute(
+            sa.text(
+                "INSERT INTO webhook_subscriptions (id, organization_id, url, events, "
+                "secret_ciphertext, key_ref, not_before) VALUES (:id, :org, "
+                "'https://siem.invalid/x', '{run.completed}', :secret, :ref, 'infinity')"
+            ),
+            {"id": webhook, "org": org, "secret": held, "ref": key_ref},
+        )
+    yield webhook
+    with _owner_connection(org) as connection:
+        connection.execute(
+            sa.text("DELETE FROM webhook_subscriptions WHERE id = :id"), {"id": webhook}
+        )
+
+
+@pytest.fixture(scope="session")
+def completed_run(run_events: uuid.UUID) -> str:
     """One real run, executed once and reused: it takes about a minute."""
     from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
 

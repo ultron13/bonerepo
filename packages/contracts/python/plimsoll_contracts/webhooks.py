@@ -38,6 +38,11 @@ class Webhook(BaseModel):
     events: list[str]
     status: str
     created_at: datetime = Field(serialization_alias="createdAt")
+    # Events it does not have yet. None is lost while it is away, for three days.
+    waiting: int
+    last_sent_at: datetime | None = Field(serialization_alias="lastSentAt")
+    failing_since: datetime | None = Field(serialization_alias="failingSince")
+    last_error: str | None = Field(serialization_alias="lastError")
 
 
 class WebhookCreated(Webhook):

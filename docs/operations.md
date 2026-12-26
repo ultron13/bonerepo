@@ -199,11 +199,44 @@ an on-premises SIEM is a real deployment. It belongs on a single-tenant
 install: on a shared one it lets any organisation point a webhook at anything
 the control plane can reach. Loopback and link-local stay refused either way.
 
-**A receiver that cannot be reached is suspended**, after three attempts over
-about ten seconds. Left active, a dead endpoint turns every event into a queue
-of attempts that never drains, and the queue is what gets noticed rather than
-the endpoint. A 4xx other than 408 or 429 is not retried at all: that is the
-receiver saying it understood and declined.
+**A receiver that is away misses nothing.** An event is written with the change it is
+about, and is kept until the receiver answers 2xx. They go in order: the first that does
+not arrive holds the rest, and is tried again after five seconds, and at least every five
+minutes. A 400, 413, 415 or 422 is the receiver saying that it read this event and does
+not want it, so it is dropped and the next one goes. Any other answer keeps it.
+
+An event may arrive twice, when the answer to the first was lost. `x-plimsoll-delivery`
+is the same both times, and so is `id` in the body.
+
+**After three days away, or a 410, the subscription is suspended** and what waited is let
+go. So is one whose address now points inside the network. `GET /api/v1/webhooks` says
+how many events wait, since when it fails and why.
+`POST /api/v1/webhooks/{id}/resume` starts it again; what happened in between is in the
+audit log.
+
+### What is refused
+
+A refusal is an event too, so an attack can be seen while it happens.
+
+| Event | When | What to do |
+| --- | --- | --- |
+| `audit.auth.sign_in_refused` | A wrong password for an account that exists | One is a typing mistake. Many, from one address: block it |
+| `audit.auth.sign_in_throttled` | The throttle closed on that account. Once in fifteen minutes | Ask whose account it is. Block the address |
+| `audit.auth.session_replayed` | A session that was already used was presented again | It is ended. Reset that password, and read what the account did |
+| `audit.auth.sso_refused` | The identity provider's answer did not hold | Usually a setting. Many: look at the provider's own log |
+| `audit.run.target_refused` | A run was aimed where it may not go | Ask who started it |
+| `audit.caller.throttled` | A person or a key went over its rate. Once a minute | A loop in a script, or a key that leaked |
+| `audit.webhook.suspended` | A receiver was given up on | Mend it, and resume it |
+
+`actorId` is the person who acted and `apiKeyId` the key. Both are empty for a refused
+sign-in, because nobody knows who that was: `entity` is the account it was tried on, and
+`address` where it came from. An address is only as true as your proxy: see
+`PLIMSOLL_TRUST_PROXY_HEADERS`. The audit log has the same, and
+`GET /api/v1/audit-logs?apiKeyId=` is all that one key did.
+
+A wrong password for an account that does not exist, and an API key that is none, belong
+to no organisation. They are counted, in `plimsoll_auth_failures_total`, and in nobody's
+trail.
 
 ## Single sign-on
 
@@ -326,8 +359,10 @@ the API and port 9100 of the worker. For Grafana, import
 | `PlimsollRunsIncomplete` | Look for generators that were evicted or killed for memory: `kubectl -n plimsoll-generators get events` |
 | `PlimsollApiErrors` | `/readyz` says which dependency is away |
 | `PlimsollApiSlow` | Usually the database. The dashboard says since when |
-| `PlimsollSignInsRefused` | The throttle is already slowing it. Find the address in the proxy's log, and block it there |
+| `PlimsollSignInsRefused` | The throttle is already slowing it. `auth.sign_in_refused` in the audit log has the address. Block it at the proxy |
 | `PlimsollSessionReplayed` | That session is over already. Ask whose it was, reset their password, and read what they did in the audit log |
+| `PlimsollReceiverAway` | The worker's log says why. What waits for it is kept for three days |
+| `PlimsollReceiverSuspended` | `GET /api/v1/webhooks` says why. Mend the receiver, then resume it |
 
 **Versions up to 0.1.3 lose measurements when two workers run**, which is what the
 Helm chart starts by default, and do not say so. The worker's log says
