@@ -1,6 +1,9 @@
 """The whole path, over HTTP: a run starts, containers appear, it completes."""
 
 import asyncio
+import json
+import shutil
+import subprocess
 import time
 import uuid
 from typing import Any
@@ -22,7 +25,6 @@ def _short_test(
     client: httpx.Client,
     seconds: int = 10,
     users: int = 2,
-    pool_id: str | None = None,
     rules: list[dict[str, Any]] | None = None,
     ramp: int = 1,
 ) -> str:
@@ -43,7 +45,7 @@ def _short_test(
             },
         ).json()["id"]
     )
-    pool_id = pool_id or next(
+    pool_id = next(
         str(item["id"])
         for item in client.get("/api/v1/generator-pools?limit=200").json()["items"]
         if item["name"] == "local-docker"
@@ -152,23 +154,22 @@ async def test_a_run_is_only_as_good_as_the_measurements_that_arrived(
     assert "never arrived" in judged["summary"]["sla"]["detail"]
 
 
-@pytest.mark.parametrize(("cpus", "starved"), [(0.2, True), (2, False)])
+def _docker(*arguments: str) -> str:
+    docker = shutil.which("docker") or "docker"
+    return subprocess.run(  # noqa: S603
+        [docker, *arguments], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+@pytest.mark.parametrize("squeezed", [True, False])
 def test_a_generator_that_was_the_limit_is_not_blamed_on_the_target(
-    admin_client: httpx.Client, cpus: float, starved: bool
+    admin_client: httpx.Client, squeezed: bool
 ) -> None:
-    """The same load, the same target and the real engine. Only the generator differs.
+    """The same load, the same target and the real engine. One generator loses nearly all
+    of its processor for twenty seconds, once it is warm: what an engine needs to start
+    depends on the machine, and is no test.
 
     The limit cannot be kept by anybody, so the healthy one breaks it and is believed."""
-    pool_id = admin_client.post(
-        "/api/v1/generator-pools",
-        json={
-            "name": f"cpu-{cpus}-{uuid.uuid4().hex[:8]}",
-            "runtime": "docker",
-            "config": {"image": "ghcr.io/ultron13/generator:dev", "cpuLimit": cpus},
-            "maxGenerators": 1,
-            "maxVusPerGenerator": 50,
-        },
-    ).json()["id"]
     impossible = {
         "name": "Instant",
         "metric": "p95",
@@ -177,21 +178,31 @@ def test_a_generator_that_was_the_limit_is_not_blamed_on_the_target(
         "unit": "ms",
         "severity": "ERROR",
     }
-    test_id = _short_test(admin_client, seconds=40, users=20, pool_id=pool_id, rules=[impossible])
+    test_id = _short_test(admin_client, seconds=60, users=2, rules=[impossible])
     run_id = admin_client.post(f"/api/v1/tests/{test_id}/runs").json()["id"]
-    ended = _await_status(admin_client, run_id, TERMINAL, timeout=400)
+    _await_status(admin_client, run_id, {"RUNNING"})
+    if squeezed:
+        deadline = time.monotonic() + 60
+        while not admin_client.get(f"/api/v1/runs/{run_id}/metrics").json()["totalSamples"]:
+            assert time.monotonic() < deadline, "nothing was measured"
+            time.sleep(1)
+        generator = _docker("ps", "-q", "--filter", f"label=plimsoll.run={run_id}").split()[0]
+        _docker("update", "--cpus", "0.02", generator)
+        time.sleep(20)
+        _docker("update", "--cpus", "2", generator)
+    ended = _await_status(admin_client, run_id, TERMINAL, timeout=300)
     assert ended["status"] == "COMPLETED", ended
 
     run = admin_client.get(f"/api/v1/runs/{run_id}").json()
-    [generator] = ended["generators"]
-    said = (generator, run["summary"]["sla"])
-    assert generator["watchedSeconds"] > 0, said
+    [generator_said] = [item for item in ended["generators"] if item["ordinal"] == 0]
+    said = json.dumps([ended["generators"], run["summary"]["sla"]])
+    assert generator_said["watchedSeconds"] > 0, said
     # Every container here has the clock of its host.
-    assert generator["clockCorrectionSeconds"] == 0, said
-    assert run["slaResult"] == ("INCONCLUSIVE" if starved else "FAIL"), said
-    assert run["degraded"] is starved, said
-    if starved:
-        assert generator["starvedSeconds"] >= 10, said
+    assert generator_said["clockCorrectionSeconds"] == 0, said
+    assert run["slaResult"] == ("INCONCLUSIVE" if squeezed else "FAIL"), said
+    assert run["degraded"] is squeezed, said
+    if squeezed:
+        assert 15 <= generator_said["starvedSeconds"] < generator_said["watchedSeconds"], said
         assert "Too little processor: generator 0 for" in run["summary"]["sla"]["detail"]
         assert " UTC" in run["summary"]["sla"]["detail"]
 

@@ -65,5 +65,5 @@ on, by more than two seconds, the run is inconclusive too: rates cannot be told.
 
 The figures come from [`scripts/starvation`](../../scripts/starvation/measure.py), whose
 generator is a small stand-in for JMeter, on one machine with two processors. The
-integration tests run the real JMeter with a fifth of a processor and with two, against
-the same target, and expect these two answers.
+integration tests run the real JMeter twice against the same target, once with its
+processor taken away for twenty seconds, and expect these two answers.
