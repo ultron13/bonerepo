@@ -25,6 +25,8 @@ class Sample:
     response_code: str
     message: str
     controller: bool = False
+    # Running in the whole engine when it was written down.
+    users: int | None = None
 
 
 class JtlReader:
@@ -80,6 +82,9 @@ class JtlReader:
                     response_code=record.get("responseCode", ""),
                     message=record.get("responseMessage", ""),
                     controller=record.get("responseMessage", "").startswith(CONTROLLER_MESSAGE),
+                    users=int(record["allThreads"])
+                    if record.get("allThreads", "").isdigit()
+                    else None,
                 )
             except ValueError:
                 # A torn or malformed row. The JTL in object storage remains

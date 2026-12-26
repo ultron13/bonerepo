@@ -138,6 +138,15 @@ export interface RunStatusResponse {
   generators: GeneratorView[];
 }
 
+export interface PinnedRule {
+  metric: string;
+  entity: string | null;
+  operator: string;
+  threshold: number;
+  unit?: string | null;
+  enabled?: boolean;
+}
+
 export interface SlaRuleOutcome {
   name: string;
   metric: string;
@@ -171,6 +180,8 @@ export interface Run {
   } | null;
   configurationSnapshot: {
     bundleSha256?: string;
+    /** As they were when it started. */
+    slaRules?: PinnedRule[];
     plans?: { commitSha: string }[];
   };
 }
@@ -208,6 +219,26 @@ export interface RunMetrics {
   overall: TransactionSummary | null;
   /** What limits and baselines use. Null when there is no such part. */
   steady?: SteadyPart | null;
+}
+
+/** One stretch of a run. Null is "nothing came back", which is not nought. */
+export interface TimelinePoint {
+  at: string;
+  requests: number;
+  errors: number;
+  errorRate: number | null;
+  throughput: number;
+  p50: number | null;
+  p95: number | null;
+  p99: number | null;
+  users: number | null;
+}
+
+export interface RunTimeline {
+  stepSeconds: number;
+  transaction: string | null;
+  transactions: string[];
+  points: TimelinePoint[];
 }
 
 export interface Baseline {

@@ -30,6 +30,7 @@ EXPECTED_TABLES = {
     "api_keys",
     "webhook_subscriptions",
     "webhook_deliveries",
+    "run_timelines",
     "audit_logs",
     "performance_metrics",
     "target_policies",

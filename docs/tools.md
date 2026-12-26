@@ -30,7 +30,7 @@ to operate for the sake of a few.
 | Need | Choice | Notes |
 | --- | --- | --- |
 | Dashboards | **Grafana**, **InfluxDB** | [Built](results-elsewhere.md) |
-| Watching Plimsoll itself | **Prometheus**, through its operator | [Built](operations.md#being-told): metrics, ten alerts and a Grafana dashboard |
+| Watching Plimsoll itself | **Prometheus**, through its operator | [Built](operations.md#being-told): metrics, twelve alerts and a Grafana dashboard |
 | Traces and logs | **OpenTelemetry** Collector, to any store | One setting, off by default |
 | PostgreSQL on Kubernetes | **CloudNativePG**, or the cloud's own | Example only |
 | Secrets on Kubernetes | **External Secrets** | The chart already takes an existing secret |
@@ -63,3 +63,5 @@ One scanner for one job. Two that disagree teach people to ignore both.
 - **Gatling**: its results file is undocumented, and parts of it carry another licence.
 - **Velero** as the backup: what matters is in PostgreSQL and the bucket.
 - **Our own recorder, monitoring or dashboards.** Good ones exist.
+- **A charting library for the run page.** Four small line charts are one file of
+  our own, and nothing to keep up to date. A chart that needs more is Grafana's.

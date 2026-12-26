@@ -210,6 +210,7 @@ PATCH  /schedules/{id}          # {"enabled": false}
 DELETE /schedules/{id}
 
 GET  /runs/{id}/metrics
+GET  /runs/{id}/timeline
 GET  /runs/{id}/transactions    # later slice
 GET  /runs/{id}/errors
 GET  /runs/{id}/artifacts

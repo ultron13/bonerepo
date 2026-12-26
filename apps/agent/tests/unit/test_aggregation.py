@@ -96,3 +96,13 @@ def test_a_long_name_fits_the_database_and_stays_itself() -> None:
     assert sorted(item.count for item in windows) == [1, 2]
     assert all(len(item.transaction) <= LONGEST_LABEL for item in windows)
     assert folder.recorded == 3
+
+
+def test_the_most_users_at_once_leave_with_the_window() -> None:
+    folder = Folder(run_id="r", ordinal=1)
+    for users in (3, 9, None, 7):
+        folder.record(Sample(1000.0, "Pay", 5, True, "200", "OK", users=users))
+    folder.record(Sample(1000.0, "Old", 5, True, "200", "OK"))
+    old, pay = sorted(folder.drain_all(), key=lambda window: window.transaction)
+    assert (pay.users, pay.as_message()["users"]) == (9, "9")
+    assert (old.users, old.as_message()["users"]) == (None, "")

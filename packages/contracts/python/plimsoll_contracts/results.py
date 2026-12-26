@@ -74,6 +74,38 @@ class RunMetricsResponse(BaseModel):
         )
 
 
+class TimelinePoint(BaseModel):
+    """One stretch of a run. The percentiles and the error rate are absent when nothing
+    came back in it, which is not the same as nought."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    at: datetime
+    requests: int
+    errors: int
+    error_rate: float | None = Field(alias="errorRate")
+    throughput: float
+    p50: int | None
+    p95: int | None
+    p99: int | None
+    # Of the whole run, whichever transaction this is of. Absent when its generators
+    # are from before they said.
+    users: int | None
+
+
+class RunTimeline(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    run_id: uuid.UUID = Field(alias="runId")
+    # How long a stretch is. The same from the first look at a run to the last.
+    step_seconds: int = Field(alias="stepSeconds")
+    # Null for all requests together.
+    transaction: str | None
+    # Those that can be asked for: the busiest, in a plan with a great many.
+    transactions: list[str]
+    points: list[TimelinePoint]
+
+
 class ErrorGroup(BaseModel):
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 

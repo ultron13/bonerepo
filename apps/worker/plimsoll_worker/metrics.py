@@ -12,7 +12,7 @@ import json
 import logging
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import sqlalchemy as sa
@@ -50,6 +50,13 @@ class MergedWindow:
     controller: bool = False
     began: float | None = None
     ended: float | None = None
+    # By generator. The one thing that is not merged away: two halves of one window
+    # from one generator are the same users, and from two generators they are not.
+    users: dict[str, int] = field(default_factory=dict)
+
+
+def _most(one: dict[str, int], other: dict[str, int]) -> dict[str, int]:
+    return {name: max(one.get(name, 0), other.get(name, 0)) for name in one.keys() | other.keys()}
 
 
 def _widest(
@@ -93,6 +100,8 @@ def merge_batch(messages: list[dict[str, str]]) -> list[MergedWindow]:
         row.maximum = max(row.maximum, int(message["max"]))
         row.began = _widest(min, row.began, _time(message.get("began")))
         row.ended = _widest(max, row.ended, _time(message.get("ended")))
+        if message.get("users"):
+            row.users = _most(row.users, {message["ordinal"]: int(message["users"])})
     return list(merged.values())
 
 
@@ -189,7 +198,7 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
         merged = row.sketch
         count, errors, total = row.count, row.error_count, row.total
         minimum, maximum = row.minimum, row.maximum
-        began, ended = row.began, row.ended
+        began, ended, users = row.began, row.ended, row.users
         if existing is not None:
             merged = new_sketch()
             merged.add(from_bytes(existing.sketch))
@@ -202,6 +211,7 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
             maximum = max(maximum, int(previous.get("max", 0)))
             began = _widest(min, began, previous.get("began"))
             ended = _widest(max, ended, previous.get("ended"))
+            users = _most(users, previous.get("users") or {})
 
         tags = json.dumps(
             {
@@ -213,6 +223,7 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
                 "controller": row.controller,
                 "began": began,
                 "ended": ended,
+                "users": users,
             }
         )
         parameters = {
@@ -244,6 +255,7 @@ async def write(session: AsyncSession, rows: list[MergedWindow]) -> list[MergedW
                 controller=row.controller,
                 began=began,
                 ended=ended,
+                users=users,
             )
         )
         if existing is None:

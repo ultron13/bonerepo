@@ -85,3 +85,9 @@ def test_a_read_that_ends_anywhere_reads_the_same() -> None:
         reader = JtlReader()
         parts = [*reader.feed(CONTROLLER[:cut]), *reader.feed(CONTROLLER[cut:])]
         assert parts == whole, cut
+
+
+def test_how_many_users_were_running_is_read_where_it_is_said() -> None:
+    header = "timeStamp,elapsed,label,success,allThreads"
+    found = list(JtlReader().feed(f"{header}\n1,5,a,true,12\n1,5,a,true,\n"))
+    assert [sample.users for sample in found] == [12, None]

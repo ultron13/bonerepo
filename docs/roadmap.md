@@ -91,27 +91,21 @@ On `main`, for the next release:
 - [x] A run says when its generators were the limit, and corrects their clocks
   ([ADR-0011](adr/0011-when-the-generator-was-the-limit.md))
 - [x] Limits and baselines use the steady part of a run, and both figures are shown
+- [x] Charts of response times, errors, throughput and active users, live and afterwards
 
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. Charts** (developer, performance)
-*As an engineer, I see when it went wrong, not only that it did.*
-
-- Response times, errors, throughput and active users over time, live and afterwards
-- Reloading during a run keeps what was already drawn
-- An eight-hour run opens in under three seconds
-
-**2. Data that is not shared by accident** (developer)
+**1. Data that is not shared by accident** (developer)
 *As a tester, every virtual user has its own account.*
 
 - A file split over three generators gives each different rows, and all of them
 - "Unique" refuses to start with fewer rows than users
 - A setting that is not supported is refused, never ignored
 
-**3. Load shapes** (developer, performance)
+**2. Load shapes** (developer, performance)
 *As a tester, I ask for fifty requests a second, or steps, or a spike.*
 
 - A target that stalls for ten seconds is still sent fifty a second, and the 99th
