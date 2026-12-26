@@ -122,6 +122,8 @@ class RunGenerator(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     samples_measured: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # GeneratorHealth, as it said it.
+    health: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
 
 class RunError(Base):

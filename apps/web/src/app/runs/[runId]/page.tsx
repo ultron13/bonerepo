@@ -188,6 +188,9 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
 
   const live = useLiveRun(runId, running);
   const sla = run.data?.summary?.sla;
+  // What was said above is not said twice.
+  const doubt = sla?.detail.replace(run.data?.summary?.reason ?? "", "").trim();
+  const corrected = (status.data?.generators ?? []).filter((item) => item.clockCorrectionSeconds);
 
   return (
     <main className="space-y-6">
@@ -244,6 +247,13 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
         {run.data?.summary?.reason ? (
           <p className="mt-4 text-sm text-fail" role="alert">
             {run.data.summary.reason}
+          </p>
+        ) : null}
+        {doubt ? <p className="mt-4 text-sm text-warn">{doubt}</p> : null}
+        {corrected.length > 0 ? (
+          <p className="mt-4 text-xs text-muted">
+            The clock of generator {corrected.map((item) => item.ordinal).join(", ")} was wrong. Its
+            times were corrected here, and not in its raw files.
           </p>
         ) : null}
       </Card>
@@ -343,7 +353,6 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
               ))}
             </tbody>
           </table>
-          {sla.detail ? <p className="mt-3 text-xs text-warn">{sla.detail}</p> : null}
         </Card>
       ) : null}
 

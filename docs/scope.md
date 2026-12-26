@@ -57,7 +57,7 @@ another way, the last section says so and why.
 | Highest number of users, longest duration | Built, for each project and the organisation |
 | Stop everything at once | Built |
 | Highest request rate | Later, with load shapes. Users alone do not bound it |
-| Generator CPU and memory, and "the generator was the limit" | Next |
+| "The generator was the limit" | Built, for the processor: [ADR-0011](adr/0011-when-the-generator-was-the-limit.md). Memory: later |
 
 ## Results
 

@@ -125,6 +125,8 @@ export interface GeneratorView {
   assignedUsers: number;
   detail: string | null;
   lastHeartbeat: string | null;
+  /** Added to every time it measured. Null until it has finished. */
+  clockCorrectionSeconds?: number | null;
 }
 
 export interface RunStatusResponse {

@@ -15,6 +15,8 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_contracts.agent import GeneratorHealth
+
 _COLUMNS = (
     "id, project_id, performance_test_id, run_number, status, trigger_source, "
     "started_at, ended_at, initiated_by, configuration_snapshot, summary, "
@@ -243,7 +245,7 @@ async def generators_for(session: AsyncSession, run_id: uuid.UUID) -> list[sa.Ro
                 sa.text(
                     "SELECT id, ordinal, external_ref, assigned_users, status, "
                     "       last_heartbeat, started_at, ended_at, detail, "
-                    "       samples_measured "
+                    "       samples_measured, health "
                     "FROM run_generators WHERE run_id = :run ORDER BY ordinal"
                 ),
                 {"run": run_id},
@@ -296,6 +298,7 @@ async def report_from_agent(
     status: str,
     detail: str | None = None,
     samples: int | None = None,
+    health: GeneratorHealth | None = None,
 ) -> bool:
     """What the generator says about itself, which cannot raise the dead.
 
@@ -307,7 +310,8 @@ async def report_from_agent(
             sa.text(
                 "UPDATE run_generators SET status = :status, last_heartbeat = now(), "
                 "  detail = COALESCE(:detail, detail), "
-                "  samples_measured = COALESCE(CAST(:samples AS bigint), samples_measured) "
+                "  samples_measured = COALESCE(CAST(:samples AS bigint), samples_measured), "
+                "  health = COALESCE(CAST(:health AS jsonb), health) "
                 "WHERE run_id = :run AND ordinal = :ordinal "
                 "  AND status NOT IN ('COMPLETED', 'FAILED', 'LOST') RETURNING id"
             ),
@@ -317,6 +321,7 @@ async def report_from_agent(
                 "status": status,
                 "detail": detail,
                 "samples": samples,
+                "health": health.model_dump_json() if health else None,
             },
         )
     ).first()

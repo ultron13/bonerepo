@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -27,6 +28,7 @@ from plimsoll_contracts.agent import (
     Command,
     CommandFrame,
     ErrorsFrame,
+    Heartbeat,
     HeartbeatAck,
     MetricsFrame,
     Registered,
@@ -153,19 +155,24 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         allowlist=snapshot.get("allowlist", []),
                         allowed_elements=snapshot.get("allowedElements", []),
                         variables=resolved,
+                        server_time=time.time(),
                     ).model_dump_json(by_alias=True)
                 )
                 if pushes is None:
                     pushes = asyncio.create_task(_push_commands(websocket, claims))
 
             elif kind == "heartbeat":
+                beat = Heartbeat.model_validate(raw)
                 async with session_for_org(claims.organization_id) as session:
                     await repo.touch_heartbeat(session, claims.run_id, claims.ordinal)
                 desired, command = await _desired(claims)
                 await websocket.send_text(
-                    HeartbeatAck(desired_state=desired, command=command).model_dump_json(
-                        by_alias=True
-                    )
+                    HeartbeatAck(
+                        desired_state=desired,
+                        command=command,
+                        sent=beat.sent,
+                        server_time=time.time(),
+                    ).model_dump_json(by_alias=True)
                 )
 
             elif kind == "metrics":
@@ -233,6 +240,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         report.state,
                         (report.reason or "")[:MAX_REASON] or None,
                         samples=report.samples,
+                        health=report.health,
                     )
                 await websocket.send_text(Accepted(seq=report.seq).model_dump_json())
 

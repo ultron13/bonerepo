@@ -18,7 +18,13 @@ pytestmark = pytest.mark.integration
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 
 
-def _short_test(client: httpx.Client, seconds: int = 10, users: int = 2) -> str:
+def _short_test(
+    client: httpx.Client,
+    seconds: int = 10,
+    users: int = 2,
+    pool_id: str | None = None,
+    rules: list[dict[str, Any]] | None = None,
+) -> str:
     project_id = str(
         client.post(
             "/api/v1/projects",
@@ -36,7 +42,7 @@ def _short_test(client: httpx.Client, seconds: int = 10, users: int = 2) -> str:
             },
         ).json()["id"]
     )
-    pool_id = next(
+    pool_id = pool_id or next(
         str(item["id"])
         for item in client.get("/api/v1/generator-pools?limit=200").json()["items"]
         if item["name"] == "local-docker"
@@ -53,7 +59,7 @@ def _short_test(client: httpx.Client, seconds: int = 10, users: int = 2) -> str:
                     "generatorPoolId": pool_id,
                 },
                 "plans": [{"scriptRepoId": repo_id, "virtualUsers": users, "executionOrder": 1}],
-                "slaRules": [],
+                "slaRules": rules or [],
             },
         ).json()["id"]
     )
@@ -143,3 +149,47 @@ async def test_a_run_is_only_as_good_as_the_measurements_that_arrived(
     judged = (await asyncio.to_thread(admin_client.get, f"/api/v1/runs/{run_id}")).json()
     assert judged["summary"]["missingSamples"] == 7
     assert "never arrived" in judged["summary"]["sla"]["detail"]
+
+
+@pytest.mark.parametrize(("cpus", "starved"), [(0.2, True), (2, False)])
+def test_a_generator_that_was_the_limit_is_not_blamed_on_the_target(
+    admin_client: httpx.Client, cpus: float, starved: bool
+) -> None:
+    """The same load, the same target and the real engine. Only the generator differs.
+
+    The limit cannot be kept by anybody, so the healthy one breaks it and is believed."""
+    pool_id = admin_client.post(
+        "/api/v1/generator-pools",
+        json={
+            "name": f"cpu-{cpus}-{uuid.uuid4().hex[:8]}",
+            "runtime": "docker",
+            "config": {"image": "ghcr.io/ultron13/generator:dev", "cpuLimit": cpus},
+            "maxGenerators": 1,
+            "maxVusPerGenerator": 50,
+        },
+    ).json()["id"]
+    impossible = {
+        "name": "Instant",
+        "metric": "p95",
+        "operator": "lt",
+        "threshold": 1,
+        "unit": "ms",
+        "severity": "ERROR",
+    }
+    test_id = _short_test(admin_client, seconds=40, users=20, pool_id=pool_id, rules=[impossible])
+    run_id = admin_client.post(f"/api/v1/tests/{test_id}/runs").json()["id"]
+    ended = _await_status(admin_client, run_id, TERMINAL, timeout=400)
+    assert ended["status"] == "COMPLETED", ended
+
+    run = admin_client.get(f"/api/v1/runs/{run_id}").json()
+    [generator] = ended["generators"]
+    said = (generator, run["summary"]["sla"])
+    assert generator["watchedSeconds"] > 0, said
+    # Every container here has the clock of its host.
+    assert generator["clockCorrectionSeconds"] == 0, said
+    assert run["slaResult"] == ("INCONCLUSIVE" if starved else "FAIL"), said
+    assert run["degraded"] is starved, said
+    if starved:
+        assert generator["starvedSeconds"] >= 10, said
+        assert "Too little processor: generator 0 for" in run["summary"]["sla"]["detail"]
+        assert " UTC" in run["summary"]["sla"]["detail"]

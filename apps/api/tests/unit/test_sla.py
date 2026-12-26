@@ -236,3 +236,14 @@ def test_measurements_that_never_arrived_are_not_a_clean_pass() -> None:
 def test_a_broken_limit_is_still_broken_when_some_are_missing() -> None:
     result = evaluate([_rule(threshold=1.0)], _summary(), degraded=False, missing_samples=1)
     assert result.outcome is Verdict.FAIL
+
+
+@pytest.mark.parametrize("threshold", [100, 100_000])
+def test_doubt_about_the_generators_goes_before_any_limit(threshold: float) -> None:
+    result = evaluate(
+        [_rule(threshold=threshold)], _summary(), degraded=False, doubts="Too little processor."
+    )
+    assert result.outcome is Verdict.INCONCLUSIVE
+    assert result.detail == "Too little processor."
+    # What was found is kept, for whoever looks into it.
+    assert result.rules[0].verdict in {Verdict.PASS, Verdict.FAIL}

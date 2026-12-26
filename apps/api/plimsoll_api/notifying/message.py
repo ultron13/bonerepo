@@ -32,6 +32,9 @@ def ended(run: Any) -> tuple[str, bool, list[str]]:
     if run.status == "FAILED":
         what, problem = "could not run", True
         lines.append(summary.get("reason") or summary.get("error") or "No reason was recorded.")
+    elif run.sla_result == "INCONCLUSIVE":
+        what, problem = "proved nothing", True
+        lines.append(sla.get("detail") or "")
     elif broken:
         what, problem = "broke a limit" if len(broken) == 1 else f"broke {len(broken)} limits", True
         for rule in broken[:LIMITS_SHOWN]:

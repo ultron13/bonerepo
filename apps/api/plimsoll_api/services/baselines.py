@@ -62,7 +62,10 @@ async def choose(
     if run.status != RunStatus.COMPLETED:
         problem = "That run did not complete."
     elif run.degraded:
-        problem = "That run is degraded: it sent less than was asked, or part of it is missing."
+        problem = (
+            "That run is degraded: it sent less than was asked, part of it is "
+            "missing, or its generators were short of processor."
+        )
     elif summary.get("stoppedEarly"):
         problem = "That run was stopped because its target was failing."
     elif not (summary.get(results.KEPT_RESULTS) or {}).get("totalSamples"):

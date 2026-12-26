@@ -11,7 +11,6 @@ import contextlib
 import logging
 import os
 import sys
-import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -21,6 +20,7 @@ import httpx
 
 from plimsoll_agent.aggregation import Folder
 from plimsoll_agent.bundle import BundleError, download
+from plimsoll_agent.capacity import Watch
 from plimsoll_agent.channel import Link, RegistrationRefused
 from plimsoll_agent.errors import ErrorFolder
 from plimsoll_agent.execution import execute
@@ -143,8 +143,13 @@ async def _fold_while_running(
 
     def absorb(text: str) -> None:
         for sample in reader.feed(text):
+            sample = replace(
+                sample,
+                at=sample.at + link.clock.correction,
+                message=scrubber.text(sample.message),
+            )
             folder.record(sample)
-            faults.record(replace(sample, message=scrubber.text(sample.message)))
+            faults.record(sample)
 
     try:
         while True:
@@ -162,7 +167,7 @@ async def _fold_while_running(
                 # would be missing from it.
                 await _ship(link, folder.drain_all(), faults.drain())
                 return
-            await _ship(link, folder.drain(time.time() - LATE_SAMPLE_SECONDS), faults.drain())
+            await _ship(link, folder.drain(link.clock.now() - LATE_SAMPLE_SECONDS), faults.drain())
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(finished.wait(), timeout=WINDOW_SECONDS)
     finally:
@@ -202,6 +207,17 @@ async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[s
     return runnable, variables, Scrubber(variables, known=hosts)
 
 
+async def _watch(link: Link, folder: Folder, watch: Watch, finished: asyncio.Event) -> None:
+    while not finished.is_set():
+        try:
+            watch.look(link.clock.now(), measuring=folder.recorded > 0)
+        except Exception:
+            # Not a reason to lose the run it is looking after.
+            logger.exception("this generator could not look at itself")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(finished.wait(), timeout=WINDOW_SECONDS)
+
+
 class ResultsUnread(Exception):
     """Load was sent and part of what came back was never counted."""
 
@@ -214,6 +230,8 @@ async def _generate(
     scrubber: Scrubber,
 ) -> Outcome:
     finished = asyncio.Event()
+    link.clock.settle()
+    watch = Watch()
     folder = Folder(
         run_id=os.environ["PLIMSOLL_RUN_ID"], ordinal=int(os.environ["PLIMSOLL_ORDINAL"])
     )
@@ -227,6 +245,7 @@ async def _generate(
             scrubber,
         )
     )
+    watching = asyncio.create_task(_watch(link, folder, watch, finished))
     try:
         outcome = await execute(
             ExecutionContext(
@@ -244,12 +263,15 @@ async def _generate(
         # The folder gets to finish: its last pass carries the window JMeter
         # was still filling.
         finished.set()
+        await watching
         try:
             await asyncio.wait_for(folding, timeout=FOLD_FINISH_SECONDS)
         except Exception as exc:
             logger.exception("the last results could not be summarised")
             raise ResultsUnread from exc
-    await link.report(AgentState.RUNNING, samples=folder.recorded)
+    await link.report(
+        AgentState.RUNNING, samples=folder.recorded, health=watch.report(link.clock.report())
+    )
     return outcome
 
 

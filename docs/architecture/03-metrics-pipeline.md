@@ -56,6 +56,8 @@ flowchart TB
     WHOLE -->|"wait, five minutes at most"| PG
     WHOLE -->|yes| SLA["Limits and baseline"]
     WHOLE -->|"no: degraded,<br/>never a clean pass"| SLA
+    API -->|"was it short of processor?"| FIT{"Were the generators<br/>the limit?"}
+    FIT -->|"yes: inconclusive,<br/>before any limit"| SUM
     SLA --> SUM["Kept with the run:<br/>verdict, results, comparison"]
     SUM --> REP["Page · PDF · HTML · CSV"]
     SUM --> TELL["Notifications · webhooks"]
@@ -175,11 +177,21 @@ not by a transaction table.
 
 ## Infrastructure metrics
 
-Generator CPU, memory, disk, and network are collected by the agent and enter
-the same pipeline with `entity_type = 'generator'`, so a chart of response time
-against generator CPU is a single query. Saturated generators are a common cause
-of apparently slow targets, and the platform should make that visible rather
-than let it be mistaken for a regression.
+### The generator itself
+
+A saturated generator is a common cause of an apparently slow target. Every five seconds
+each one looks at how much processor it used, and how often it was held back. It says so
+once, at its end, with how many samples it measured. If it was short of processor for too
+long, the run is `INCONCLUSIVE` whatever its limits say, and names the generator and when:
+[ADR-0011](../adr/0011-when-the-generator-was-the-limit.md). `GET /runs/{id}/status` has
+`watchedSeconds` and `starvedSeconds` for each generator.
+
+A generator's clock may be wrong. Its times are moved to the control plane's before they
+are put into windows, so windows of several generators lie on each other.
+
+Memory, disk and network of a generator are not collected yet.
+
+### The target
 
 Target-side metrics arrive through monitor plugins — Prometheus and
 OpenTelemetry first — normalised into the same schema.
