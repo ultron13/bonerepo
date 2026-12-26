@@ -144,19 +144,21 @@ Think time maps to JMeter Timers; pacing maps to Constant Throughput Timer;
 parameterisation maps to CSV Data Set Config; transactions map to Transaction
 Controllers.
 
-**Data distribution (v0.2).** A CSV replicated as-is to N generators means
-every generator replays the same rows — the same usernames logging in from
-twenty-five machines at once, cache hit rates inflated, uniqueness constraints
-violated. Replicated data quietly distorts results, so distribution is declared
-per data file in the manifest ([script repositories](07-script-repos.md)) and
-applied by the agent at fetch time:
+**Data distribution.** A CSV replicated as-is to N generators means every generator
+replays the same rows: the same people logging in from twenty-five machines at once, cache
+hit rates inflated, uniqueness constraints violated. So the manifest says for each file how
+it is shared out ([script repositories](07-script-repos.md#data-files)):
 
-- **shared** — every generator receives the full file; right for read-only
-  lookup data. The default.
-- **partitioned** — the control plane assigns each generator a disjoint row
-  range, remainder distributed like VU allocation, so rows reconcile exactly.
-- **unique** — rows allocated so no two virtual users anywhere in the run
-  share one.
+- **shared**: every generator has the whole file. The default.
+- **partitioned**: every generator has rows of its own, and together they have all of them.
+- **unique**: so does every virtual user, for the whole run.
+
+Whether that can be kept is checked before the run starts, against the commit that will
+run. The run pins what was promised, and each generator does its part of it when it has
+fetched the bundle, from its place among the others and nothing else: which rows are whose
+follows from the numbers, so nobody has to hand them out. It checks again first, with the
+same code. A generator from before this could do it is refused, because it would send every
+row and say nothing.
 
 ## Execution plan
 

@@ -7,14 +7,17 @@ plugin is a supply-chain hole and an unreproducible run.
 
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from plimsoll_contracts.data import Distribution
+
+MANIFEST_NAME = "plimsoll.yaml"
 SUPPORTED_VERSION = 1
 MAX_MANIFEST_BYTES = 64 * 1024
-SHARED = "shared"
 
 
 class ManifestError(Exception):
@@ -31,13 +34,19 @@ class _Loader(yaml.SafeLoader):
         return super().compose_node(parent, index)
 
 
-class ManifestData(BaseModel):
+class _Strict(BaseModel):
+    """A word that is misspelt, or from a later version, would otherwise be a setting
+    that somebody believes in and nobody applies."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ManifestData(_Strict):
     path: str = Field(min_length=1)
-    # partitioned and unique ship with the v0.2 workload work.
-    distribution: str = SHARED
+    distribution: Distribution = Distribution.SHARED
 
 
-class ManifestPlan(BaseModel):
+class ManifestPlan(_Strict):
     path: str = Field(min_length=1)
     data: list[ManifestData] = Field(default_factory=list)
     variables: list[str] = Field(default_factory=list)
@@ -57,18 +66,35 @@ class ManifestPlan(BaseModel):
         return value
 
 
-class ManifestPlugin(BaseModel):
+class ManifestPlugin(_Strict):
     id: str = Field(min_length=1)
     version: str = Field(min_length=1)
     sha256: str = Field(min_length=1)
 
 
-class Manifest(BaseModel):
+class Manifest(_Strict):
     version: int
-    engine: str = "jmeter"
+    engine: Literal["jmeter"] = "jmeter"
     jmeter_version: str | None = None
     plugins: list[ManifestPlugin] = Field(default_factory=list)
     plans: list[ManifestPlan] = Field(default_factory=list)
+
+
+def find_manifest(root: Path, plan_path: str) -> Path | None:
+    """The plan's directory first, then upward to the repository root."""
+    directory = (root / plan_path).parent
+    while True:
+        candidate = directory / MANIFEST_NAME
+        if candidate.is_file():
+            return candidate
+        if directory == root or root not in directory.parents:
+            return None
+        directory = directory.parent
+
+
+def entry_for(manifest: Manifest, plan_path: str) -> ManifestPlan | None:
+    name = Path(plan_path).name
+    return next((plan for plan in manifest.plans if Path(plan.path).name == name), None)
 
 
 def _readable(exc: ValidationError) -> str:

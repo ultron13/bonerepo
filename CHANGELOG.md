@@ -24,12 +24,15 @@ version may change an interface.
 - **Charts**: response times, errors, throughput and active users over time, live and
   afterwards, for all requests or one transaction. A reload keeps everything, and a run
   keeps its charts when its measurements are past their retention.
+- **Data files are shared out** when the manifest asks: `partitioned` gives each generator
+  rows of its own, and `unique` each virtual user. A test with too few rows does not start.
 
 ### Fixed
 - **A webhook receiver that was away for ten seconds was cut off**, and missed what
   happened. Events are now kept for three days, and sent in order.
 - Events were lost while Redis was away.
 - Signing in and out with a password was not in the audit log.
+- `distribution` in `plimsoll.yaml` was read and ignored: every generator sent every row.
 
 ### Upgrading
 - Migrations 0023 to 0025 run by themselves and delete nothing. Webhook events from the minutes of
@@ -47,6 +50,10 @@ version may change an interface.
 - Point generator pools at the new generator image. An older one does not say how it was, nor
   how many users it had.
 - A receiver that answers 401, 403, 404 or a redirect is asked again. It was given up on.
+- **A manifest is now read at every start, and what it says must be known.** A misspelt
+  setting, a declared file that is not there, or a promise about data that cannot be kept
+  stops a test that ran before. Validate your tests after the upgrade.
+- A test that shares out data needs the new generator image, and is refused with an older one.
 
 ## 0.1.4 (2026-12-26)
 

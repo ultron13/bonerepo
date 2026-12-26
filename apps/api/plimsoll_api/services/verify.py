@@ -13,7 +13,15 @@ from pathlib import Path
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.git.client import GitAccess, GitError, fetch_plan, resolve_ref
 from plimsoll_api.plans.jmx import PlanParseError, PlanSummary, parse_plan_file
-from plimsoll_api.plans.manifest import Manifest, ManifestError, parse_manifest
+from plimsoll_api.plans.manifest import (
+    MANIFEST_NAME,
+    Manifest,
+    ManifestError,
+    entry_for,
+    find_manifest,
+    parse_manifest,
+)
+from plimsoll_api.services import data_files
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.scripts import (
     Finding,
@@ -23,8 +31,6 @@ from plimsoll_contracts.scripts import (
     PluginSummary,
     VerifyReport,
 )
-
-MANIFEST_NAME = "plimsoll.yaml"
 
 
 def _error(code: str, message: str, location: str | None = None) -> Finding:
@@ -37,18 +43,6 @@ def _warning(code: str, message: str, location: str | None = None) -> Finding:
 
 def plan_checksum(plan_file: Path) -> str:
     return hashlib.sha256(plan_file.read_bytes()).hexdigest()
-
-
-def _find_manifest(root: Path, plan_path: str) -> Path | None:
-    """The plan's directory first, then upward to the repository root."""
-    directory = (root / plan_path).parent
-    while True:
-        candidate = directory / MANIFEST_NAME
-        if candidate.is_file():
-            return candidate
-        if directory == root or root not in directory.parents:
-            return None
-        directory = directory.parent
 
 
 def _summary_response(summary: PlanSummary) -> PlanSummaryResponse:
@@ -108,8 +102,7 @@ def _manifest_findings(
     manifest: Manifest, plan_path: str, summary: PlanSummary, root: Path
 ) -> list[Finding]:
     findings: list[Finding] = []
-    plan_name = Path(plan_path).name
-    entry = next((plan for plan in manifest.plans if Path(plan.path).name == plan_name), None)
+    entry = entry_for(manifest, plan_path)
     if entry is None:
         return [
             _error(
@@ -128,6 +121,11 @@ def _manifest_findings(
                     f"{data.path} is declared in the manifest but absent at this commit.",
                     MANIFEST_NAME,
                 )
+            )
+        else:
+            findings.extend(
+                _error("DATA_NOT_SHARED_OUT", problem, MANIFEST_NAME)
+                for problem in data_files.problems(data, summary, plan_directory, root)
             )
 
     declared = {data.path for data in entry.data}
@@ -187,6 +185,10 @@ async def run(access: GitAccess, plan_path: str, ref: str) -> VerifyReport:
                         _error("WORKLOAD_NOT_WIRED", problem, plan_path)
                         for problem in summary.workload_problems
                     )
+                    findings.extend(
+                        _warning("DATA_RUNS_OUT", said, plan_path)
+                        for said in data_files.runs_out(summary, set())
+                    )
                     if not summary.reads_duration:
                         findings.append(
                             _warning(
@@ -197,7 +199,7 @@ async def run(access: GitAccess, plan_path: str, ref: str) -> VerifyReport:
                             )
                         )
 
-                manifest_file = _find_manifest(root, plan_path)
+                manifest_file = find_manifest(root, plan_path)
                 # A manifest is optional: a repository needing nothing beyond
                 # stock JMeter is verified from the plan alone.
                 if manifest_file is not None:

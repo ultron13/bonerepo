@@ -58,3 +58,22 @@ def test_malformed_yaml_is_refused() -> None:
 def test_a_document_that_is_not_a_mapping_is_refused() -> None:
     with pytest.raises(ManifestError):
         parse_manifest("- just\n- a\n- list\n")
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["distribution: sharded", "distrbution: unique", "distribution: unique\n        by: region"],
+)
+def test_a_setting_that_nobody_applies_is_refused(line: str) -> None:
+    """It used to be read, kept, and never looked at again."""
+    text = (
+        "version: 1\nengine: jmeter\nplans:\n  - path: p.jmx\n    data:\n"
+        f"      - path: data/a.csv\n        {line}\n"
+    )
+    with pytest.raises(ManifestError):
+        parse_manifest(text)
+
+
+def test_another_engine_is_refused() -> None:
+    with pytest.raises(ManifestError):
+        parse_manifest("version: 1\nengine: k6\nplans: []\n")

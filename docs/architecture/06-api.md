@@ -186,6 +186,7 @@ whenever the test exists — the report is the answer, not an error. It carries 
 | `VARIABLES_PRESENT` | A variable the plan references has no stored value |
 | `TARGET_ALLOWED` | A resolved target host is outside the target policy allowlist |
 | `WORKLOAD_WIRED` | A thread group ignores the workload and would run its own number of users |
+| `DATA_FILES` | A data file cannot be [shared out](07-script-repos.md#data-files) as the manifest asks, or the manifest cannot be read. When it passes, it names the files that every generator has whole |
 | `CAPACITY` | The pool has fewer free virtual users than the test asks for |
 
 Every check runs and every result is reported: validation that refuses to name

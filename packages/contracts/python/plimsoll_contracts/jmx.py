@@ -20,6 +20,7 @@ from xml.etree.ElementTree import Element
 
 from defusedxml.ElementTree import ParseError, fromstring
 
+from plimsoll_contracts.data import DataSet
 from plimsoll_contracts.elements import (
     CONTAINED,
     HTTP_SAMPLERS,
@@ -37,6 +38,7 @@ VARIABLE = re.compile(r"\$\{(?!__)([A-Za-z_][A-Za-z0-9_]*)\}")
 # the agent hands it a stored value and the workload.
 PROPERTY = re.compile(r"\$\{__(?:P|property)\(\s*([^,(){}\s]+)\s*(?:,([^(){}]*))?\)\}")
 WORKLOAD_PROPERTIES = {"threads", "rampup", "duration"}
+FILE_FUNCTION = re.compile(r"\$\{__(?:CSVRead|StringFromFile|FileToString)\(\s*([^,(){}]+)")
 # A function may store its result: ${__Random(1,9,ORDER_ID)} defines ORDER_ID.
 FUNCTION_ARGUMENT = re.compile(r"[,(]\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
 SCRIPT_ASSIGNMENT = re.compile(r"vars\.put(?:Object)?\(\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']")
@@ -105,6 +107,12 @@ class PlanSummary:
     # Reasons this plan would not generate the load it is asked for.
     workload_problems: list[str] = field(default_factory=list)
     reads_duration: bool = False
+    data_sets: list[DataSet] = field(default_factory=list)
+    # Files that a function reads by itself, past any CSV Data Set.
+    read_by_functions: list[str] = field(default_factory=list)
+    # Whether its users are numbered from one to as many as were asked for. Those of a
+    # thread group that starts new ones as it goes are not.
+    numbered_users: bool = True
 
 
 def _name(element: Element) -> str:
@@ -173,6 +181,21 @@ def _arguments(element: Element) -> dict[str, str]:
     return found
 
 
+def _data_set(props: dict[str, str]) -> DataSet:
+    names = props.get("variableNames", "")
+    return DataSet(
+        filename=props["filename"],
+        names=tuple(part.strip() for part in names.split(",")) if names else (),
+        ignores_first_line=props.get("ignoreFirstLine") == "true",
+        quoted=props.get("quotedData") == "true",
+        delimiter=props.get("delimiter", ","),
+        encoding=props.get("fileEncoding", ""),
+        share_mode=props.get("shareMode", ""),
+        recycles=props.get("recycle") == "true",
+        stops=props.get("stopThread") == "true",
+    )
+
+
 def _workload_problems(groups: list[tuple[str, bool]]) -> list[str]:
     """JMeter takes the number of users from the plan. A plan that does not ask
     for ours runs its own number, and the results describe a test nobody asked
@@ -210,6 +233,8 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     controllers: set[str] = set()
     timers: set[str] = set()
     data_files: set[str] = set()
+    data_sets: list[DataSet] = []
+    numbered_users = True
     targets: set[PlanTarget] = set()
     defined: dict[str, str] = {}
     redefined: set[str] = set()
@@ -238,6 +263,7 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
                 texts = " ".join(part.text or "" for part in element.iter())
                 wired = any(match[0] == "threads" for match in PROPERTY.findall(texts))
                 main_groups.append((_name(element) or "unnamed", wired))
+                numbered_users = numbered_users and testclass == "ThreadGroup"
         elif testclass == "TransactionController":
             controllers.add(_name(element))
         elif testclass.endswith("Timer"):
@@ -246,6 +272,7 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
             filename = props.get("filename", "")
             if filename:
                 data_files.add(filename)
+                data_sets.append(_data_set(props))
             if props.get("variableNames"):
                 names.update(part.strip() for part in props["variableNames"].split(","))
             elif filename and read_header is not None:
@@ -321,6 +348,9 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
         undefined=sorted(undefined),
         workload_problems=_workload_problems(main_groups),
         reads_duration="duration" in properties,
+        data_sets=data_sets,
+        read_by_functions=sorted({name.strip() for name in FILE_FUNCTION.findall(text)}),
+        numbered_users=numbered_users,
     )
 
 

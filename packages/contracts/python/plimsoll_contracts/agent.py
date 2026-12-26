@@ -11,10 +11,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from plimsoll_contracts.data import SharedOut
+
 # One number, because the two sides have to agree on it. After this long without
 # contact the control plane gives the generator up, and the generator -- which
 # can no longer be told to stop -- stops.
 CONTROL_LOST_SECONDS = 60
+# In `Register.supports`: shares out data files.
+SHARES_DATA = "shares-data"
 
 
 class AgentState(StrEnum):
@@ -38,6 +42,9 @@ class Register(BaseModel):
     type: Literal["register"] = "register"
     ordinal: int
     version: str
+    # What it does beyond the first version. A generator that lacks something the run
+    # needs is refused: it would do without, and say nothing.
+    supports: list[str] = Field(default_factory=list)
 
 
 # A generator that was short of the processor all day says so in few words.
@@ -109,6 +116,11 @@ class Registered(BaseModel):
     allowed_elements: list[str] = Field(default_factory=list, serialization_alias="allowedElements")
     # Names to values, for the variables the plan references. In memory only.
     variables: dict[str, str] = Field(default_factory=dict)
+    # Data files that are shared out, and what this generator is of the whole.
+    shared_out: list[SharedOut] = Field(default_factory=list, serialization_alias="sharedOut")
+    generators: int = 1
+    first_user: int = Field(default=0, serialization_alias="firstUser")
+    total_users: int = Field(default=0, serialization_alias="totalUsers")
     # What time it is here.
     server_time: float | None = Field(default=None, serialization_alias="serverTime")
 
