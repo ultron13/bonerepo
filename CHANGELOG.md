@@ -21,6 +21,9 @@ version may change an interface.
 - A generator whose clock is wrong is corrected.
 - **Limits and baselines use the steady part of a run**, from when all users are there.
   The page, the report and the table show it beside the whole run.
+- **Charts**: response times, errors, throughput and active users over time, live and
+  afterwards, for all requests or one transaction. A reload keeps everything, and a run
+  keeps its charts when its measurements are past their retention.
 
 ### Fixed
 - **A webhook receiver that was away for ten seconds was cut off**, and missed what
@@ -29,7 +32,7 @@ version may change an interface.
 - Signing in and out with a password was not in the audit log.
 
 ### Upgrading
-- Migrations 0023 and 0024 run by themselves and delete nothing. Webhook events from the minutes of
+- Migrations 0023 to 0025 run by themselves and delete nothing. Webhook events from the minutes of
   the upgrade itself are in the audit log and may not be sent.
 - `x-plimsoll-delivery` is now the number of the delivery. It was the subscription's.
 - A run that passed on a generator that is too small may now be inconclusive. Use more
@@ -41,7 +44,8 @@ version may change an interface.
   baseline from an older version still works, compared over the whole run; choose a new
   one to compare the steady parts.
 - The table (CSV) has rows for both, told apart by a last column, `Measured`.
-- Point generator pools at the new generator image. An older one does not say how it was.
+- Point generator pools at the new generator image. An older one does not say how it was, nor
+  how many users it had.
 - A receiver that answers 401, 403, 404 or a redirect is asked again. It was given up on.
 
 ## 0.1.4 (2026-12-26)

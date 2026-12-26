@@ -19,6 +19,7 @@ JTL → per-window HDR histogram in the agent → Redis stream → worker merges
 - **A finished run is read from what it kept** (`results`, `stretches`, `comparison` in its summary), never recomputed.
 - **Units:** latency in milliseconds, error rate as a ratio from 0 to 1, throughput per second. Convert only for display.
 - **Two parts.** `RunMetricsResponse` is the whole run and `steady` what came after the ramp-up. Whatever judges uses `.judged()`; whatever counts or reconciles uses the whole. Compare like with like: a run may have no steady part.
+- **Charts** come from `services/timeline.py`: each point is one merge of its windows, made by the worker into `run_timelines` as the run goes on and again at its end. Never compute them in the page, and never make a wide point from narrow ones. Opening a long run has a time limit, in `apps/worker/tests/integration/test_timelines.py`.
 - **One clock.** The agent moves every time to the control plane's, by an amount that is fixed before the load begins. Raw files keep their own.
 - **Late data matters.** Drain what the agents sent before writing the verdict.
 

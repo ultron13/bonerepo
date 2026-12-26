@@ -19,13 +19,19 @@ from plimsoll_api.reporting import report as reporting
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.permissions import Permission, requires
-from plimsoll_api.services import baselines, idempotency, results, starting
+from plimsoll_api.services import baselines, idempotency, results, starting, timeline
 from plimsoll_api.services import runs as service
 from plimsoll_contracts.agent import Command, GeneratorHealth
 from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.errors import ErrorCode
+from plimsoll_contracts.metrics import LONGEST_LABEL
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
-from plimsoll_contracts.results import ErrorGroup, RunErrorsResponse, RunMetricsResponse
+from plimsoll_contracts.results import (
+    ErrorGroup,
+    RunErrorsResponse,
+    RunMetricsResponse,
+    RunTimeline,
+)
 from plimsoll_contracts.runs import (
     GeneratorView,
     RunResponse,
@@ -308,6 +314,21 @@ async def get_run_metrics(run_id: uuid.UUID, session: TenantSession) -> RunMetri
     Reading results is a read, so TEST_READ is enough.
     """
     return await results.for_run(session, run_id)
+
+
+@router.get(
+    "/api/v1/runs/{run_id}/timeline",
+    response_model=RunTimeline,
+    dependencies=[Depends(requires(Permission.TEST_READ))],
+)
+async def get_run_timeline(
+    run_id: uuid.UUID,
+    session: TenantSession,
+    transaction: Annotated[str | None, Query(max_length=LONGEST_LABEL)] = None,
+) -> RunTimeline:
+    """What its charts are drawn from, while it runs and afterwards: of all requests, or
+    of one transaction."""
+    return await timeline.for_run(session, run_id, transaction)
 
 
 @router.get(

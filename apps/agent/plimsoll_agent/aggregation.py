@@ -33,6 +33,7 @@ class _Bucket:
     controller: bool = False
     began: float = math.inf
     ended: float = 0.0
+    users: int | None = None
 
 
 class Folder:
@@ -68,6 +69,8 @@ class Folder:
         )
         bucket.began = min(bucket.began, sample.at)
         bucket.ended = max(bucket.ended, sample.at + sample.elapsed / 1000)
+        if sample.users is not None:
+            bucket.users = max(bucket.users or 0, sample.users)
         if not sample.success:
             bucket.error_count += 1
 
@@ -99,6 +102,7 @@ class Folder:
                     controller=bucket.controller,
                     began=bucket.began,
                     ended=bucket.ended,
+                    users=bucket.users,
                 )
             )
         return drained

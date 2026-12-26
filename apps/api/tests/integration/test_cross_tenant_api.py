@@ -179,6 +179,7 @@ def test_a_listing_never_reaches_across_organisations(
         "/api/v1/tests/{test}/schedules",
         "/api/v1/runs/{run}/status",
         "/api/v1/runs/{run}/metrics",
+        "/api/v1/runs/{run}/timeline",
         "/api/v1/runs/{run}/artifacts",
     ],
 )

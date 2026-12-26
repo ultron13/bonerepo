@@ -1178,6 +1178,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Timeline
+         * @description What its charts are drawn from, while it runs and afterwards: of all requests, or
+         *     of one transaction.
+         */
+        get: operations["get_run_timeline_api_v1_runs__run_id__timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/comparison": {
         parameters: {
             query?: never;
@@ -2124,6 +2145,22 @@ export interface components {
             /** Generators */
             generators: components["schemas"]["GeneratorView"][];
         };
+        /** RunTimeline */
+        RunTimeline: {
+            /**
+             * Runid
+             * Format: uuid
+             */
+            runId: string;
+            /** Stepseconds */
+            stepSeconds: number;
+            /** Transaction */
+            transaction: string | null;
+            /** Transactions */
+            transactions: string[];
+            /** Points */
+            points: components["schemas"]["TimelinePoint"][];
+        };
         /** RunsCancelled */
         RunsCancelled: {
             /** Cancelled */
@@ -2465,6 +2502,34 @@ export interface components {
             slaRules?: components["schemas"]["SlaRuleSpec"][] | null;
             /** Tags */
             tags?: string[] | null;
+        };
+        /**
+         * TimelinePoint
+         * @description One stretch of a run. The percentiles and the error rate are absent when nothing
+         *     came back in it, which is not the same as nought.
+         */
+        TimelinePoint: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Requests */
+            requests: number;
+            /** Errors */
+            errors: number;
+            /** Errorrate */
+            errorRate: number | null;
+            /** Throughput */
+            throughput: number;
+            /** P50 */
+            p50: number | null;
+            /** P95 */
+            p95: number | null;
+            /** P99 */
+            p99: number | null;
+            /** Users */
+            users: number | null;
         };
         /** TokenResponse */
         TokenResponse: {
@@ -5307,6 +5372,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunMetricsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_timeline_api_v1_runs__run_id__timeline_get: {
+        parameters: {
+            query?: {
+                transaction?: string | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunTimeline"];
                 };
             };
             /** @description Validation Error */

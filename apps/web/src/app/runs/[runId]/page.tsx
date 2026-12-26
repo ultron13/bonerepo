@@ -16,6 +16,7 @@ import {
   type RunStatusResponse,
   type SlaRuleOutcome,
 } from "@/lib/types";
+import { Charts } from "@/components/charts";
 import { useLiveRun, type LiveWindow } from "@/lib/useLiveRun";
 
 function Live({ windows }: { windows: LiveWindow[] }) {
@@ -317,8 +318,16 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
         ) : null}
       </Card>
 
+      <Charts
+        runId={runId}
+        status={status.data?.status}
+        running={running}
+        steadyFrom={metrics.data?.steady?.beganAt}
+        rules={run.data?.configurationSnapshot?.slaRules ?? []}
+      />
+
       {running ? (
-        <Card title="Live">
+        <Card title="Latest windows">
           <Live windows={live.windows} />
         </Card>
       ) : null}

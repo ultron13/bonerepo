@@ -182,3 +182,15 @@ async def test_a_name_too_long_for_the_database_is_shortened_and_kept() -> None:
 
     # Alike for longer than the database looks, and still two transactions.
     assert len(await _stored(run_id)) == 2
+
+
+async def test_users_are_known_by_generator_however_they_arrive() -> None:
+    run_id = uuid.uuid4()
+    first = {**_window(run_id, [100]), "users": "10"}
+    second = {**first, "ordinal": "1", "users": "4"}
+    again = {**first, "users": "12"}
+    async with session_for_org(ORG) as session:
+        await write(session, merge_batch([first, second]))
+        await write(session, merge_batch([again, _window(run_id, [100])]))
+    [row] = await _stored(run_id)
+    assert row.tags["users"] == {"0": 12, "1": 4}

@@ -15,6 +15,7 @@ Next.js App Router, strict TypeScript, TanStack Query. Read the guide in `node_m
 - A list may have more pages. Follow `nextCursor`.
 - Dates arrive in UTC and are localised when rendered.
 - Controls have labels, focus is visible, and status is never colour alone.
+- Charts are drawn in `src/components/charts.tsx`, by hand: four small ones that share a moment, each with one scale. No second scale on a chart. Colours were checked for people who do not tell them all apart; add none without checking. Every figure is also in the table below them, and arrow keys do what the pointer does.
 - Show numbers in the unit people wrote them in, and say how a percentile was computed.
 
 Check with `npm run typecheck`, `npm run lint`, `npm run build`, then `make e2e`. A new journey gets a Playwright test in `e2e/`. Then look at the page itself: a passing test does not notice a confusing one.

@@ -65,7 +65,7 @@ another way, the last section says so and why.
 | --- | --- |
 | Average, lowest, highest, 90th, 95th, 99th, errors, throughput | Built, merged from histograms and never averaged |
 | Limits for each transaction | Built |
-| Live view | Partly: a table. Charts are next |
+| Live view | Built: charts of response time, errors, throughput and users, and the latest windows |
 | Compare runs, and with a baseline | Built |
 | Trend over many runs | Later |
 | CPU, memory, network and disk of the system under test | Later, read from Prometheus |

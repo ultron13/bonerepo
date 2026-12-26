@@ -19,6 +19,7 @@ RESULT_OPTIONS = [
     "response_code=true",
     "response_message=true",
     "successful=true",
+    "thread_counts=true",
 ]
 
 

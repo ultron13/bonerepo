@@ -54,7 +54,7 @@ from plimsoll_api.repositories import pools as pools_repo
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.tokens import issue_agent_token
-from plimsoll_api.services import baselines, capacity, script_repos
+from plimsoll_api.services import baselines, capacity, script_repos, timeline
 from plimsoll_api.services import results as results_service
 from plimsoll_api.services.comparison import Side
 from plimsoll_api.services.sla import RuleOutcome, SlaResult, Verdict, evaluate
@@ -121,6 +121,7 @@ EXPORT_INTERVAL_SECONDS = 5
 NOTIFY_INTERVAL_SECONDS = 5
 SCHEDULE_INTERVAL_SECONDS = 5
 WEBHOOK_INTERVAL_SECONDS = 1
+CHART_INTERVAL_SECONDS = 10
 MAINTENANCE_INTERVAL_SECONDS = 3600
 # Short and flat: the broker is on the same private network, and the useful
 # behaviour is to be waiting when it returns rather than to have backed off.
@@ -183,6 +184,8 @@ class Orchestrator:
         self._bus = get_bus()
         self._judging_failures: dict[uuid.UUID, int] = {}
         self._waiting_since: dict[uuid.UUID, float] = {}
+        # When the charts of a run are next looked after.
+        self._chart_after: dict[uuid.UUID, float] = {}
         # The API and the object store, as a generator knows them.
         self._control: list[str] = []
 
@@ -297,7 +300,22 @@ class Orchestrator:
             # here leaves the limits that were there, and is tried again.
             with contextlib.suppress(LimitsNotApplied):
                 await self._limit_egress(run, org_id, generators)
+        await self._chart(run, org_id)
         return False
+
+    async def _chart(self, run: sa.Row[Any], org_id: uuid.UUID) -> None:
+        """Keep the points of its charts up with it. Never a reason to hold it up."""
+        if run.status not in (RunStatus.RUNNING, RunStatus.STOPPING):
+            return
+        now = asyncio.get_running_loop().time()
+        if now < self._chart_after.get(run.id, 0):
+            return
+        self._chart_after[run.id] = now + CHART_INTERVAL_SECONDS
+        try:
+            async with session_for_org(org_id) as session:
+                await timeline.extend(session, run, org_id=org_id, now=datetime.now(UTC))
+        except Exception:
+            logger.exception("the charts of run %s are behind", run.id)
 
     async def _limit_egress(
         self, run: sa.Row[Any], org_id: uuid.UUID, generators: list[sa.Row[Any]]
@@ -579,6 +597,7 @@ class Orchestrator:
         anyone having to work out whether it already ran: a container that is
         already gone is the outcome this wanted.
         """
+        self._chart_after.pop(run.id, None)
         async with session_for_org(org_id) as session:
             rows = await repo.generators_for(session, run.id)
         handles = [
@@ -731,6 +750,13 @@ class Orchestrator:
             outcome = "FAIL"
             detail = " ".join(filter(None, [run.summary["reason"], detail]))
             summary["sla"]["rules"].insert(0, _stopped_rule(run, stopped))
+
+        try:
+            async with session_for_org(org_id) as session:
+                await timeline.finish(session, run, org_id=org_id)
+        except Exception:
+            # What was drawn on the way is still there, and the verdict is not in it.
+            logger.exception("the charts of run %s could not be finished", run.id)
 
         async with session_for_org(org_id) as session:
             moved = await repo.conclude(

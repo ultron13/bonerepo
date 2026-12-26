@@ -49,7 +49,9 @@ flowchart TB
     RS --> MW["worker: metrics<br/>MERGES sketches of all generators<br/>one writer for each run"]
     MW --> PG[("PostgreSQL<br/>merged windows")]
     MW -->|"announced once stored"| PUB[("Redis<br/>announcement")]
-    PUB --> WS["api<br/>/ws/runs/{id}"] --> LIVE["Live page"]
+    PUB --> WS["api<br/>/ws/runs/{id}"] --> LIVE["Latest windows"]
+    PG --> CH["worker: points of the charts<br/>every ten seconds, and at the end"] --> KEPT[("PostgreSQL<br/>run_timelines")]
+    KEPT --> TL["api<br/>/runs/{id}/timeline"] --> CHARTS["Charts, live and afterwards"]
 
     PG --> WHOLE{"As many as the<br/>generators measured?"}
     API -->|"how many"| WHOLE
@@ -195,6 +197,33 @@ Memory, disk and network of a generator are not collected yet.
 
 Target-side metrics arrive through monitor plugins — Prometheus and
 OpenTelemetry first — normalised into the same schema.
+
+## How a run went over time
+
+The page draws response times, errors, throughput and active users, the same while a run
+goes on and afterwards. `GET /runs/{id}/timeline` has what they are drawn from, for all
+requests or for one `transaction`.
+
+- **A point is a stretch of time**, five seconds in a test of up to twenty minutes and two
+  minutes in one of eight hours: at most 240 for the length that was asked for. A test
+  always has the same, so the live chart is the one that stays.
+- **Its percentiles are one merge** of every window in it, never made from other points.
+- **The worker makes them as the run goes on**, every ten seconds, from windows that ended
+  at least fifteen seconds ago, and keeps them in `run_timelines`. What it has not made yet
+  is made when somebody looks. So a page that is reloaded, or opened late, has everything
+  from the beginning. When a run ends they are all made again, with whatever came late.
+- **They stay with the run.** Windows are deleted after their retention, and a run keeps
+  its charts. One from before charts were kept has them while its windows last.
+- **Nothing is not nought.** A stretch in which no request came back has no response time,
+  and the line stops. Its throughput is nought.
+- **Active users** are JMeter's own count, the most at once in each stretch, added over
+  generators. A generator from which nothing comes back keeps its last count for a minute.
+- The fifty busiest transactions can be drawn. All of them are in the figures for all
+  requests, and in the results.
+
+In the last hour of an eight-hour run of ten transactions, 57,000 windows, the figures for
+its charts were ready in 0.02 seconds, on two processors and without the way to the browser.
+A test fails if that takes three.
 
 ## The steady part of a run
 

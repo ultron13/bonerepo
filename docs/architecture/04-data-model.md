@@ -332,6 +332,9 @@ Nothing read after a run begins may come from mutable configuration.
 `degraded` records that the run finished with less capacity than planned. A
 degraded run may not become a baseline and is flagged in every comparison.
 
+`run_timelines` has the points of a run's charts: one row for each transaction and one
+without a name for all requests, each a list in order of time. They go with the run.
+
 ## Errors
 
 ```sql
