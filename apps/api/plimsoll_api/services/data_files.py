@@ -55,6 +55,16 @@ def problems(
     return [f"{data.path} is to be {data.distribution}, but {problem}." for problem in found]
 
 
+def runs_out(summary: PlanSummary, apart: set[str]) -> list[str]:
+    """Said and not refused: plans have done it for years, and some mean it."""
+    return [
+        f'{item.filename}: after its last row the plan goes on with "<EOF>" for every value, '
+        "because neither recycling nor stopping is ticked."
+        for item in summary.data_sets
+        if item.runs_out and normal(item.filename) not in apart
+    ]
+
+
 def read(
     root: Path, plan_path: str, summary: PlanSummary, *, users: int, generators: int
 ) -> DataRead:
@@ -87,4 +97,5 @@ def read(
             f"{', '.join(whole)}: each of the {generators} generators has all of it, so the "
             "same rows are sent from each."
         )
+    said.extend(runs_out(summary, apart))
     return DataRead(shared_out=shared_out, said=said, problems=wrong)

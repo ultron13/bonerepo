@@ -61,6 +61,14 @@ class DataSet:
     delimiter: str = ","
     encoding: str = ""
     share_mode: str = ""
+    recycles: bool = False
+    stops: bool = False
+
+    @property
+    def runs_out(self) -> bool:
+        """After the last row JMeter goes on, with "<EOF>" for every value. A plan that was
+        written by hand and says nothing of it does that too."""
+        return not self.recycles and not self.stops
 
     @property
     def first_line_is_names(self) -> bool:
@@ -157,6 +165,11 @@ def check(
     """How many rows it has. Raises `DataProblem` when it cannot be shared out, among so
     many if that is known."""
     how = reader_of(wanted.path, data_sets)
+    if any(item.runs_out for item in data_sets if normal(item.filename) == normal(wanted.path)):
+        raise DataProblem(
+            'after the last row the plan goes on with "<EOF>" for every value. Tick "Recycle '
+            'on EOF" or "Stop thread on EOF" in the CSV Data Set'
+        )
     if wanted.distribution is Distribution.PARTITIONED:
         for item in data_sets:
             if normal(item.filename) == normal(wanted.path) and (

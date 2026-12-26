@@ -133,6 +133,8 @@ goes through again and again. For one account each, give as many rows as users.
 - the same row twice in a `unique` file: two users would share it
 - the first line is the names of the columns and the plan reads it as data. Tick *Ignore
   first line* in the CSV Data Set
+- neither *Recycle on EOF* nor *Stop thread on EOF* is ticked: after its last row a user
+  would go on with `<EOF>` for a name. For a `shared` file this is said and not refused
 - no CSV Data Set of the plan reads the file by that name, or two read it in different ways
 - a function such as `${__CSVRead(…)}` reads it too, and would not keep to the shares
 - `partitioned` with *Sharing mode: Current thread*, where every user begins at the top

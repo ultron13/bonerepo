@@ -185,6 +185,10 @@ async def run(access: GitAccess, plan_path: str, ref: str) -> VerifyReport:
                         _error("WORKLOAD_NOT_WIRED", problem, plan_path)
                         for problem in summary.workload_problems
                     )
+                    findings.extend(
+                        _warning("DATA_RUNS_OUT", said, plan_path)
+                        for said in data_files.runs_out(summary, set())
+                    )
                     if not summary.reads_duration:
                         findings.append(
                             _warning(

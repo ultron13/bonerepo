@@ -32,7 +32,12 @@ def _accounts(count: int) -> str:
 
 
 def _reads(**how: object) -> DataSet:
-    given: dict[str, object] = {"filename": PATH, "names": NAMES, "ignores_first_line": True}
+    given: dict[str, object] = {
+        "filename": PATH,
+        "names": NAMES,
+        "ignores_first_line": True,
+        "recycles": True,
+    }
     return DataSet(**{**given, **how})  # type: ignore[arg-type]
 
 
@@ -122,6 +127,7 @@ def test_rows_are_counted_as_the_plan_reads_them(
         ("unique", "", {}, "it is empty"),
         ("unique", _accounts(8) + '"x\n', {"quoted": True}, "never closed"),
         ("unique", _accounts(8), {"encoding": "UTF-16"}, "use UTF-8"),
+        ("unique", _accounts(8), {"recycles": False}, 'goes on with "<EOF>"'),
         ("partitioned", _accounts(8), {"share_mode": "shareMode.thread"}, "from the beginning"),
         ("partitioned", _accounts(8), {"share_mode": "k${__threadNum}"}, "from the beginning"),
         ("unique", _accounts(8), {"filename": "data/others.csv"}, "no CSV Data Set"),
@@ -164,13 +170,16 @@ def test_a_plan_says_how_it_reads_its_files() -> None:
         '<jmeterTestPlan><hashTree><CSVDataSet testclass="CSVDataSet">'
         '<stringProp name="filename">data/users.csv</stringProp>'
         '<stringProp name="variableNames">a, b</stringProp>'
+        '<boolProp name="stopThread">true</boolProp>'
         '<boolProp name="quotedData">true</boolProp></CSVDataSet><hashTree/>'
         '<KIND testclass="KIND" testname="U"><stringProp name="n">${__P(threads)}</stringProp>'
         "</KIND><hashTree/>"
         '<X name="${__CSVRead(data/ids.csv,0)}"/></hashTree></jmeterTestPlan>'
     )
     summary = parse_plan(text.replace("KIND", "ThreadGroup"))
-    assert summary.data_sets == [DataSet(filename="data/users.csv", names=("a", "b"), quoted=True)]
+    [data_set] = summary.data_sets
+    assert data_set == DataSet(filename="data/users.csv", names=("a", "b"), quoted=True, stops=True)
+    assert not data_set.runs_out
     assert summary.read_by_functions == ["data/ids.csv"]
     assert summary.numbered_users
     # It starts users as it goes, with numbers past what was asked for.

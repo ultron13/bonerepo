@@ -191,6 +191,8 @@ def _data_set(props: dict[str, str]) -> DataSet:
         delimiter=props.get("delimiter", ","),
         encoding=props.get("fileEncoding", ""),
         share_mode=props.get("shareMode", ""),
+        recycles=props.get("recycle") == "true",
+        stops=props.get("stopThread") == "true",
     )
 
 
