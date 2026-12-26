@@ -7,10 +7,13 @@ operator asked for.
 
 import re
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
-from plimsoll_executor.base import ExecutionContext, Outcome
-from plimsoll_executor.jmeter import JMeterExecutor
+import pytest
+
+from plimsoll_executor.base import ExecutionContext, Outcome, Stage
+from plimsoll_executor.jmeter import JMeterExecutor, arrivals, schedule
 
 CONTEXT = ExecutionContext(
     plan_path=Path("/work/perf/checkout.jmx"),
@@ -86,3 +89,36 @@ def test_a_non_zero_exit_is_a_failed_generator() -> None:
     failing -- a broken plan, a missing plugin, a bad property."""
     assert JMeterExecutor().interpret(1) is Outcome.FAILED
     assert JMeterExecutor().interpret(255) is Outcome.FAILED
+
+
+def test_a_rate_becomes_the_engines_own_schedule() -> None:
+    steps = (Stage(30, 50, ramped=True), Stage(60, 50), Stage(10, 200), Stage(20, 0.25, True))
+    assert schedule(steps) == (
+        "rate(0/sec) random_arrivals(30 sec) rate(50/sec) "
+        "rate(50/sec) random_arrivals(60 sec) rate(50/sec) "
+        "rate(200/sec) random_arrivals(10 sec) rate(200/sec) "
+        "rate(200/sec) random_arrivals(20 sec) rate(0.25/sec) "
+        "pause(15 sec)"
+    )
+    assert arrivals(steps) == 750 + 3000 + 2000 + 2002
+    command = JMeterExecutor().command(replace(CONTEXT, arrivals=steps), "/dev/fd/9")
+    assert f"-Jschedule={schedule(steps)}" in command
+
+
+def test_a_number_of_users_has_no_schedule() -> None:
+    command = JMeterExecutor().command(CONTEXT, "/dev/fd/9")
+    assert not any(part.startswith("-Jschedule") for part in command)
+
+
+def test_a_long_stage_is_cut_up_so_that_the_engine_need_not_hold_it_all() -> None:
+    """JMeter works out every arrival of a ramp before the first of them."""
+    day = (Stage(28_800, 1000, ramped=True),)
+    ramps = re.findall(
+        r"rate\(([\d.]+)/sec\) \S+\(([\d.]+) sec\) rate\(([\d.]+)/sec\)", schedule(day)
+    )
+    assert len(ramps) == 29
+    # One goes on where the one before it ended.
+    assert all(one[2] == other[0] for one, other in pairwise(ramps))
+    assert sum(float(one[1]) for one in ramps) == pytest.approx(28_800)
+    assert ramps[-1][2] == "1000"
+    assert 14_400_000 - 29 <= arrivals(day) <= 14_400_000

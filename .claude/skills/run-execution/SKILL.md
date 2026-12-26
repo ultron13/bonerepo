@@ -32,6 +32,12 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 | The target fails most requests, for long enough | The worker stops the load, keeps the results, and the verdict is FAIL (`safety.py`) |
 | JMeter hangs | Killed at its deadline, and the run says why |
 
+## Users, or a rate
+
+`arrivals` in the workload is load as stages (`plimsoll_contracts/arrivals.py`, ADR-0012). `plimsoll_executor/jmeter.py` alone writes JMeter's schedule: long stages in pieces, because JMeter holds every arrival of one in memory, and a pause at the end, because it cuts off whoever is under way. `virtualUsers` is then the most at once. JMeter does not hold it, so `execution.py` does: by the results, and by counting threads, since a target that answers nobody writes none.
+
+An image that lacks something a run needs says nothing by itself. Add a word to `Register.supports` and refuse the old one in `routers/agent.py`.
+
 `CONTROL_LOST_SECONDS` lives in `plimsoll_contracts/agent.py` because both ends must agree.
 
 ## Runtimes

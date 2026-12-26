@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 
+import { Arrivals, draftStages, lasting, readStages, SHAPES } from "@/components/arrivals";
 import { Form, Input, Select } from "@/components/form";
 import { Schedules } from "@/components/schedules";
 import { Card, Empty } from "@/components/ui";
@@ -156,6 +157,10 @@ function Editor({
   const [name, setName] = useState(test.name);
   const [duration, setDuration] = useState(String(test.configuration.durationSeconds));
   const [ramp, setRamp] = useState(String(test.configuration.rampUpSeconds));
+  const [byRate, setByRate] = useState(Boolean(test.configuration.arrivals));
+  const [stages, setStages] = useState(() =>
+    draftStages(test.configuration.arrivals ?? SHAPES["Steady rate"] ?? []),
+  );
   const [stopPercent, setStopPercent] = useState(
     test.configuration.stopOnErrorsPercent?.toString() ?? "",
   );
@@ -204,8 +209,9 @@ function Editor({
             configuration: {
               ...test.configuration,
               virtualUsers: users,
-              durationSeconds: Number(duration),
-              rampUpSeconds: Number(ramp),
+              durationSeconds: byRate ? lasting(stages) : Number(duration),
+              rampUpSeconds: byRate ? 0 : Number(ramp),
+              arrivals: byRate ? readStages(stages) : null,
               generatorPoolId: poolId,
               stopOnErrorsPercent: stopPercent.trim() ? Number(stopPercent) : null,
               stopOnErrorsSeconds: Number(stopSeconds),
@@ -260,23 +266,48 @@ function Editor({
                   hint="Empty for the repository's default."
                 />
                 <Input
-                  label="Virtual users"
+                  label={byRate ? "Most users at once" : "Virtual users"}
                   type="number"
                   value={plan.virtualUsers}
                   onChange={(virtualUsers) => setPlan(index, { virtualUsers })}
-                  hint={plans.length > 1 ? `${users} in all` : undefined}
+                  hint={
+                    byRate
+                      ? "The run stops above this. Allow for a stall: 50 a second for ten seconds is 500."
+                      : plans.length > 1
+                        ? `${users} in all`
+                        : undefined
+                  }
                 />
               </div>
             ))}
-            <div className="grid grid-cols-2 gap-3">
-              <Input
-                label="Duration (s)"
-                type="number"
-                value={duration}
-                onChange={setDuration}
+            <Select
+              label="Kind of load"
+              value={byRate ? "rate" : "users"}
+              onChange={(kind) => setByRate(kind === "rate")}
+              options={[
+                { value: "users", label: "A number of users, who each wait for an answer" },
+                { value: "rate", label: "New users at a rate: steady, in steps, or a spike" },
+              ]}
+            />
+            {byRate ? (
+              <Arrivals
+                stages={stages}
+                onChange={(next) => {
+                  setStages(next);
+                  setSaved(false);
+                }}
               />
-              <Input label="Ramp-up (s)" type="number" value={ramp} onChange={setRamp} />
-            </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="Duration (s)"
+                  type="number"
+                  value={duration}
+                  onChange={setDuration}
+                />
+                <Input label="Ramp-up (s)" type="number" value={ramp} onChange={setRamp} />
+              </div>
+            )}
             <Select
               label="Generator pool"
               value={poolId}

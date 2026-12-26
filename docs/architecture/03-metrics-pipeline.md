@@ -238,7 +238,8 @@ had been started, to the end.
   from another.
 - A transaction with less than a tenth of its requests there is judged over the whole run,
   and its limit says so. Signing in, once for each user, is the usual one.
-- Without a ramp-up, or in a run that ends before it is over, the whole run is judged.
+- Without a ramp-up, or in a run that ends before it is over, the whole run is judged. So
+  are steps and spikes. A rate has a steady part when it climbs once and then stays.
 
 Both are shown, in the page, the report and the table, and `GET /runs/{id}/metrics` has
 the steady part under `steady`. What went wrong during the climb is still counted there

@@ -18,7 +18,7 @@ to operate for the sake of a few.
 | Python tests | **Locust** | MIT, checked | After k6 |
 | Browser timing | **Playwright**, a few browsers beside the load | Apache-2.0 | Later |
 | Latency distributions | **HdrHistogram** | Public domain / BSD | In use |
-| Load shapes | JMeter's Open Model group; **Custom Thread Groups** plugin for steps and spikes | Apache-2.0 | Next, with plugins locked by checksum |
+| Load shapes | JMeter's own Open Model group, for a rate, steps and spikes | Apache-2.0 | In use, [ADR-0012](adr/0012-load-as-a-rate.md). Not the Custom Thread Groups plugin |
 | Slow drift over many runs | **Apache Otava** | Apache-2.0, checked; still incubating | For trends, behind our own interface |
 | Reports | **WeasyPrint**, one page as HTML and as PDF | BSD, checked | In use: `GET /runs/{id}/report` |
 | Slack, Teams, email | **Apprise**, limited to those three | BSD-2, checked | [In use](operations.md#telling-people) |

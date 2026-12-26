@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import math
 import os
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
-from plimsoll_executor.base import ExecutionContext, Executor, Outcome
+from plimsoll_executor.base import ExecutionContext, Executor, Outcome, Stage
 
 JMETER_BINARY = os.environ.get("PLIMSOLL_JMETER_BINARY", "/opt/jmeter/bin/jmeter")
 RESULTS_NAME = "results.jtl"
@@ -20,7 +22,46 @@ RESULT_OPTIONS = [
     "response_message=true",
     "successful=true",
     "thread_counts=true",
+    "thread_name=true",
 ]
+# After the last arrival. JMeter cuts off whoever is under way when its schedule ends,
+# and their requests are counted as failed: whoever waits longer than this has.
+DRAIN_SECONDS = 15
+# JMeter works out a whole ramp before it begins, eight bytes for each arrival.
+MOST_IN_A_RAMP = 500_000
+
+
+def _ramps(stages: Sequence[Stage]) -> Iterator[tuple[float, float, float]]:
+    """From, to, and for how long: stages in pieces that fit in memory."""
+    before = 0.0
+    for stage in stages:
+        start, end = before if stage.ramped else stage.per_second, stage.per_second
+        pieces = max(math.ceil((start + end) / 2 * stage.seconds / MOST_IN_A_RAMP), 1)
+        step = (end - start) / pieces
+        for at in range(pieces):
+            yield start + step * at, start + step * (at + 1), stage.seconds / pieces
+        before = end
+
+
+def _plain(number: float) -> str:
+    # Its reader knows no exponents.
+    return f"{number:.6f}".rstrip("0").rstrip(".")
+
+
+def schedule(stages: Sequence[Stage]) -> str:
+    """As the Open Model Thread Group reads it. At random moments and not evenly, which is
+    how people come who do not know of each other, and so that several generators do not
+    all send at the same instant."""
+    ramps = " ".join(
+        f"rate({_plain(start)}/sec) random_arrivals({_plain(seconds)} sec) rate({_plain(end)}/sec)"
+        for start, end, seconds in _ramps(stages)
+    )
+    return f"{ramps} pause({DRAIN_SECONDS} sec)"
+
+
+def arrivals(stages: Sequence[Stage]) -> int:
+    """How many JMeter makes of it: whole ones, ramp by ramp."""
+    return sum(int((start + end) / 2 * seconds) for start, end, seconds in _ramps(stages))
 
 
 def _escaped(text: str) -> str:
@@ -51,6 +92,7 @@ class JMeterExecutor(Executor):
             f"-Jthreads={context.threads}",
             f"-Jrampup={context.ramp_up_seconds}",
             f"-Jduration={context.duration_seconds}",
+            *([f"-Jschedule={schedule(context.arrivals)}"] if context.arrivals else []),
             # The agent reads this file while it is being written, so its shape
             # is set here rather than inherited from whatever a build defaults
             # to, and each row is flushed: a stopped engine must not take the

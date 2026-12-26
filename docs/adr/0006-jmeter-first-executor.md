@@ -50,7 +50,8 @@ real implementation rather than designed against a hypothetical second.
   pool, never assumed globally.
 - Cost: **ramp profiles are limited.** Stock Thread Group ramp-up is linear only.
   Step, spike, and custom profiles need the `jpgc-casutg` plugin, and are
-  documented as plugin-dependent rather than presented as universal.
+  documented as plugin-dependent rather than presented as universal. *Since then:
+  [ADR-0012](0012-load-as-a-rate.md) has them without a plugin, for users who arrive.*
 - Cost: a JVM in every generator image — a larger image and higher memory
   floor than a static binary.
 - Cost: dependence on JTL output format across JMeter versions. Supported

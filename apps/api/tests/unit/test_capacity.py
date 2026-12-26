@@ -52,3 +52,14 @@ def test_a_generator_cannot_say_nonsense(health: dict[str, object]) -> None:
     """It is outside the trust boundary, and what it says is stored."""
     with pytest.raises(ValidationError):
         StateReport.model_validate({"state": "RUNNING", "health": health})
+
+
+@pytest.mark.parametrize(
+    ("planned", "made", "expected"),
+    [(0, 0, False), (10, 5, False), (10, 4, True), (1000, 950, False), (1000, 949, True)],
+)
+def test_a_rate_that_was_not_sent_is_said(planned: int, made: int, expected: bool) -> None:
+    said = doubts([(1, GeneratorHealth(arrivals_planned=planned, arrivals_made=made))])
+    assert bool(said) is expected
+    if expected:
+        assert f"generator 1 started {made} of {planned:,} users in time" in said

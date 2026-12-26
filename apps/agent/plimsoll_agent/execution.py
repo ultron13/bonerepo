@@ -6,9 +6,11 @@ import asyncio
 import contextlib
 import os
 import signal
+from collections.abc import Callable
+from pathlib import Path
 
 from plimsoll_executor.base import ExecutionContext, Outcome
-from plimsoll_executor.jmeter import JMeterExecutor
+from plimsoll_executor.jmeter import DRAIN_SECONDS, JMeterExecutor
 
 # The heap is sized from the container rather than fixed, because the container
 # is sized by the pool. A fixed -Xmx larger than the limit is killed the moment
@@ -24,6 +26,32 @@ DEADLINE_GRACE_SECONDS = 30
 # After being asked to stop. Long enough to write results, short enough that a
 # plan which ignores the request is not still sending traffic a minute later.
 KILL_AFTER_SECONDS = 30
+# How often it is asked how many users are under way, when they keep arriving.
+CROWD_SECONDS = 1.0
+# Threads of the engine that are nobody's: its collectors, compilers and listeners.
+OWN_THREADS = 100
+# What JMeter calls the ones that fetch a page's pictures beside a user.
+HELPERS = "ResDownload"
+
+
+def threads(group: int) -> int:
+    """How many there are in every process of a group.
+
+    A target that answers nobody writes no results, so its results cannot say how many
+    wait for it. Each of them holds a thread, and one that is done is given to the next.
+    """
+    found = 0
+    for process in Path("/proc").iterdir():
+        if not process.name.isdigit():
+            continue
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            # After the name, which may hold anything: state, parent, group.
+            if int((process / "stat").read_text().rpartition(")")[2].split()[2]) != group:
+                continue
+            for thread in (process / "task").iterdir():
+                with contextlib.suppress(OSError):
+                    found += not (thread / "comm").read_text().startswith(HELPERS)
+    return found
 
 
 def _tell(descriptor: int, content: bytes) -> None:
@@ -58,13 +86,20 @@ async def _start(
     )
 
 
-async def execute(context: ExecutionContext, stop: asyncio.Event) -> Outcome:
+async def execute(
+    context: ExecutionContext,
+    stop: asyncio.Event,
+    under_way: Callable[[], int] = lambda: 0,
+) -> Outcome:
     """Run the engine, and wind it down on request.
 
     A stop is a graceful shutdown: JMeter is asked to finish, and its results
     are kept. One that does not finish is killed. The duration is enforced here
     and not left to the plan, because a plan that loops for ever and never reads
     ${__P(duration)} would otherwise send traffic until somebody noticed.
+
+    So is the most users at once, when they keep arriving: JMeter starts another whatever
+    becomes of the rest. `under_way` is how many its results spoke of last.
     """
     executor = JMeterExecutor()
     context.output_directory.mkdir(parents=True, exist_ok=True)
@@ -83,7 +118,8 @@ async def execute(context: ExecutionContext, stop: asyncio.Event) -> Outcome:
         asyncio.to_thread(_tell, writing, executor.private_input(context))
     )
 
-    ended_by_us = False
+    ended_by_us = crowded = False
+    halt = asyncio.Event()
 
     def tell(received: signal.Signals) -> None:
         # The group, by the leader's id: that stays valid while any member of
@@ -91,25 +127,46 @@ async def execute(context: ExecutionContext, stop: asyncio.Event) -> Outcome:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, received)
 
+    async def hold_the_ceiling() -> None:
+        nonlocal crowded
+        while not halt.is_set():
+            await asyncio.sleep(CROWD_SECONDS)
+            if (
+                under_way() > context.threads
+                or await asyncio.to_thread(threads, process.pid) > context.threads + OWN_THREADS
+            ):
+                crowded = True
+                halt.set()
+
+    async def pass_on() -> None:
+        await stop.wait()
+        halt.set()
+
     async def wind_down() -> None:
         nonlocal ended_by_us
+        allowed = context.duration_seconds + DEADLINE_GRACE_SECONDS
+        if context.arrivals:
+            allowed += DRAIN_SECONDS
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(
-                stop.wait(), timeout=context.duration_seconds + DEADLINE_GRACE_SECONDS
-            )
+            await asyncio.wait_for(halt.wait(), timeout=allowed)
         ended_by_us = True
         tell(signal.SIGTERM)
         await asyncio.sleep(KILL_AFTER_SECONDS)
         tell(signal.SIGKILL)
 
-    watcher = asyncio.create_task(wind_down())
+    watchers = [asyncio.create_task(wind_down()), asyncio.create_task(pass_on())]
+    if context.arrivals:
+        watchers.append(asyncio.create_task(hold_the_ceiling()))
     try:
         await process.wait()
     finally:
-        watcher.cancel()
+        for watcher in watchers:
+            watcher.cancel()
         tell(signal.SIGKILL)
         await telling
 
+    if crowded:
+        return Outcome.CROWDED
     if ended_by_us:
         # The engine exits non-zero because we signalled it, and an exit code
         # that reports our own request back to us says nothing about the run.

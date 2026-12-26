@@ -45,6 +45,27 @@ for WAY in partitioned unique sharded; do
     git commit --quiet -am "Accounts that are $WAY"
     git checkout --quiet main
 done
+
+# New users at a rate, each asking once for a page that stalls for ten seconds of thirty.
+git checkout --quiet -b arrivals
+awk '
+    /<ThreadGroup / {
+        print "<OpenModelThreadGroup testclass=\"OpenModelThreadGroup\" testname=\"Visitors\">"
+        print "<elementProp name=\"ThreadGroup.main_controller\" elementType=\"OpenModelThreadGroupController\" testclass=\"OpenModelThreadGroupController\"/>"
+        print "<stringProp name=\"OpenModelThreadGroup.schedule\">${__P(schedule)}</stringProp>"
+        print "<stringProp name=\"ThreadGroup.on_sample_error\">continue</stringProp>"
+        print "</OpenModelThreadGroup>"
+        skip = 1
+    }
+    !skip { print }
+    /<\/ThreadGroup>/ { skip = 0 }
+' perf/checkout.jmx | sed 's|>/browse<|>/stalls<|
+    /<HTTPSamplerProxy .*testname="Checkout"/s|enabled="true"|enabled="false"|
+    s|\(testname="Think time" enabled=\)"true"|\1"false"|' > /tmp/arrivals.jmx
+mv /tmp/arrivals.jmx perf/checkout.jmx
+git commit --quiet -am "New users at a rate"
+git checkout --quiet main
+
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -53,7 +74,7 @@ for VISIBILITY in public private; do
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
     git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
-        data/partitioned data/unique data/sharded
+        data/partitioned data/unique data/sharded arrivals
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true

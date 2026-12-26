@@ -27,6 +27,14 @@ class Sample:
     controller: bool = False
     # Running in the whole engine when it was written down.
     users: int | None = None
+    # Which user of its thread group it was, from one.
+    user: int | None = None
+
+
+def _user(thread: str) -> int | None:
+    """JMeter names a thread "Shoppers 1-57": the group, its number, and the user's."""
+    number = thread.rpartition("-")[2]
+    return int(number) if number.isdecimal() else None
 
 
 class JtlReader:
@@ -85,6 +93,7 @@ class JtlReader:
                     users=int(record["allThreads"])
                     if record.get("allThreads", "").isdigit()
                     else None,
+                    user=_user(record.get("threadName", "")),
                 )
             except ValueError:
                 # A torn or malformed row. The JTL in object storage remains

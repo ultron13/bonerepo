@@ -1331,6 +1331,18 @@ export interface components {
             /** Expiringsoon */
             expiringSoon: boolean;
         };
+        /** ArrivalStage */
+        ArrivalStage: {
+            /** Seconds */
+            seconds: number;
+            /** Persecond */
+            perSecond: number;
+            /**
+             * Ramped
+             * @default false
+             */
+            ramped: boolean;
+        };
         /** AuditEntry */
         AuditEntry: {
             /**
@@ -2781,6 +2793,8 @@ export interface components {
              * @default false
              */
             allowRunRef: boolean;
+            /** Arrivals */
+            arrivals?: components["schemas"]["ArrivalStage"][] | null;
         };
     };
     responses: never;

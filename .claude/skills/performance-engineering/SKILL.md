@@ -12,6 +12,7 @@ People release software on these numbers. A plausible wrong one is the worst out
 - **Two of everything.** Two workers, two generators, two runs at once. One worker at a time hid a fault that lost whole batches.
 - **Try the awkward sizes:** ten seconds, eight hours, one request, two thousand names, a name of five hundred characters, a generator whose clock is wrong.
 - **Measure both mistakes** of anything that judges: how often it cries wolf on two runs of the same thing, and how often it misses a real change. State both, with the variation you assumed.
+- **Users or a rate?** A fixed number of users stops asking while the target stalls, and hides it. To see a stall, send new users at a rate: branch `arrivals` of the script fixture against `/stalls` of the demo target, which answers nobody for ten seconds of thirty.
 - **Say what limits a figure.** Users for each generator depend on the plan, the CPU and the target. Give all three, and the script that measured it. No capacity figure without one.
 - **Was it the generator?** Average CPU does not tell: held back at 41% of its limit, one read 50 ms as 97. `apps/agent/plimsoll_agent/capacity.py` looks at how often it waited. A change to those figures starts with `scripts/starvation/measure.py` and ends in ADR-0011.
 
