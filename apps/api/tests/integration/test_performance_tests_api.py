@@ -108,7 +108,7 @@ def test_an_unknown_sla_metric_is_refused(admin_client: httpx.Client) -> None:
 
 def test_a_test_without_a_plan_is_refused(admin_client: httpx.Client) -> None:
     project_id = _project_id(admin_client)
-    body = _body(admin_client, project_id) | {"plans": []}
+    body: dict[str, Any] = _body(admin_client, project_id) | {"plans": []}
     assert admin_client.post(f"/api/v1/projects/{project_id}/tests", json=body).status_code == 422
 
 

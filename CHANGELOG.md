@@ -5,7 +5,7 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## 0.1.4 (2026-12-25)
+## 0.1.4 (2026-12-26)
 
 ### Fixed
 - **Results could be lost with two workers**, which is the chart's default, and nothing
