@@ -279,7 +279,7 @@ sequenceDiagram
     X->>A: how many samples it measured, whether it<br/>was short of processor, and COMPLETED
     W->>W: is everything here? then judge
     Note over W: Verdict: generators fit, nothing missing,<br/>limits, baseline
-    W-->>P: notification, webhook, exported results
+    W-->>P: notification, webhook, exported results,<br/>and a status on the commit
 ```
 
 A schedule asks the worker, which starts the run by the same code and the same checks.

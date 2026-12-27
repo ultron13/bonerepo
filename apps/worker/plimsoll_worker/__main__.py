@@ -102,6 +102,7 @@ from plimsoll_worker.safety import (
 )
 from plimsoll_worker.schedules import start_due
 from plimsoll_worker.serving import serve
+from plimsoll_worker.verdicts import tell_due
 from plimsoll_worker.webhooks import deliver_due
 
 TICK_SECONDS = 2
@@ -119,6 +120,7 @@ SHUTDOWN_GRACE_SECONDS = 20
 # Hourly. Nothing here is urgent, and a loop that runs often costs a query.
 EXPORT_INTERVAL_SECONDS = 5
 NOTIFY_INTERVAL_SECONDS = 5
+VERDICT_INTERVAL_SECONDS = 5
 SCHEDULE_INTERVAL_SECONDS = 5
 WEBHOOK_INTERVAL_SECONDS = 1
 CHART_INTERVAL_SECONDS = 10
@@ -1013,6 +1015,13 @@ async def _notify(stopping: asyncio.Event) -> None:
             await asyncio.wait_for(stopping.wait(), timeout=NOTIFY_INTERVAL_SECONDS)
 
 
+async def _tell_commits(stopping: asyncio.Event) -> None:
+    while not stopping.is_set():
+        await tell_due()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), timeout=VERDICT_INTERVAL_SECONDS)
+
+
 async def _start_schedules(stopping: asyncio.Event) -> None:
     working: set[asyncio.Task[None]] = set()
     try:
@@ -1292,6 +1301,7 @@ async def main() -> None:
         _survive_the_broker("webhooks", stopping, lambda: _deliver_webhooks(stopping)),
         _survive_the_broker("exports", stopping, lambda: _export_results(stopping)),
         _survive_the_broker("notifications", stopping, lambda: _notify(stopping)),
+        _survive_the_broker("verdicts", stopping, lambda: _tell_commits(stopping)),
         _survive_the_broker("schedules", stopping, lambda: _start_schedules(stopping)),
         serve(SERVE_PORT, stopping),
     )

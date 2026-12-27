@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.errors import PlimsollError
+from plimsoll_api.git import github
 from plimsoll_api.git.client import GitAccess, repository_host
 from plimsoll_api.repositories import credentials as credentials_repo
 from plimsoll_api.repositories import script_repos as repo
@@ -15,7 +16,15 @@ from plimsoll_api.services import projects as projects_service
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.scripts import ScriptRepoCreate, ScriptRepoUpdate
 
-UPDATABLE = {"name", "plan_path", "default_ref", "credential_id"}
+UPDATABLE = {"name", "plan_path", "default_ref", "credential_id", "verdict_credential_id"}
+
+
+async def _may_report(session: AsyncSession, credential_id: uuid.UUID, repo_url: str) -> None:
+    try:
+        github.api_of(repo_url)
+    except github.NotTold as exc:
+        raise PlimsollError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
+    await credentials.bind_token_to_host(session, credential_id, repository_host(repo_url))
 
 
 async def create(
@@ -29,6 +38,8 @@ async def create(
     await projects_service.require(session, project_id)
     if body.credential_id is not None:
         await credentials.bind_to_host(session, body.credential_id, repository_host(body.repo_url))
+    if body.verdict_credential_id is not None:
+        await _may_report(session, body.verdict_credential_id, body.repo_url)
 
     row = await repo.insert(
         session,
@@ -40,6 +51,7 @@ async def create(
         plan_path=body.plan_path,
         default_ref=body.default_ref,
         credential_id=body.credential_id,
+        verdict_credential_id=body.verdict_credential_id,
     )
     await audit.record(
         session,
@@ -78,6 +90,12 @@ async def update(
             session, changes["credential_id"], repository_host(current.repo_url)
         )
 
+    if "verdict_credential_id" in changes:
+        if changes["verdict_credential_id"] is not None:
+            await _may_report(session, changes["verdict_credential_id"], current.repo_url)
+        # It was said of the token before this one.
+        changes["verdict_error"] = None
+
     row = await repo.update(session, repo_id, changes)
     await audit.record(
         session,
@@ -85,7 +103,7 @@ async def update(
         action="script_repo.updated",
         entity_type="script_repo",
         entity_id=repo_id,
-        metadata={"fields": sorted(changes)},
+        metadata={"fields": sorted(changes.keys() & UPDATABLE)},
     )
     return row
 

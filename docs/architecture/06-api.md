@@ -145,6 +145,10 @@ tester fixes the set rather than discovering them one request at a time.
 `REPO_UNREACHABLE` is reserved for not reaching Git at all — an unknown host, a
 credential Git refuses, or a ref that does not resolve.
 
+`verdictCredentialId`, when one is made or changed, is the token that
+[results are shown in GitHub](07-script-repos.md#github-integration) with; `null` turns that off.
+`verdictError` says why the last one did not arrive, and `verdictSentAt` when one last did.
+
 `POST /script-repos/{id}/versions` pins a ref to the commit it names. It is
 idempotent: pinning a commit already pinned for the same plan path returns `200`
 and the existing version rather than creating a duplicate; a new pin returns

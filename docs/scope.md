@@ -78,6 +78,7 @@ another way, the last section says so and why.
 | Asked for | State |
 | --- | --- |
 | Email, Teams, Slack, webhooks | Built, for how a run ended |
+| The result of a run in the pull request | Built, for GitHub: [on the commit it tested](architecture/07-script-repos.md#github-integration). Other Git hosts: later |
 | A run started, a schedule is near, approval asked for | Later, with the features they are about |
 | In the application | Later |
 

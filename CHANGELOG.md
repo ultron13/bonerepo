@@ -15,6 +15,8 @@ version may change an interface.
   element and with what to do. For example, users that never pause, or answers that nothing
   looks at. It is under "Look for problems" on a test's page, beside the results of a run, in
   the build log, and when a repository is verified. It never stops a run.
+- **Results in GitHub**: the result of a run on the commit it tested, and so in its pull
+  request. Off until you choose a token, under "Results in GitHub" beside a repository.
 
 ### Changed
 - An identity provider for single sign-on has to be at a public address, as a webhook's

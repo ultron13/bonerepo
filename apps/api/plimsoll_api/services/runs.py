@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import performance_tests as tests_repo
 from plimsoll_api.repositories import runs as repo
+from plimsoll_api.repositories import verdicts
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
 from plimsoll_api.services.preflight import Assessment, PreflightInput
@@ -133,6 +134,15 @@ async def create(
         pool_id=uuid.UUID(snapshot["workload"]["generatorPoolId"]),
         allocation=[generator["users"] for generator in snapshot["generators"]],
     )
+    if not snapshot["check"]:
+        # One user's single pass must not look like a load test that passed.
+        for plan in snapshot["plans"][:1]:
+            await verdicts.queue(
+                session,
+                run_id=row.id,
+                script_repo_id=uuid.UUID(plan["scriptRepoId"]),
+                commit_sha=plan["commitSha"],
+            )
     await audit.record(
         session,
         principal=principal,

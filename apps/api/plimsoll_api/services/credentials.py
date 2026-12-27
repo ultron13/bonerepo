@@ -19,7 +19,7 @@ from plimsoll_api.repositories import credentials as repo
 from plimsoll_api.security.secrets import credential_context, get_key_provider
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
-from plimsoll_contracts.credentials import CredentialCreate
+from plimsoll_contracts.credentials import CredentialCreate, CredentialKind
 from plimsoll_contracts.errors import ErrorCode
 
 
@@ -105,6 +105,18 @@ async def bind_to_host(session: AsyncSession, credential_id: uuid.UUID, host: st
             f"This credential is for {allowed} and cannot be sent to {host}.",
             {"credentialId": str(credential_id), "allowedHost": allowed},
         )
+
+
+async def bind_token_to_host(session: AsyncSession, credential_id: uuid.UUID, host: str) -> None:
+    """The same for a token that an API is given, which a key for ssh is not."""
+    row = await repo.get(session, credential_id)
+    if row is not None and row.kind != CredentialKind.GIT_TOKEN:
+        raise PlimsollError(
+            ErrorCode.VALIDATION_FAILED,
+            "Results are reported with a Git token, and this credential is not one.",
+            {"credentialId": str(credential_id)},
+        )
+    await bind_to_host(session, credential_id, host)
 
 
 async def delete(session: AsyncSession, principal: AccessClaims, credential_id: uuid.UUID) -> None:

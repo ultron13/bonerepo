@@ -78,7 +78,7 @@ flowchart TB
     GEN <-->|"plan in, raw results out<br/>signed links"| STORE
     GEN ==>|"load, only where permitted"| SUT["System under test"]
 
-    WORKER --> TELL["Slack · Teams · email · webhooks"]
+    WORKER --> TELL["Slack · Teams · email · webhooks<br/>GitHub, on the commit"]
     WORKER --> INFLUX["InfluxDB, for Grafana"]
     PROM["Prometheus"] -.->|"/metrics"| API
     PROM -.-> WORKER

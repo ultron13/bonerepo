@@ -62,7 +62,7 @@ flowchart TB
     FIT -->|"yes: inconclusive,<br/>before any limit"| SUM
     SLA --> SUM["Kept with the run:<br/>verdict, results, comparison"]
     SUM --> REP["Page · PDF · HTML · CSV"]
-    SUM --> TELL["Notifications · webhooks"]
+    SUM --> TELL["Notifications · webhooks · GitHub"]
     PG --> EXP["worker: exports"] --> INF["InfluxDB, for Grafana"]
 ```
 

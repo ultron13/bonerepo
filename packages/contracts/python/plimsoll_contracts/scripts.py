@@ -41,6 +41,8 @@ class ScriptRepoCreate(BaseModel):
     plan_path: PlanPath = Field(alias="planPath")
     default_ref: GitRef = Field(default="main", alias="defaultRef")
     credential_id: uuid.UUID | None = Field(default=None, alias="credentialId")
+    # With which token results are shown on the commits they are about. None: nowhere.
+    verdict_credential_id: uuid.UUID | None = Field(default=None, alias="verdictCredentialId")
 
     @field_validator("repo_url")
     @classmethod
@@ -66,6 +68,7 @@ class ScriptRepoUpdate(BaseModel):
     plan_path: PlanPath | None = Field(default=None, alias="planPath")
     default_ref: GitRef | None = Field(default=None, alias="defaultRef")
     credential_id: uuid.UUID | None = Field(default=None, alias="credentialId")
+    verdict_credential_id: uuid.UUID | None = Field(default=None, alias="verdictCredentialId")
 
 
 class ScriptRepoResponse(BaseModel):
@@ -79,6 +82,10 @@ class ScriptRepoResponse(BaseModel):
     default_ref: str = Field(serialization_alias="defaultRef")
     plan_path: str = Field(serialization_alias="planPath")
     credential_id: uuid.UUID | None = Field(serialization_alias="credentialId")
+    verdict_credential_id: uuid.UUID | None = Field(serialization_alias="verdictCredentialId")
+    # Why the last one did not arrive, and when one last did.
+    verdict_error: str | None = Field(serialization_alias="verdictError")
+    verdict_sent_at: datetime | None = Field(serialization_alias="verdictSentAt")
     status: str
     created_at: datetime = Field(serialization_alias="createdAt")
     updated_at: datetime = Field(serialization_alias="updatedAt")
