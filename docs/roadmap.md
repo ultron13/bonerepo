@@ -100,19 +100,19 @@ On `main`, for the next release:
 
 - [x] A check run: one user, once through the plan, with what was sent, what came back, and
   what an assertion expected
+- [x] Advice about a plan: what makes it measure the wrong thing, by name, before it runs
 
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. Plan lint** (developer, performance)
-*As a tester, I am told what makes my plan measure the wrong thing, before it runs.*
+**1. Verdicts in GitHub** (developer)
+*As a developer, I see the result of the load test on the commit it tested.*
 
-- A plan that writes every answer to a listener, has no timer and no assertion, is told so,
-  with the element's name and what to do
+- A run posts its verdict on the pinned commit, and a pull request shows it
 
-Then: run verdicts on the pinned commit in GitHub; a guide to writing plans.
+Then: a guide to writing plans.
 
 ## v0.3 — Team platform
 

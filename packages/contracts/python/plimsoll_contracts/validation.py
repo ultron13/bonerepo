@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from plimsoll_contracts.lint import Advice
 
 
 class CheckStatus(StrEnum):
@@ -22,3 +24,5 @@ class Check(BaseModel):
 class PreflightReport(BaseModel):
     ok: bool
     checks: list[Check]
+    # What makes the plan measure something else than it seems to. None of it stops a run.
+    advice: list[Advice] = Field(default_factory=list)

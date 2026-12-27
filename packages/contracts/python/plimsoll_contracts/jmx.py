@@ -29,6 +29,8 @@ from plimsoll_contracts.elements import (
     element_name,
     why_refused,
 )
+from plimsoll_contracts.lint import Advice, advise
+from plimsoll_contracts.tree import name_of, props_of
 
 MAX_PLAN_BYTES = 5 * 1_048_576
 
@@ -115,18 +117,8 @@ class PlanSummary:
     numbered_users: bool = True
     # Whether it starts users at a rate it is given, or runs as many as it is given.
     takes_schedule: bool = False
-
-
-def _name(element: Element) -> str:
-    return element.get("testname", "").strip()
-
-
-def _props(element: Element) -> dict[str, str]:
-    return {
-        prop.get("name", ""): (prop.text or "").strip()
-        for prop in element
-        if prop.tag in {"stringProp", "intProp", "boolProp"}
-    }
+    # What makes it measure something else than it seems to. It may run all the same.
+    advice: list[Advice] = field(default_factory=list)
 
 
 def _port(value: str) -> int | None:
@@ -177,7 +169,7 @@ def _arguments(element: Element) -> dict[str, str]:
     found: dict[str, str] = {}
     for argument in element.iter("elementProp"):
         if argument.get("elementType") == "Argument":
-            props = _props(argument)
+            props = props_of(argument)
             if props.get("Argument.name"):
                 found[props["Argument.name"]] = props.get("Argument.value", "")
     return found
@@ -252,28 +244,28 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     defaults: dict[str, str] = {}
     for element in elements:
         if element_name(element.get("testclass", element.tag)) == "ConfigTestElement":
-            defaults |= {name: value for name, value in _props(element).items() if value}
+            defaults |= {name: value for name, value in props_of(element).items() if value}
 
     for element in elements:
         # JMeter takes the class from the tag when the attribute is absent.
         testclass = element_name(element.get("testclass", element.tag))
-        props = _props(element)
+        props = props_of(element)
         for prop in DEFINING_PROPS & props.keys():
             names.update(part.strip() for part in re.split("[;,]", props[prop]) if part.strip())
 
         if testclass.endswith("ThreadGroup"):
-            thread_groups.add(_name(element))
+            thread_groups.add(name_of(element))
             if testclass not in {"SetupThreadGroup", "PostThreadGroup"}:
                 texts = " ".join(part.text or "" for part in element.iter())
                 read = {match[0] for match in PROPERTY.findall(texts)}
                 scheduled = testclass == "OpenModelThreadGroup" and "schedule" in read
                 takes_schedule = takes_schedule or scheduled
-                main_groups.append((_name(element) or "unnamed", scheduled or "threads" in read))
+                main_groups.append((name_of(element) or "unnamed", scheduled or "threads" in read))
                 numbered_users = numbered_users and testclass == "ThreadGroup"
         elif testclass == "TransactionController":
-            controllers.add(_name(element))
+            controllers.add(name_of(element))
         elif testclass.endswith("Timer"):
-            timers.add(_name(element))
+            timers.add(name_of(element))
         elif testclass == "CSVDataSet":
             filename = props.get("filename", "")
             if filename:
@@ -304,7 +296,7 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
         elif testclass == "DNSCacheManager":
             # "This name is at that address", which is then where requests go.
             for entry in element.iter("elementProp"):
-                address = _props(entry).get("StaticHost.Address")
+                address = props_of(entry).get("StaticHost.Address")
                 if address:
                     targets.update(
                         PlanTarget("dns", part.strip(), None)
@@ -317,9 +309,9 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
                 targets.add(PlanTarget(scheme, props[prop], None))
 
         if testclass in CONTAINED:
-            risky.add(RiskyElement(_name(element), testclass, CONTAINED[testclass]))
+            risky.add(RiskyElement(name_of(element), testclass, CONTAINED[testclass]))
         if reason := why_refused(testclass):
-            refused.add(RiskyElement(_name(element), testclass, reason))
+            refused.add(RiskyElement(name_of(element), testclass, reason))
 
     for function in set(SCRIPT_FUNCTION.findall(text)):
         risky.add(RiskyElement(f"__{function}", "function", "runs a script"))
@@ -359,6 +351,8 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
         read_by_functions=sorted({name.strip() for name in FILE_FUNCTION.findall(text)}),
         numbered_users=numbered_users,
         takes_schedule=takes_schedule,
+        # A variable of the plan has one value for the whole run, whoever else names it.
+        advice=advise(root, names - defined.keys()),
     )
 
 

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { use, useState } from "react";
 
+import { PlanAdvice } from "@/components/advice";
 import { Comparison } from "@/components/comparison";
 import { CheckFindings } from "@/components/check";
 import { Card, Empty, Field, Status } from "@/components/ui";
@@ -320,6 +321,12 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
       </Card>
 
       {run.data?.check ? <CheckFindings runId={runId} running={running} /> : null}
+
+      {/* As the plan was at the commit that ran, so it explains these numbers. */}
+      <PlanAdvice
+        title="What could spoil these numbers"
+        items={run.data?.configurationSnapshot?.plans?.flatMap((plan) => plan.advice ?? []) ?? []}
+      />
 
       {run.data && !run.data.check ? (
         <Charts

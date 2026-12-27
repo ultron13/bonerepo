@@ -92,6 +92,34 @@ mv /tmp/asserting.jmx perf/checkout.jmx
 git commit --quiet -am "Expect something that is not said"
 git checkout --quiet main
 
+# It runs, and measures badly: no pause, nothing looked at, every answer written down.
+git checkout --quiet -b careless
+cat > /tmp/listener.xml <<'XML'
+        <ResultCollector guiclass="ViewResultsFullVisualizer" testclass="ResultCollector" testname="Every answer" enabled="true">
+          <boolProp name="ResultCollector.error_logging">false</boolProp>
+          <objProp>
+            <name>saveConfig</name>
+            <value class="SampleSaveConfiguration">
+              <time>true</time>
+              <responseData>true</responseData>
+              <xml>true</xml>
+            </value>
+          </objProp>
+          <stringProp name="filename">answers.xml</stringProp>
+        </ResultCollector>
+        <hashTree/>
+XML
+awk '
+    /<ConstantTimer / { while ((getline line < "/tmp/listener.xml") > 0) print line }
+    { print }
+' perf/checkout.jmx | sed '
+    s|\(testname="Think time" enabled=\)"true"|\1"false"|
+    s|\(testname="Is an answer of the shop" enabled=\)"true"|\1"false"|
+    /HTTPSampler.response_timeout/d' > /tmp/careless.jmx
+mv /tmp/careless.jmx perf/checkout.jmx
+git commit --quiet -am "Measure badly"
+git checkout --quiet main
+
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -100,7 +128,7 @@ for VISIBILITY in public private; do
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
     git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
-        data/partitioned data/unique data/sharded arrivals asserting
+        data/partitioned data/unique data/sharded arrivals asserting careless
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true

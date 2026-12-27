@@ -66,6 +66,8 @@ def test_the_seeded_demo_test_passes_preflight(admin_client: httpx.Client) -> No
     assert statuses["TARGET_ALLOWED"] == "PASS"
     assert statuses["CAPACITY"] == "PASS"
     assert set(statuses.values()) == {"PASS"}
+    # The example we give to copy.
+    assert body["advice"] == []
 
 
 def test_a_target_outside_the_allowlist_fails_that_check(

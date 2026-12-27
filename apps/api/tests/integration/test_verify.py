@@ -112,3 +112,14 @@ async def test_verifying_is_audited(admin_client: httpx.Client, admin_org: uuid.
 def test_a_viewer_cannot_verify(admin_client: httpx.Client, viewer_client: httpx.Client) -> None:
     repo = _repo(admin_client)
     assert _verify(viewer_client, repo["id"]).status_code == 403
+
+
+def test_what_a_plan_measures_badly_is_said_and_stops_nothing(admin_client: httpx.Client) -> None:
+    clean = _verify(admin_client, _repo(admin_client)["id"]).json()
+    assert {f["code"] for f in clean["findings"]} == {"TARGET_UNRESOLVED"}
+    body = _verify(admin_client, _repo(admin_client, defaultRef="careless")["id"]).json()
+    assert body["ok"] is True, body["findings"]
+    said = {f["code"]: f for f in body["findings"]}
+    assert {"ANSWERS_SAVED", "NO_PAUSE", "NO_ASSERTION", "NO_TIMEOUT"} <= said.keys()
+    assert said["ANSWERS_SAVED"]["severity"] == "WARNING"
+    assert '"Every answer"' in said["ANSWERS_SAVED"]["message"]

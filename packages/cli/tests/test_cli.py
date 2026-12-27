@@ -659,3 +659,16 @@ def test_a_check_says_what_failed(
         assert "Open" not in said
     else:
         assert "could not be read" in said
+
+
+def test_advice_is_printed_before_the_load_and_changes_nothing(
+    invoke: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    advice = [{"code": "NO_PAUSE", "message": 'Users of "Shop\nERROR" never pause.'}]
+    plan = {"planPath": "shop.jmx", "commitSha": "a" * 40, "advice": advice}
+    started = _run("QUEUED", sla_result=None, configuration_snapshot={"plans": [plan]})
+    plane = _plane(_run(), {f"POST tests/{TEST_ID}/runs": [_ok(started)]})
+    assert invoke(plane, "test", "run", TEST_ID, "--wait") == 0
+    said = capsys.readouterr().out
+    # The name is a stranger's. On a line of its own it could be taken for a command.
+    assert 'advice: Users of "Shop?ERROR" never pause.' in said
