@@ -4,7 +4,7 @@
 # database. Point these at what you already operate.
 image:
   registry: ghcr.io/ultron13
-  tag: "0.1.5"
+  tag: "0.1.6"
   pullPolicy: IfNotPresent
 
 namespace: plimsoll
