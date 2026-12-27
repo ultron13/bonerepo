@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { finishedRun } from "./runs";
+
 const ADMIN = { email: "admin@demo.plimsoll.dev", password: "plimsoll-demo-password" };
 
 async function signIn(page: Page): Promise<void> {
@@ -12,10 +14,7 @@ async function signIn(page: Page): Promise<void> {
 
 test("a run is made the baseline, and stops being it", async ({ page }) => {
   await signIn(page);
-  await page
-    .getByRole("row")
-    .filter({ hasText: "COMPLETED" })
-    .first()
+  await finishedRun(page)
     .getByRole("link")
     .click();
   await expect(page.getByRole("heading", { name: "Comparison" })).toBeVisible();
