@@ -260,6 +260,7 @@ beside its results.
 | `RESULTS_WRITTEN_TWICE` | A listener writes a results file of its own, which is lost |
 | `NO_PAUSE` | Users ask again the moment they are answered. Not said of users that arrive at a rate |
 | `ENDS_EARLY` | Users leave after a set number of times through the plan, so the load falls away |
+| `PAUSE_COUNTED` | A transaction counts its users' pauses as time they waited, as JMeter does unless a plan says not to |
 | `NAME_VARIES` | A request's name has a changing value in it, so each request is its own transaction |
 | `NAME_SHARED` | Different requests have one name, and are reported as one |
 | `NO_ASSERTION` | Nothing looks at the answers, so an error page with status 200 is a success |

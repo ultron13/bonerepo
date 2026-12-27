@@ -138,6 +138,47 @@ def test_a_name_that_changes_is_no_name(name: str, varies: bool) -> None:
     assert _codes(_named(name) + GOOD, body) == (["NAME_VARIES"] if varies else [])
 
 
+def _together(inside: str, told: str = "") -> str:
+    return (
+        '<TransactionController testclass="TransactionController" testname="Buy">'
+        f"{told}</TransactionController><hashTree>{inside}</hashTree>"
+    )
+
+
+NOT_COUNTED = '<boolProp name="TransactionController.includeTimers">false</boolProp>'
+WAIT = (
+    '<TestAction testclass="TestAction" testname="Wait">'
+    '<intProp name="ActionProcessor.action">1</intProp></TestAction><hashTree/>'
+)
+
+
+@pytest.mark.parametrize(
+    ("samplers", "counted"),
+    [
+        # Whether the timer is inside, or around it.
+        (_together(http() + PAUSE), True),
+        (_together(http()) + PAUSE, True),
+        (PAUSE + "<LoopController/><hashTree>" + _together(http()) + "</hashTree>", True),
+        (_together(http().replace("<hashTree/>", f"<hashTree>{PAUSE}</hashTree>")), True),
+        (_together(http() + WAIT) + PAUSE, True),
+        # Ticked, and not only left out.
+        (_together(http() + PAUSE, NOT_COUNTED.replace("false", "true")), True),
+        (_together(http() + PAUSE, NOT_COUNTED), False),
+        # The pause is between the visits, or belongs to another request.
+        (_together(http()) + WAIT, False),
+        (_together(http()) + http().replace("<hashTree/>", f"<hashTree>{PAUSE}</hashTree>"), False),
+        (_together(http()) + _together(PAUSE + http(), NOT_COUNTED), False),
+        # Turned off, or with nothing to wait before.
+        (_together(http() + TIMER.format(more=' enabled="false"')) + WAIT, False),
+        (_together("") + PAUSE, False),
+    ],
+)
+def test_a_transaction_that_takes_a_pause_for_an_answer(samplers: str, counted: bool) -> None:
+    advice = parse_plan(plan(samplers + ASSERTION + DEFAULTS)).advice
+    assert [item.code for item in advice] == (["PAUSE_COUNTED"] if counted else [])
+    assert all(item.message.startswith('"Buy" counts') for item in advice)
+
+
 def test_two_requests_under_one_name_are_pointed_out() -> None:
     same = _named("Page", "/a") + _named("Page", "/a")
     assert _codes(same + GOOD) == []

@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from tests.integration.test_load_shapes import _engine_said
+from tests.integration.test_load_shapes import _test as _shop_test
 from tests.integration.test_run_execution import TERMINAL, _await_status
 
 pytestmark = pytest.mark.integration
@@ -111,3 +112,21 @@ def test_everybody_signs_in_once_as_somebody_else_and_no_pause_is_counted(
     assert found["Order"]["count"] > 40
     # Two requests of at most 80 and 250 ms, and two pauses of a second at least.
     assert found["Buy something"]["p50"] < 1000
+
+
+def test_a_pause_that_is_counted_is_said_and_is_really_in_the_time(
+    admin_client: httpx.Client,
+) -> None:
+    """Two pauses of 300 ms. What the advice claims of JMeter, asked of JMeter."""
+    extra = {}
+    for ref in ("main", "paused"):
+        test_id = _shop_test(admin_client, None, users=5, each=5, ref=ref)
+        advice = admin_client.post(f"/api/v1/tests/{test_id}/validate").json()["advice"]
+        assert [item["code"] for item in advice] == (["PAUSE_COUNTED"] if ref == "paused" else [])
+        run_id = str(admin_client.post(f"/api/v1/tests/{test_id}/runs").json()["id"])
+        _await_status(admin_client, run_id, TERMINAL, timeout=240)
+        found = _counted(admin_client, run_id)
+        requests = found["Browse"]["mean"] + found["Checkout"]["mean"]
+        extra[ref] = found["Checkout journey"]["mean"] - requests
+    assert extra["main"] == pytest.approx(0, abs=60)
+    assert extra["paused"] == pytest.approx(600, abs=90)

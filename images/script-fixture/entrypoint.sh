@@ -120,6 +120,12 @@ mv /tmp/careless.jmx perf/checkout.jmx
 git commit --quiet -am "Measure badly"
 git checkout --quiet main
 
+# As JMeter takes a plan that does not say: its transaction counts the pauses.
+git checkout --quiet -b paused
+sed -i '/TransactionController.includeTimers/d' perf/checkout.jmx
+git commit --quiet -am "Count the pauses"
+git checkout --quiet main
+
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -128,7 +134,7 @@ for VISIBILITY in public private; do
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
     git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
-        data/partitioned data/unique data/sharded arrivals asserting careless
+        data/partitioned data/unique data/sharded arrivals asserting careless paused
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true
