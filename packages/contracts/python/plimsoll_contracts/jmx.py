@@ -37,7 +37,7 @@ VARIABLE = re.compile(r"\$\{(?!__)([A-Za-z_][A-Za-z0-9_]*)\}")
 # ${__P(name)}, ${__P(name,default)}: how a plan reads a property, which is how
 # the agent hands it a stored value and the workload.
 PROPERTY = re.compile(r"\$\{__(?:P|property)\(\s*([^,(){}\s]+)\s*(?:,([^(){}]*))?\)\}")
-WORKLOAD_PROPERTIES = {"threads", "rampup", "duration"}
+WORKLOAD_PROPERTIES = {"threads", "rampup", "duration", "schedule"}
 FILE_FUNCTION = re.compile(r"\$\{__(?:CSVRead|StringFromFile|FileToString)\(\s*([^,(){}]+)")
 # A function may store its result: ${__Random(1,9,ORDER_ID)} defines ORDER_ID.
 FUNCTION_ARGUMENT = re.compile(r"[,(]\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
@@ -113,6 +113,8 @@ class PlanSummary:
     # Whether its users are numbered from one to as many as were asked for. Those of a
     # thread group that starts new ones as it goes are not.
     numbered_users: bool = True
+    # Whether it starts users at a rate it is given, or runs as many as it is given.
+    takes_schedule: bool = False
 
 
 def _name(element: Element) -> str:
@@ -204,15 +206,16 @@ def _workload_problems(groups: list[tuple[str, bool]]) -> list[str]:
         return ["The plan has no enabled thread group, so it would generate no load."]
     problems = [
         f"Thread group {name!r} does not read ${{__P(threads)}}, so it would ignore the "
-        "number of virtual users asked for."
+        "number of virtual users asked for. An Open Model Thread Group can read "
+        "${__P(schedule)} instead, for a test that asks for a rate."
         for name, wired in groups
         if not wired
     ]
     wired_groups = [name for name, wired in groups if wired]
     if len(wired_groups) > 1:
         problems.append(
-            f"{len(wired_groups)} thread groups each read ${{__P(threads)}} and would each start "
-            "every virtual user: " + ", ".join(repr(name) for name in wired_groups) + "."
+            f"{len(wired_groups)} thread groups each read the workload and would each start "
+            "all of it: " + ", ".join(repr(name) for name in wired_groups) + "."
         )
     return problems
 
@@ -235,6 +238,7 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     data_files: set[str] = set()
     data_sets: list[DataSet] = []
     numbered_users = True
+    takes_schedule = False
     targets: set[PlanTarget] = set()
     defined: dict[str, str] = {}
     redefined: set[str] = set()
@@ -261,8 +265,10 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
             thread_groups.add(_name(element))
             if testclass not in {"SetupThreadGroup", "PostThreadGroup"}:
                 texts = " ".join(part.text or "" for part in element.iter())
-                wired = any(match[0] == "threads" for match in PROPERTY.findall(texts))
-                main_groups.append((_name(element) or "unnamed", wired))
+                read = {match[0] for match in PROPERTY.findall(texts)}
+                scheduled = testclass == "OpenModelThreadGroup" and "schedule" in read
+                takes_schedule = takes_schedule or scheduled
+                main_groups.append((_name(element) or "unnamed", scheduled or "threads" in read))
                 numbered_users = numbered_users and testclass == "ThreadGroup"
         elif testclass == "TransactionController":
             controllers.add(_name(element))
@@ -347,10 +353,12 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
         runtime=frozenset(names | redefined),
         undefined=sorted(undefined),
         workload_problems=_workload_problems(main_groups),
-        reads_duration="duration" in properties,
+        # A schedule says how long, too.
+        reads_duration="duration" in properties or takes_schedule,
         data_sets=data_sets,
         read_by_functions=sorted({name.strip() for name in FILE_FUNCTION.findall(text)}),
         numbered_users=numbered_users,
+        takes_schedule=takes_schedule,
     )
 
 

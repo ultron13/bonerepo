@@ -44,16 +44,24 @@ class Folder:
     leave as one sketch.
     """
 
-    def __init__(self, run_id: str, ordinal: int) -> None:
+    def __init__(self, run_id: str, ordinal: int, duration_seconds: float = math.inf) -> None:
+        self._duration = duration_seconds
         self._run_id = run_id
         self._ordinal = ordinal
         self._buckets: dict[tuple[int, str], _Bucket] = {}
         self.recorded = 0
         self.first: float | None = None
+        # Under way when the last result was written, and the highest number of a user who
+        # came before the load was to end.
+        self.users = 0
+        self.arrived = 0
 
     def record(self, sample: Sample) -> None:
         self.recorded += 1
         self.first = sample.at if self.first is None else min(self.first, sample.at)
+        self.users = sample.users or 0
+        if sample.user is not None and sample.at <= self.first + self._duration:
+            self.arrived = max(self.arrived, sample.user)
         key = (window_of(sample.at), clip_label(sample.label))
         bucket = self._buckets.get(key)
         if bucket is None:

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -10,7 +11,7 @@ import pytest
 
 from plimsoll_agent import execution
 from plimsoll_agent.execution import execute
-from plimsoll_executor.base import ExecutionContext, Outcome
+from plimsoll_executor.base import ExecutionContext, Outcome, Stage
 
 
 @pytest.fixture
@@ -114,3 +115,43 @@ async def test_an_engine_that_never_reads_them_still_ends(engine: Path, tmp_path
     context = replace(_context(tmp_path), variables={"TOKEN": "x" * 200_000})
     async with asyncio.timeout(5):
         assert await execute(context, asyncio.Event()) is Outcome.FAILED
+
+
+ARRIVING = (Stage(60, 5),)
+
+
+async def test_more_users_at_once_than_allowed_end_the_load(
+    engine: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(execution, "CROWD_SECONDS", 0.05)
+    _write(engine, "while true; do sleep 0.05; done")
+    context = replace(_context(tmp_path), arrivals=ARRIVING, threads=10)
+    at_once = [9, 10, 11]
+    outcome = await asyncio.wait_for(
+        execute(context, asyncio.Event(), lambda: at_once.pop(0) if len(at_once) > 1 else 11), 5
+    )
+    assert outcome is Outcome.CROWDED
+
+
+async def test_users_who_wait_and_say_nothing_are_counted_too(
+    engine: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A target that answers nobody writes no results. Its users are threads all the same."""
+    monkeypatch.setattr(execution, "CROWD_SECONDS", 0.05)
+    monkeypatch.setattr(execution, "OWN_THREADS", 5)
+    waiting = (
+        "import threading, time\n"
+        "for _ in range(20): threading.Thread(target=time.sleep, args=(9,)).start()"
+    )
+    _write(engine, f"{sys.executable} -c '{waiting}'")
+    context = replace(_context(tmp_path), arrivals=ARRIVING, threads=10)
+    assert await asyncio.wait_for(execute(context, asyncio.Event()), 5) is Outcome.CROWDED
+
+
+async def test_a_number_of_users_is_the_plans_to_keep(
+    engine: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(execution, "CROWD_SECONDS", 0.01)
+    _write(engine, "sleep 0.2")
+    outcome = await execute(_context(tmp_path), asyncio.Event(), lambda: 1000)
+    assert outcome is Outcome.COMPLETED

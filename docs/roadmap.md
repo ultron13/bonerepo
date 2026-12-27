@@ -93,20 +93,21 @@ On `main`, for the next release:
 - [x] Limits and baselines use the steady part of a run, and both figures are shown
 - [x] Charts of response times, errors, throughput and active users, live and afterwards
 - [x] Data files that are shared out: rows of its own for each generator, or for each user
+- [x] Load shapes: new users at a steady rate, in steps or in a spike, who keep arriving
+  while the target stalls ([ADR-0012](adr/0012-load-as-a-rate.md))
 
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. Load shapes** (developer, performance)
-*As a tester, I ask for fifty requests a second, or steps, or a spike.*
+**1. A check run** (developer, performance)
+*As a tester, I run my plan once, as one user, and see why it failed.*
 
-- A target that stalls for ten seconds is still sent fifty a second, and the 99th
-  percentile shows the stall
+- An assertion that fails shows its request, its answer and what it expected, with stored
+  values left out
 
-Then: a one-user check run that shows why an assertion failed; plan lint; run
-verdicts on the pinned commit in GitHub; a guide to writing plans.
+Then: plan lint; run verdicts on the pinned commit in GitHub; a guide to writing plans.
 
 ## v0.3 — Team platform
 

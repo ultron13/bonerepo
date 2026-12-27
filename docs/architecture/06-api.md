@@ -185,7 +185,7 @@ whenever the test exists — the report is the answer, not an error. It carries 
 | `PLAN_PARSES` | A plan cannot be read or parsed at that commit |
 | `VARIABLES_PRESENT` | A variable the plan references has no stored value |
 | `TARGET_ALLOWED` | A resolved target host is outside the target policy allowlist |
-| `WORKLOAD_WIRED` | A thread group ignores the workload and would run its own number of users |
+| `WORKLOAD_WIRED` | A thread group ignores the workload and would run its own number of users, or the test asks for a rate and the plan takes a number of them, or the other way round. When users arrive at a rate and it passes, it says how slow one may be before the run is stopped |
 | `DATA_FILES` | A data file cannot be [shared out](07-script-repos.md#data-files) as the manifest asks, or the manifest cannot be read. When it passes, it names the files that every generator has whole |
 | `CAPACITY` | The pool has fewer free virtual users than the test asks for |
 

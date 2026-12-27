@@ -27,6 +27,7 @@ import websockets
 from plimsoll_agent.clock import Clock
 from plimsoll_contracts.agent import (
     CONTROL_LOST_SECONDS,
+    SENDS_ARRIVALS,
     SHARES_DATA,
     AgentState,
     Command,
@@ -182,7 +183,9 @@ class Link:
                     asked = time.monotonic()
                     await socket.send(
                         Register(
-                            ordinal=self._ordinal, version=VERSION, supports=[SHARES_DATA]
+                            ordinal=self._ordinal,
+                            version=VERSION,
+                            supports=[SHARES_DATA, SENDS_ARRIVALS],
                         ).model_dump_json()
                     )
                     answer = json.loads(await asyncio.wait_for(socket.recv(), 60))

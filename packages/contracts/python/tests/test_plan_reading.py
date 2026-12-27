@@ -178,9 +178,7 @@ def test_a_plan_that_ignores_the_workload_says_so() -> None:
         '<stringProp name="ThreadGroup.num_threads">${__P(threads,1)}</stringProp>'
         "</ThreadGroup><hashTree/>"
     )
-    assert "each start every virtual user" in " ".join(
-        parse_plan(plan(http(), second)).workload_problems
-    )
+    assert "each start all of it" in " ".join(parse_plan(plan(http(), second)).workload_problems)
 
 
 @pytest.mark.parametrize("text", ["<html/>", "<jmeterTestPlan>", "not xml"])

@@ -202,7 +202,8 @@ def test_a_generator_that_was_the_limit_is_not_blamed_on_the_target(
     assert run["slaResult"] == ("INCONCLUSIVE" if squeezed else "FAIL"), said
     assert run["degraded"] is squeezed, said
     if squeezed:
-        assert 15 <= generator_said["starvedSeconds"] < generator_said["watchedSeconds"], said
+        # Looks are five seconds apart, and a held-back generator looks late. Ten decide it.
+        assert 10 <= generator_said["starvedSeconds"] < generator_said["watchedSeconds"], said
         assert "Too little processor: generator 0 for" in run["summary"]["sla"]["detail"]
         assert " UTC" in run["summary"]["sla"]["detail"]
 

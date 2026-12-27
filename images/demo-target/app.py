@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import time
 from collections import Counter
 
 from fastapi import FastAPI, HTTPException
@@ -23,6 +24,10 @@ LATENCY_PROFILE_MS: dict[str, tuple[int, int]] = {
 
 # One request in this many fails, counted for each endpoint.
 FAIL_EVERY = 100
+
+# Of every so many seconds it answers nobody for so many, and then all who waited.
+STALLS_EVERY = 30
+STALLS_FOR = 10
 
 _served: Counter[str] = Counter()
 
@@ -61,3 +66,11 @@ async def cart() -> dict[str, str]:
 @app.get("/checkout")
 async def checkout() -> dict[str, str]:
     return await _serve("checkout")
+
+
+@app.get("/stalls")
+async def stalls() -> dict[str, str]:
+    """What a long pause of a collector or a lock does to everyone at once."""
+    into = time.time() % STALLS_EVERY
+    await asyncio.sleep(max(STALLS_FOR - into, 0))
+    return {"transaction": "stalls", "status": "ok"}

@@ -29,10 +29,12 @@ from plimsoll_agent.plan import prepare
 from plimsoll_agent.scrub import Scrubber
 from plimsoll_agent.targets import TargetRefused, refuse_blocked_addresses, refuse_disallowed
 from plimsoll_contracts.agent import AgentState, Command
+from plimsoll_contracts.arrivals import ArrivalStage
 from plimsoll_contracts.data import DataProblem, Distribution, Share, SharedOut, share_out
 from plimsoll_contracts.jmx import PlanParseError, parse_plan_file
 from plimsoll_contracts.metrics import WINDOW_SECONDS, SketchWindow
-from plimsoll_executor.base import ExecutionContext, Outcome
+from plimsoll_executor.base import ExecutionContext, Outcome, Stage
+from plimsoll_executor.jmeter import arrivals
 
 WORK = Path("/tmp/run")  # noqa: S108 - the container's own tmpfs, not shared
 OUTPUT = Path("/tmp/out")  # noqa: S108
@@ -240,6 +242,13 @@ async def _watch(link: Link, folder: Folder, watch: Watch, finished: asyncio.Eve
             await asyncio.wait_for(finished.wait(), timeout=WINDOW_SECONDS)
 
 
+CROWDED = (
+    "Stopped: more users were under way at once than the test allows. They arrive faster than "
+    "the target finishes with them. Either it is too slow for this rate, or the test needs a "
+    "higher limit."
+)
+
+
 class ResultsUnread(Exception):
     """Load was sent and part of what came back was never counted."""
 
@@ -254,8 +263,15 @@ async def _generate(
     finished = asyncio.Event()
     link.clock.settle()
     watch = Watch()
+    duration = int(registered["durationSeconds"])
     folder = Folder(
-        run_id=os.environ["PLIMSOLL_RUN_ID"], ordinal=int(os.environ["PLIMSOLL_ORDINAL"])
+        run_id=os.environ["PLIMSOLL_RUN_ID"],
+        ordinal=int(os.environ["PLIMSOLL_ORDINAL"]),
+        duration_seconds=duration,
+    )
+    stages = tuple(
+        Stage(stage.seconds, stage.per_second, stage.ramped)
+        for stage in map(ArrivalStage.model_validate, registered.get("arrivals") or [])
     )
     folding = asyncio.create_task(
         _fold_while_running(
@@ -276,10 +292,12 @@ async def _generate(
                 output_directory=OUTPUT,
                 threads=int(registered["assignedUsers"]),
                 ramp_up_seconds=int(registered["rampUpSeconds"]),
-                duration_seconds=int(registered["durationSeconds"]),
+                duration_seconds=duration,
+                arrivals=stages,
                 variables=variables,
             ),
             link.stop,
+            lambda: folder.users,
         )
     finally:
         # The folder gets to finish: its last pass carries the window JMeter
@@ -291,11 +309,11 @@ async def _generate(
         except Exception as exc:
             logger.exception("the last results could not be summarised")
             raise ResultsUnread from exc
-    await link.report(
-        AgentState.RUNNING,
-        samples=folder.recorded,
-        health=watch.report({**link.clock.report(), "first_request": folder.first}),
-    )
+    said: dict[str, Any] = {**link.clock.report(), "first_request": folder.first}
+    if outcome is Outcome.COMPLETED and not link.stop.is_set():
+        # One that was stopped had no chance to send them all.
+        said |= {"arrivals_planned": arrivals(stages), "arrivals_made": folder.arrived}
+    await link.report(AgentState.RUNNING, samples=folder.recorded, health=watch.report(said))
     return outcome
 
 
@@ -345,6 +363,8 @@ async def run_agent() -> int:
                 link, AgentState.FAILED, "Its results could not be read to the end."
             )
         missing = await upload_artifacts(link, OUTPUT, scrubber)
+        if outcome is Outcome.CROWDED:
+            return await _conclude(link, AgentState.FAILED, CROWDED)
         if outcome is not Outcome.COMPLETED:
             return await _conclude(
                 link, AgentState.FAILED, "JMeter exited with an error; see jmeter.log."

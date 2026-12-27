@@ -13,6 +13,9 @@ STARVED_SHARE = 0.05
 # What every clock drifts by in a long day is less, and a window is five seconds.
 CLOCK_MOVED_SECONDS = 2.0
 NAMED = 3
+# Of the users who were to arrive. A rate that was not sent is not a rate that was held.
+MISSED_SHARE = 0.05
+MISSED = 5
 
 
 def _at(moment: float) -> str:
@@ -31,6 +34,11 @@ def starved(health: GeneratorHealth) -> bool:
     )
 
 
+def behind(health: GeneratorHealth) -> bool:
+    missed = health.arrivals_planned - health.arrivals_made
+    return missed > max(MISSED, MISSED_SHARE * health.arrivals_planned)
+
+
 def _when(health: GeneratorHealth) -> str:
     if not health.stretches:
         return ""
@@ -43,7 +51,7 @@ def _when(health: GeneratorHealth) -> str:
 def doubts(generators: list[tuple[int, GeneratorHealth | None]]) -> str:
     """Why these results may be the generators' own, or nothing. A generator that said
     nothing is older than this, or was lost, which is told apart elsewhere."""
-    short, moved = [], []
+    short, moved, late = [], [], []
     for ordinal, health in generators:
         if health is None:
             continue
@@ -52,6 +60,11 @@ def doubts(generators: list[tuple[int, GeneratorHealth | None]]) -> str:
                 f"generator {ordinal} for {health.starved_seconds:.0f} of "
                 f"{health.watched_seconds:.0f} seconds{_when(health)}"
             )
+        if behind(health):
+            late.append(
+                f"generator {ordinal} started {health.arrivals_made:,} of "
+                f"{health.arrivals_planned:,} users in time"
+            )
         if health.clock_moved > CLOCK_MOVED_SECONDS:
             moved.append(f"generator {ordinal} by {health.clock_moved:.0f} seconds")
     said = []
@@ -59,6 +72,11 @@ def doubts(generators: list[tuple[int, GeneratorHealth | None]]) -> str:
         said.append(
             f"Too little processor: {_joined(short)}. Part of what was measured is the "
             "generator's own waiting. Use more generators, or give them a higher CPU limit."
+        )
+    if late:
+        said.append(
+            f"The rate was not held: {_joined(late)}. The target was sent less than was "
+            "asked. Use more generators."
         )
     if moved:
         said.append(

@@ -110,6 +110,25 @@ Rules:
   be guessing, and guessing is how a plan works locally and fails at 5,000
   virtual users.
 
+## A plan for a rate
+
+For a test that asks for [new users at a rate](02-execution-plane.md#workload-model), the
+plan has an Open Model Thread Group in place of a Thread Group. JMeter 5.5 and later has it,
+under Add → Threads. Its *Schedule* is this and nothing else:
+
+```
+${__P(schedule)}
+```
+
+Plimsoll fills it in. On your own machine you do:
+
+```bash
+jmeter -n -t perf/checkout.jmx -Jschedule="rate(5/sec) random_arrivals(30 sec) pause(15 sec)"
+```
+
+Every arrival goes through the plan once. A timer in it makes a user stay longer and does
+not change the rate. The test and the plan have to agree, or `WORKLOAD_WIRED` fails.
+
 ## Data files
 
 ```yaml

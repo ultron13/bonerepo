@@ -30,6 +30,8 @@ from plimsoll_api.repositories import notifications as names_repo
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.services import results
 from plimsoll_api.services import runs as runs_service
+from plimsoll_contracts import arrivals
+from plimsoll_contracts.arrivals import ArrivalStage
 from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.results import RunMetricsResponse
@@ -97,6 +99,11 @@ async def gather(session: AsyncSession, run_id: uuid.UUID) -> Facts:
             "started_iso": started.strftime("%Y-%m-%d %H:%M:%S") if started else "",
             "took": _long((run.ended_at - run.started_at).total_seconds()) if started else "-",
             "users": workload["virtualUsers"],
+            "arrivals": arrivals.described(
+                [ArrivalStage.model_validate(stage) for stage in workload["arrivals"]]
+            )
+            if workload.get("arrivals")
+            else "",
             "duration": _long(workload["durationSeconds"]),
             "ramp": _long(workload["rampUpSeconds"]),
             "generators": len(snapshot.get("generators") or []),

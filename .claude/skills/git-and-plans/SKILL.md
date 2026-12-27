@@ -19,6 +19,7 @@ description: "Change how Plimsoll reads script repositories, resolves Git refs, 
 
 - Handle: disabled elements and their children, variables from user-defined variables, CSV files and extractors, `${__P(name,default)}`, a full URL in the path field, HTTP defaults, and proxies.
 - `WORKLOAD_WIRED` fails a plan whose thread group ignores the workload, because it would run its own user count while the report claims the requested one.
+- A test with `arrivals` needs a plan that `takes_schedule`: an Open Model Thread Group that reads `${__P(schedule)}`. A test without them must not have one. Each mismatch would run, and send something else.
 - **Data files** are shared out by `plimsoll_contracts/data.py`, which preflight and the agent both use. It counts rows as JMeter's `FileServer` and `CSVSaveService` do; look there before changing it. A promise that cannot be kept is refused before the run, never made smaller.
 - The manifest is strict: an unknown word is an error. A new setting is applied or refused in the same change that reads it.
 - A run that needs something of its generators asks for it in `Register.supports`. An older image is refused, because it would do without and say nothing.

@@ -8,6 +8,8 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from plimsoll_contracts import arrivals
+from plimsoll_contracts.arrivals import MOST_STAGES, ArrivalStage
 from plimsoll_contracts.scripts import GitRef
 
 
@@ -104,9 +106,22 @@ class WorkloadSpec(BaseModel):
     allow_run_ref: bool = Field(
         default=False, alias="allowRunRef", serialization_alias="allowRunRef"
     )
+    # Users who keep arriving, whether or not the target answers. With it, virtualUsers
+    # is the most who may be under way at once, and the run is stopped above that.
+    arrivals: list[ArrivalStage] | None = Field(default=None, min_length=1, max_length=MOST_STAGES)
 
     @model_validator(mode="after")
     def _ramp_fits(self) -> WorkloadSpec:
+        if self.arrivals is not None:
+            if arrivals.peak(self.arrivals) == 0:
+                raise ValueError("arrivals: at least one stage needs a rate above nought")
+            if (total := arrivals.duration(self.arrivals)) != self.duration_seconds:
+                raise ValueError(
+                    f"arrivals: the stages take {total} seconds and durationSeconds is "
+                    f"{self.duration_seconds}; they must be the same"
+                )
+            # The stages say it already.
+            self.ramp_up_seconds = arrivals.climb(self.arrivals)
         if self.ramp_up_seconds > self.duration_seconds:
             raise ValueError("rampUpSeconds cannot exceed durationSeconds")
         return self

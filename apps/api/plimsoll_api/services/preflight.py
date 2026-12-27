@@ -31,6 +31,8 @@ from plimsoll_api.services import (
     script_repos,
     target_policy,
 )
+from plimsoll_contracts import arrivals
+from plimsoll_contracts.arrivals import ArrivalStage
 from plimsoll_contracts.data import SharedOut
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.performance_tests import WorkloadSpec
@@ -67,6 +69,7 @@ class PreflightInput:
     free_capacity: int | None = None
     # How many the pool would spread these users over.
     generators: int = 1
+    arrivals: list[ArrivalStage] = field(default_factory=list)
 
 
 async def gather(
@@ -129,6 +132,7 @@ async def gather(
         variables=await credentials.variables(session),
         free_capacity=free_capacity,
         generators=math.ceil(configuration.virtual_users / max(each, 1)),
+        arrivals=configuration.arrivals or [],
     )
 
 
@@ -236,12 +240,34 @@ def _elements_check(
     return _passed("PLAN_ELEMENTS", "Made only of elements that are known or permitted.")
 
 
-def _workload_check(summaries: list[PlanSummary], *, blocked: bool) -> Check:
+def _workload_check(
+    summaries: list[PlanSummary], inputs: PreflightInput, *, blocked: bool
+) -> Check:
     problems = [problem for summary in summaries for problem in summary.workload_problems]
+    if not problems:
+        # Each would do something, and not what was asked.
+        if inputs.arrivals and not all(summary.takes_schedule for summary in summaries):
+            problems.append(
+                "The test asks for a rate of new users, and the plan runs a fixed number of "
+                "them. Use an Open Model Thread Group whose schedule is ${__P(schedule)}."
+            )
+        elif not inputs.arrivals and any(summary.takes_schedule for summary in summaries):
+            problems.append(
+                "The plan starts new users at a rate, and the test does not say which. Give "
+                "the test a rate."
+            )
     if problems:
         return _failed("WORKLOAD_WIRED", " ".join(problems))
     if blocked or not summaries:
         return _skipped("WORKLOAD_WIRED", "Not attempted: no plan was read.")
+    if inputs.arrivals:
+        most = arrivals.peak(inputs.arrivals)
+        return _passed(
+            "WORKLOAD_WIRED",
+            f"New users arrive at {arrivals.described(inputs.arrivals)}. With at most "
+            f"{inputs.requested_users:,} at once, the run is stopped if one takes longer than "
+            f"about {inputs.requested_users / most:.3g} seconds at the highest rate.",
+        )
     return _passed("WORKLOAD_WIRED", "The plan takes its virtual users from the workload.")
 
 
@@ -350,7 +376,7 @@ async def assess(inputs: PreflightInput) -> Assessment:
         checks.append(_passed("PLAN_PARSES", f"{len(summaries)} plan(s) parsed."))
 
     blocked = bool(unresolved or parse_failures)
-    checks.append(_workload_check(summaries, blocked=blocked))
+    checks.append(_workload_check(summaries, inputs, blocked=blocked))
     checks.append(_data_check(list(data.values()), blocked=blocked))
     checks.append(_variables_check(summaries, inputs, blocked=blocked))
     checks.append(_targets_check(summaries, inputs, blocked=blocked))

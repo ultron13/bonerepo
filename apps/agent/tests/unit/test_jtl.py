@@ -91,3 +91,11 @@ def test_how_many_users_were_running_is_read_where_it_is_said() -> None:
     header = "timeStamp,elapsed,label,success,allThreads"
     found = list(JtlReader().feed(f"{header}\n1,5,a,true,12\n1,5,a,true,\n"))
     assert [sample.users for sample in found] == [12, None]
+
+
+def test_a_thread_is_named_for_its_user() -> None:
+    head = "timeStamp,elapsed,label,success,threadName\n"
+    rows = "".join(
+        f"1000,5,A,true,{name}\n" for name in ("Shoppers 1-57", "a-b 2-3", "Main", "x-²", "")
+    )
+    assert [sample.user for sample in JtlReader().feed(head + rows)] == [57, 3, None, None, None]

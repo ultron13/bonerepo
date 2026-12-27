@@ -16,6 +16,18 @@ from typing import Protocol
 class Outcome(Enum):
     COMPLETED = auto()
     FAILED = auto()
+    # More users were under way at once than it may have.
+    CROWDED = auto()
+
+
+@dataclass(frozen=True)
+class Stage:
+    """Users who arrive, so many a second, for so long."""
+
+    seconds: int
+    per_second: float
+    # To its rate over the whole stage, and not at once.
+    ramped: bool = False
 
 
 @dataclass(frozen=True)
@@ -26,6 +38,8 @@ class ExecutionContext:
     threads: int
     ramp_up_seconds: int
     duration_seconds: int
+    # Load as a rate. Then `threads` is the most who may be under way at once.
+    arrivals: tuple[Stage, ...] = ()
     # Resolved values, held in memory only. They are not in `command`, which a
     # process list shows and an engine may log: see `private_input`.
     variables: dict[str, str] = field(default_factory=dict)

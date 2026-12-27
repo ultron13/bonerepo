@@ -135,8 +135,10 @@ def side_of(run: Any) -> Side | None:
 
 
 def same_load(one: Any, other: Any) -> bool:
+    # Runs from before there were rates do not say that they had none.
+    rates = [run.configuration_snapshot["workload"].get("arrivals") for run in (one, other)]
     # Asked for and not looked for: a name that is not there would be equal to itself.
-    return all(
+    return rates[0] == rates[1] and all(
         one.configuration_snapshot["workload"][name]
         == other.configuration_snapshot["workload"][name]
         for name in LOAD

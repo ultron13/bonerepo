@@ -32,7 +32,7 @@ another way, the last section says so and why.
 | Test data: the same for all, or rows of its own for each generator or user | Built, [in the manifest](architecture/07-script-repos.md#data-files). Files over 32 MiB: later |
 | Copy a test | Built |
 | History of a test's settings | Partly. Every run keeps the settings it ran with; the test keeps only the latest |
-| Ramp-down, steps, spikes, fixed request rate | Next, as load shapes |
+| Fixed rate, steps, spikes, ramp-down | Built, for [new users at a rate](adr/0012-load-as-a-rate.md). Steps in a number of users who stay: not now |
 | Approval before a run | Later. Two pairs of eyes on a run above a size |
 | Schedules: once, or again and again | Built |
 
@@ -57,7 +57,7 @@ another way, the last section says so and why.
 | Only authorised targets | Built twice over: the policy, and the network for each run |
 | Highest number of users, longest duration | Built, for each project and the organisation |
 | Stop everything at once | Built |
-| Highest request rate | Later, with load shapes. Users alone do not bound it |
+| Highest request rate | Partly. A test at a rate has a highest number of users at once, inside the limits. A limit on the rate itself: later |
 | "The generator was the limit" | Built, for the processor: [ADR-0011](adr/0011-when-the-generator-was-the-limit.md). Memory: later |
 
 ## Results
