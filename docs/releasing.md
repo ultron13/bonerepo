@@ -47,9 +47,9 @@ chart does not yet take.
 ## Checking an image
 
 ```bash
-cosign verify ghcr.io/ultron13/plimsoll-api:0.1.4 \
+cosign verify ghcr.io/ultron13/plimsoll-api:0.1.5 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/ultron13/bonerepo/.github/workflows/release.yml@refs/tags/v0.1.4
+  --certificate-identity https://github.com/ultron13/bonerepo/.github/workflows/release.yml@refs/tags/v0.1.5
 ```
 
 The same with `verify-attestation --type cyclonedx` returns the bill of
@@ -57,7 +57,7 @@ materials.
 
 ## What the rehearsal does not cover
 
-A pull request that touches the release rehearses it against a temporary
+A pull request that touches the release, or sets a version, rehearses it against a temporary
 registry with a throwaway key. Signing in to GitHub's registry and signing by the
 workflow's own identity only happen in a real release, which checks its own
 signatures before it reports success.
