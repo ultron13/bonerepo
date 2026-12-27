@@ -7,14 +7,19 @@ version may change an interface.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.6 (2026-12-27)
+
 ### Added
 - **A check run**: "Check the plan" on a test's page, or `--check` for the command. One user
   goes through the plan once, and you see each request, its answer, and what an assertion
   expected. Stored values, passwords and tokens are left out.
 - **Advice about a plan**: what makes it measure less than it seems to, by the name of the
   element and with what to do. For example, users that never pause, answers that nothing
-  looks at, or a transaction that counts pauses as waiting. It is under "Look for problems" on a test's page, beside the results of a run, in
-  the build log, and when a repository is verified. It never stops a run.
+  looks at, or a transaction that counts pauses as waiting. It is under "Look for problems"
+  on a test's page, beside the results of a run, in the build log, and when a repository is
+  verified. It never stops a run.
 - **Results in GitHub**: the result of a run on the commit it tested, and so in its pull
   request. Off until you choose a token, under "Results in GitHub" beside a repository.
 - [A guide to writing plans](docs/writing-plans.md), with three to copy in `examples/plans`.
@@ -33,7 +38,9 @@ version may change an interface.
   nobody can sign in through it: `PLIMSOLL_OIDC_ALLOWED_HOSTS`, or `config.oidcAllowedHosts`
   in the chart. The same if the API reaches it only through a proxy. Signing in with a
   password is not affected.
-- A check run needs the new generator image, and is refused with an older one.
+- Run the migrations as usual. There is one, and it only adds.
+- Point generator pools at `plimsoll-generator:0.1.6`. A check run needs it, and is refused
+  with an older one. Load tests go on working.
 
 ## 0.1.5 (2026-12-27)
 

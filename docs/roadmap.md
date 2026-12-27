@@ -96,7 +96,7 @@ In 0.1.5:
 - [x] Load shapes: new users at a steady rate, in steps or in a spike, who keep arriving
   while the target stalls ([ADR-0012](adr/0012-load-as-a-rate.md))
 
-On `main`, for the next release:
+In 0.1.6:
 
 - [x] A check run: one user, once through the plan, with what was sent, what came back, and
   what an assertion expected
@@ -111,7 +111,7 @@ On `main`, for the next release:
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-Release 0.1.6 with what is above, then v0.3.
+Nothing is left here before v0.3.
 
 ## v0.3 — Team platform
 
