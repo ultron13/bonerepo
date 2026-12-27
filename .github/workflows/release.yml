@@ -17,6 +17,8 @@ on:
       - .github/workflows/release.yml
       - scripts/release.sh
       - infrastructure/docker/*.Dockerfile
+      # Whatever sets a new version, which is what is about to be released.
+      - infrastructure/kubernetes/plimsoll/Chart.yaml
   workflow_dispatch:
 
 concurrency:

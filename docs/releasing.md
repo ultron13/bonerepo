@@ -57,7 +57,7 @@ materials.
 
 ## What the rehearsal does not cover
 
-A pull request that touches the release rehearses it against a temporary
+A pull request that touches the release, or sets a version, rehearses it against a temporary
 registry with a throwaway key. Signing in to GitHub's registry and signing by the
 workflow's own identity only happen in a real release, which checks its own
 signatures before it reports success.
