@@ -149,7 +149,10 @@ async def all_material(session: AsyncSession) -> list[sa.Row[Any]]:
 
 async def referencing_repos(session: AsyncSession, credential_id: uuid.UUID) -> list[str]:
     result = await session.execute(
-        sa.text("SELECT name FROM script_repos WHERE credential_id = :id ORDER BY name"),
+        sa.text(
+            "SELECT name FROM script_repos WHERE credential_id = :id "
+            "OR verdict_credential_id = :id ORDER BY name"
+        ),
         {"id": credential_id},
     )
     return [row.name for row in result.all()]

@@ -25,6 +25,57 @@ function newKey(): string {
   return `web-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** Whether a commit is told how its runs went, and why it was not. */
+function Reporting({
+  repo,
+  tokens,
+  projectId,
+}: {
+  repo: ScriptRepo;
+  tokens: Credential[];
+  projectId: string;
+}) {
+  const queries = useQueryClient();
+  const change = useMutation({
+    mutationFn: (id: string) =>
+      api.patch<ScriptRepo>(`/api/v1/script-repos/${repo.id}`, { verdictCredentialId: id || null }),
+    onSuccess: () => queries.invalidateQueries({ queryKey: ["repos", projectId] }),
+  });
+  const on = repo.verdictCredentialId !== null;
+  return (
+    <details className="mt-1 text-xs text-muted" open={repo.verdictError !== null}>
+      <summary className="cursor-pointer">
+        Results in GitHub: {on ? (repo.verdictError ? "not arriving" : "on") : "off"}
+      </summary>
+      <div className="mt-2 max-w-md space-y-2">
+        <Select
+          label={`Token for ${repo.name}`}
+          value={repo.verdictCredentialId ?? ""}
+          onChange={(id) => change.mutate(id)}
+          options={[
+            { value: "", label: "Do not report" },
+            ...tokens.map((item) => ({ value: item.id, label: item.name })),
+          ]}
+        />
+        <p>
+          Shows the result of each run on the commit it tested, and so in its pull request. The
+          token needs the right to write commit statuses, and no other. Whoever can read the
+          repository sees the test&apos;s name and whether it passed.
+        </p>
+        {change.isError ? <p className="text-fail">{change.error.message}</p> : null}
+        {repo.verdictError ? (
+          <p role="alert" className="text-fail">
+            The last result did not arrive. {repo.verdictError}
+          </p>
+        ) : null}
+        {repo.verdictSentAt ? (
+          <p>Last arrived {new Date(repo.verdictSentAt).toLocaleString()}.</p>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 function Repositories({ projectId }: { projectId: string }) {
   const queries = useQueryClient();
   const [name, setName] = useState("");
@@ -77,6 +128,11 @@ function Repositories({ projectId }: { projectId: string }) {
               <div>
                 <span className="font-mono text-sm text-slate-200">{repo.name}</span>
                 <span className="ml-3 font-mono text-xs text-muted">{repo.planPath}</span>
+                <Reporting
+                  repo={repo}
+                  projectId={projectId}
+                  tokens={forGit.filter((item) => item.kind === "GIT_TOKEN")}
+                />
               </div>
               <button
                 className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"

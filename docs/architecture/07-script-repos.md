@@ -219,19 +219,31 @@ contract and reports every failure at once:
 
 ## GitHub integration
 
-For GitHub-hosted repositories, a **GitHub App installation** is the
-first-class credential (v0.2): short-lived installation tokens instead of a
-long-lived PAT, fine-grained repository access, installed once per
-organisation. Deploy keys and PATs remain the generic path for any Git host.
+**The result of a run is shown on the commit it tested**, and so in its pull request. It is
+off until a repository has a token for it: "Results in GitHub" on the project's page, or
+`verdictCredentialId` in the API.
 
-The integration works in both directions:
+- The token is a `GIT_TOKEN` credential. A fine-grained one needs **Commit statuses: read
+  and write** for that repository and nothing else. It is sent to that repository's host only.
+- A run is `pending` while it goes on. Then it is `success` when it passed, with or without
+  a warning, `failure` when it broke a limit, and `error` when it was cancelled, could not run
+  or proved nothing.
+- It is named `plimsoll/PROJECTKEY/Test name`. A branch rule can ask for that name. Renaming
+  the test changes it.
+- When a test ran twice at one commit, the later run counts. A
+  [check run](02-execution-plane.md#a-check-run) says nothing.
+- **Everybody who can read the repository sees** the test's name, the run's number and how it
+  went. No figure and no limit is named. The link needs an account here.
+- Which commit: the one the plan came from. That is the change itself when the plans live
+  beside the code and the pipeline passes [`--ref`](../cli.md#testing-the-change-itself).
+- What does not arrive is tried five times in half an hour. The project's page says why the
+  last one did not.
 
-- **Push events** arrive at `POST /integrations/github/events` and resolve new
-  script versions automatically, so a merged plan appears in Plimsoll without
-  manual pinning.
-- **Run verdicts return to the commit.** A completed run posts a check run on
-  the pinned SHA — the SLA result lands in the pull request the tester is
-  already reviewing.
+GitHub Enterprise Server is asked at `/api/v3` on the repository's host. Other Git hosts are
+not supported yet. [ADR-0013](../adr/0013-results-as-commit-statuses.md) has the reasons.
+
+Planned: a **GitHub App**, for short-lived tokens in place of a long-lived one, and **push
+events**, so that a merged plan appears here by itself.
 
 ## Advice about a plan
 

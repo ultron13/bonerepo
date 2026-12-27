@@ -412,6 +412,10 @@ in each message begins with.
 The API and the worker both connect out: to `hooks.slack.com`, to Microsoft's
 `*.logic.azure.com` or `*.api.powerplatform.com`, and to the mail server.
 
+**Results in GitHub** need no setting either. The worker connects to `api.github.com`, or to
+your own GitHub server, which must be in `PLIMSOLL_GIT_ALLOWED_HOSTS` if its address is
+private. The project's page says why a result did not arrive: most often a token that ran out.
+
 ## Where runs may connect
 
 Each run reaches what its organisation permits and nothing else, and does not start

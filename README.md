@@ -73,7 +73,7 @@ flowchart TB
         WEB -.- API["api · FastAPI"]
         API --> PG[("PostgreSQL")]
         API <--> REDIS[("Redis")]
-        REDIS <--> WORKER["worker<br/>runs · schedules · metrics<br/>exports · notifications"]
+        REDIS <--> WORKER["worker<br/>runs · schedules · metrics<br/>exports · notifications · verdicts"]
         WORKER --> PG
     end
 
@@ -88,7 +88,7 @@ flowchart TB
     GEN -->|"HDR sketches"| API
     GEN <-->|"plan, raw results"| S3
     GEN ==>|"only where permitted"| TARGET["System under test"]
-    WORKER --> OUT["Slack · Teams · email<br/>webhooks · InfluxDB"]
+    WORKER --> OUT["Slack · Teams · email<br/>webhooks · InfluxDB · GitHub"]
 ```
 
 The control plane and execution plane are strictly separated: the API never runs

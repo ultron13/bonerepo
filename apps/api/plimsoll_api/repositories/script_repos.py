@@ -9,11 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 _SELECT = (
     "SELECT id, project_id, name, engine, repo_url, default_ref, plan_path, credential_id, "
-    "       status, created_at, updated_at "
+    "       verdict_credential_id, verdict_error, verdict_sent_at, status, created_at, updated_at "
 )
 _RETURNING = (
     "RETURNING id, project_id, name, engine, repo_url, default_ref, plan_path, credential_id, "
-    "          status, created_at, updated_at"
+    "          verdict_credential_id, verdict_error, verdict_sent_at, status, "
+    "          created_at, updated_at"
 )
 
 
@@ -28,15 +29,16 @@ async def insert(
     plan_path: str,
     default_ref: str,
     credential_id: uuid.UUID | None,
+    verdict_credential_id: uuid.UUID | None,
 ) -> sa.Row[Any]:
     return (
         await session.execute(
             sa.text(
                 "INSERT INTO script_repos "
                 "(id, organization_id, project_id, name, repo_url, default_ref, plan_path, "
-                " credential_id, created_by) "
-                "VALUES (:id, :org, :project, :name, :url, :ref, :path, :credential, :by) "
-                + _RETURNING
+                " credential_id, verdict_credential_id, created_by) "
+                "VALUES (:id, :org, :project, :name, :url, :ref, :path, :credential, :verdicts, "
+                " :by) " + _RETURNING
             ),
             {
                 "id": uuid.uuid4(),
@@ -47,6 +49,7 @@ async def insert(
                 "ref": default_ref,
                 "path": plan_path,
                 "credential": credential_id,
+                "verdicts": verdict_credential_id,
                 "by": created_by,
             },
         )

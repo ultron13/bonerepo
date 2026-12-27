@@ -30,3 +30,5 @@ Decide which of the two is wrong, the code or the expectation, and say so. Do no
 ## Without Docker
 
 Unit tests and static checks need only `uv sync` and `npm ci`. Postgres, Redis and an S3 stand-in can run natively for most integration tests. `test_leaving_timescale.py` alone needs a server with TimescaleDB, and starts one with Docker. Anything about containers, real JMeter or image contents is **not verified** until CI has run it, and a report should say so.
+
+A browser test that fails once in CI leaves a screenshot and a trace: download `browser-tests` from the run, then `npx playwright show-trace trace.zip`. Look before you run it again. A failure that goes away by itself was still seen by somebody.

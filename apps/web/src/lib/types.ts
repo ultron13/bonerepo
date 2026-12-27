@@ -384,6 +384,10 @@ export interface ScriptRepo {
   planPath: string;
   defaultRef: string;
   status: string;
+  /** The token that results are reported to GitHub with. */
+  verdictCredentialId: string | null;
+  verdictError: string | null;
+  verdictSentAt: string | null;
 }
 
 export interface GeneratorPool {

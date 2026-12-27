@@ -2382,6 +2382,8 @@ export interface components {
             defaultRef: string;
             /** Credentialid */
             credentialId?: string | null;
+            /** Verdictcredentialid */
+            verdictCredentialId?: string | null;
         };
         /** ScriptRepoResponse */
         ScriptRepoResponse: {
@@ -2407,6 +2409,12 @@ export interface components {
             planPath: string;
             /** Credentialid */
             credentialId: string | null;
+            /** Verdictcredentialid */
+            verdictCredentialId: string | null;
+            /** Verdicterror */
+            verdictError: string | null;
+            /** Verdictsentat */
+            verdictSentAt: string | null;
             /** Status */
             status: string;
             /**
@@ -2430,6 +2438,8 @@ export interface components {
             defaultRef?: string | null;
             /** Credentialid */
             credentialId?: string | null;
+            /** Verdictcredentialid */
+            verdictCredentialId?: string | null;
         };
         /** ScriptVersionCreate */
         ScriptVersionCreate: {

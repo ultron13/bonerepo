@@ -68,6 +68,8 @@ erDiagram
     PROJECTS |o--o{ NOTIFICATION_CHANNELS : "tells, or all projects"
     NOTIFICATION_CHANNELS ||--o{ NOTIFICATIONS : sends
     TEST_RUNS ||--o{ NOTIFICATIONS : "is told in"
+    TEST_RUNS ||--o| RUN_VERDICTS : "is told in"
+    SCRIPT_REPOS ||--o{ RUN_VERDICTS : "shows, on a commit"
     RESULT_DESTINATIONS ||--o{ RESULT_EXPORTS : receives
     TEST_RUNS ||--o{ RESULT_EXPORTS : "is sent in"
 ```
@@ -171,6 +173,7 @@ CREATE TABLE script_repos (
     default_ref      VARCHAR(255) NOT NULL DEFAULT 'main',
     plan_path        TEXT         NOT NULL,   -- e.g. perf/checkout.jmx
     credential_id    UUID REFERENCES credentials(id),
+    verdict_credential_id UUID REFERENCES credentials(id),  -- results are shown on commits with it
     status           VARCHAR(50)  NOT NULL DEFAULT 'ACTIVE',
     created_by       UUID REFERENCES users(id),
     created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
