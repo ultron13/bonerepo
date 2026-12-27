@@ -71,7 +71,7 @@ async def configure(
         )
 
     try:
-        await oidc.discover(body.issuer)
+        await oidc.prove(body.issuer)
     except OidcError as exc:
         raise PlimsollError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
 

@@ -19,20 +19,37 @@ Every check here exists because skipping it is a known way in:
 PKCE is used even though this is a confidential client with a secret. It costs
 one hash and removes the authorisation code from the set of things worth
 stealing.
+
+**Where it connects.** An administrator of an organisation names the issuer, and
+the issuer's own document names the rest. All of them are asked by this
+deployment, from inside its network, so each is held to what holds for a webhook:
+https, a public address, and the connection goes to the address that was checked.
+A provider on a private network is named by whoever runs the deployment, in
+`PLIMSOLL_OIDC_ALLOWED_HOSTS`.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
+import json
 import secrets
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 import jwt
-from jwt import PyJWKClient
+from jwt import PyJWKSet
+
+from plimsoll_api.config import get_settings
+from plimsoll_api.security.webhooks import (
+    NotResolved,
+    WebhookRefused,
+    address_url,
+    resolved_targets,
+)
 
 # Long enough that guessing is not a strategy, and URL-safe.
 STATE_BYTES = 32
@@ -41,6 +58,8 @@ VERIFIER_BYTES = 48
 
 CLOCK_SKEW_SECONDS = 60
 DISCOVERY_TIMEOUT_SECONDS = 10
+# A provider's description of itself, its keys or a token. None is near this.
+MOST_BYTES = 1024 * 1024
 
 
 class OidcError(Exception):
@@ -83,6 +102,73 @@ def challenge_for(verifier: str) -> str:
     return _b64(hashlib.sha256(verifier.encode()).digest())
 
 
+def _host_of(url: str) -> str:
+    """The host, of a URL that may be used."""
+    try:
+        parts = urlsplit(url)
+        host, _ = parts.hostname, parts.port
+    except ValueError as exc:
+        raise OidcError("The identity provider gave an address that is malformed.") from exc
+    schemes = ("https", "http") if get_settings().oidc_allow_insecure_issuer else ("https",)
+    if parts.scheme not in schemes or not host:
+        raise OidcError("Every address of an identity provider must be https.")
+    return host
+
+
+async def _checked_address(url: str) -> str | None:
+    """The address to connect to, or None for a host the operator vouched for."""
+    host = _host_of(url)
+    if host in get_settings().oidc_allowed_host_set:
+        return None
+    try:
+        # Off the loop: a name server may take its time.
+        return (await asyncio.to_thread(resolved_targets, url, allow_http=True))[0]
+    except (NotResolved, UnicodeError) as exc:
+        raise OidcError(f"The identity provider's host {host} could not be found.") from exc
+    except WebhookRefused as exc:
+        # Not which address: whoever starts a sign-in reads this, and is nobody yet.
+        raise OidcError(
+            f"The identity provider's host {host} is on a private network. Whoever runs "
+            "this deployment can permit it with PLIMSOLL_OIDC_ALLOWED_HOSTS."
+        ) from exc
+
+
+async def _ask(
+    method: str, url: str, form: dict[str, str] | None = None
+) -> tuple[int, dict[str, Any]]:
+    """What the provider answers. Redirects are not followed: where one leads was not
+    checked."""
+    address = await _checked_address(url)
+    parts = urlsplit(url)
+    host = parts.netloc.rpartition("@")[2]
+    # A proxy would look the name up again, for itself. A host the operator named may be
+    # behind one.
+    transport = httpx.AsyncHTTPTransport() if address else None
+    try:
+        async with (
+            asyncio.timeout(DISCOVERY_TIMEOUT_SECONDS),
+            httpx.AsyncClient(timeout=DISCOVERY_TIMEOUT_SECONDS, transport=transport) as http,
+            http.stream(
+                method,
+                address_url(address, url) if address else url,
+                data=form,
+                headers={"host": host},
+                extensions={"sni_hostname": parts.hostname},
+            ) as response,
+        ):
+            body = b""
+            async for part in response.aiter_bytes():
+                body += part
+                if len(body) > MOST_BYTES:
+                    raise ValueError("too long")
+            document = json.loads(body) if response.status_code == 200 else {}
+            if not isinstance(document, dict):
+                raise ValueError("not an object")
+            return response.status_code, document
+    except Exception as exc:
+        raise OidcError(f"The identity provider at {host} could not be reached.") from exc
+
+
 async def discover(issuer: str) -> Discovery:
     """Read the provider's own description of itself.
 
@@ -91,13 +177,9 @@ async def discover(issuer: str) -> Discovery:
     that knows where they are now.
     """
     url = issuer.rstrip("/") + "/.well-known/openid-configuration"
-    try:
-        async with httpx.AsyncClient(timeout=DISCOVERY_TIMEOUT_SECONDS) as http:
-            response = await http.get(url)
-            response.raise_for_status()
-            document = response.json()
-    except Exception as exc:
-        raise OidcError(f"The identity provider at {issuer} could not be reached.") from exc
+    status, document = await _ask("GET", url)
+    if status != 200:
+        raise OidcError(f"The identity provider at {issuer} could not be reached.")
 
     try:
         found = Discovery(
@@ -114,7 +196,28 @@ async def discover(issuer: str) -> Discovery:
     # either way the trust anchor no longer matches what was configured.
     if found.issuer.rstrip("/") != issuer.rstrip("/"):
         raise OidcError(f"The provider at {issuer} identifies itself as {found.issuer}.")
+    # A browser is sent there, and not this deployment, so only how is checked.
+    _host_of(found.authorization_endpoint)
     return found
+
+
+async def signing_keys(discovery: Discovery) -> PyJWKSet:
+    status, document = await _ask("GET", discovery.jwks_uri)
+    try:
+        if status != 200:
+            raise ValueError(status)
+        return PyJWKSet.from_dict(document)
+    except Exception as exc:
+        raise OidcError("The identity provider's signing keys could not be read.") from exc
+
+
+async def prove(issuer: str) -> None:
+    """Everything a sign-in will need, tried by whoever configures it and not by the
+    first person who signs in."""
+    discovery = await discover(issuer)
+    await signing_keys(discovery)
+    # Only looked at: it answers nothing but a code.
+    await _checked_address(discovery.token_endpoint)
 
 
 def authorization_url(
@@ -158,18 +261,12 @@ async def exchange_code(
         "client_secret": client_secret,
         "code_verifier": verifier,
     }
-    try:
-        async with httpx.AsyncClient(timeout=DISCOVERY_TIMEOUT_SECONDS) as http:
-            response = await http.post(discovery.token_endpoint, data=form)
-    except Exception as exc:
-        raise OidcError("The identity provider's token endpoint could not be reached.") from exc
-
-    if response.status_code != 200:
+    status, body = await _ask("POST", discovery.token_endpoint, form)
+    if status != 200:
         # The provider's own error text is not shown: it can carry the code and
         # the client id, and this message reaches a browser.
         raise OidcError("The identity provider rejected the sign-in.")
 
-    body = response.json()
     token = body.get("id_token")
     if not token:
         raise OidcError("The identity provider returned no ID token.")
@@ -179,7 +276,7 @@ async def exchange_code(
 def verify(
     raw_token: str,
     *,
-    jwks_uri: str,
+    keys: PyJWKSet,
     issuer: str,
     client_id: str,
     nonce: str,
@@ -188,7 +285,10 @@ def verify(
     """Everything in this module's docstring, in one place, before a person is
     signed in on the strength of this token."""
     try:
-        key = PyJWKClient(jwks_uri).get_signing_key_from_jwt(raw_token)
+        wanted = jwt.get_unverified_header(raw_token)["kid"]
+        key = next(
+            key for key in keys.keys if key.key_id == wanted and key.public_key_use in ("sig", None)
+        )
     except Exception as exc:
         raise OidcError("The identity provider's signing key could not be read.") from exc
 

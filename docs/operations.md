@@ -294,7 +294,13 @@ The issuer must be `https://`. `PLIMSOLL_OIDC_ALLOW_INSECURE_ISSUER` relaxes
 that and exists for the development fixture, which is a container on a private
 network with no certificate. Anything on the path to a plain-HTTP provider can
 rewrite its discovery document, and with it the keys every identity token is
-checked against.
+checked against. The same holds for every address in that document.
+
+**A provider on a private network has to be named** in `PLIMSOLL_OIDC_ALLOWED_HOSTS`, or
+`config.oidcAllowedHosts` in the chart: its host, and any other host its discovery document
+names. The issuer is an administrator's to choose and the API connects to it from inside
+your network, so by default it may only be public. A host on the list may also be behind
+your outgoing proxy; every other one is connected to directly.
 
 ## Rotating the credential key
 
@@ -380,6 +386,7 @@ signing secret, a malformed key, or any sample value from this repository.
 | --- | --- |
 | `PLIMSOLL_MIGRATION_DATABASE_URL` | For the migration job only. Its role can switch row-level security off |
 | `PLIMSOLL_GIT_ALLOWED_HOSTS` | Git servers on private addresses or plain http. Every other repository must be public https or ssh |
+| `PLIMSOLL_OIDC_ALLOWED_HOSTS` | Identity providers for single sign-on on private addresses. Every other one must be public |
 | `PLIMSOLL_TRUST_PROXY_HEADERS` | `true` only behind a proxy that sets `X-Forwarded-For`; otherwise callers choose their own address |
 | `PLIMSOLL_RUNS_PER_MINUTE` | Runs an organisation may start each minute. 30 |
 | `PLIMSOLL_REQUESTS_PER_MINUTE` | Requests one caller may make each minute. 1200 |

@@ -315,3 +315,21 @@ def test_a_plain_http_issuer_needs_a_deliberate_opt_in(admin_client: httpx.Clien
     assert get_settings().oidc_allow_insecure_issuer is False, (
         "the default is refusal; the API container opts in through the environment"
     )
+
+
+def test_a_provider_on_a_private_network_has_to_be_named(admin_client: httpx.Client) -> None:
+    """`idp-fixture` is, in this stack's settings. Another container is not."""
+    refused = admin_client.put(
+        "/api/v1/identity-provider",
+        json={
+            "issuer": "http://script-fixture",
+            "clientId": "plimsoll-test-client",
+            "clientSecret": "a-client-secret",
+            "groupsClaim": "groups",
+            "adminGroup": "plimsoll-admins",
+            "allowedDomains": [DOMAIN],
+        },
+    )
+    assert refused.status_code == 422, refused.text
+    assert "PLIMSOLL_OIDC_ALLOWED_HOSTS" in refused.text
+    assert admin_client.get("/api/v1/identity-provider").status_code == 404
