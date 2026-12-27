@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     # compose says so, because its provider fixture is a container on a
     # private network with no certificate.
     oidc_allow_insecure_issuer: bool = False
+    # Identity providers on private addresses, separated by commas: the issuer's host, and
+    # any other host its discovery document names. By name and not for all, because the
+    # issuer is an organisation's to choose and this deployment connects to it.
+    oidc_allowed_hosts: str = ""
 
     # A webhook URL is supplied by a tenant and fetched by the control plane,
     # so by default it may only reach a public address -- otherwise it is a
@@ -201,6 +205,10 @@ class Settings(BaseSettings):
     @property
     def git_allowed_host_set(self) -> set[str]:
         return {host.lower() for host in _split(self.git_allowed_hosts)}
+
+    @property
+    def oidc_allowed_host_set(self) -> set[str]:
+        return {host.lower() for host in _split(self.oidc_allowed_hosts)}
 
     @model_validator(mode="after")
     def _store_is_named(self) -> Settings:

@@ -5,6 +5,18 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Changed
+- An identity provider for single sign-on has to be at a public address, as a webhook's
+  receiver has, or be named by whoever runs Plimsoll.
+
+### Upgrading
+- **If your identity provider is on a private network, name it before you upgrade**, or
+  nobody can sign in through it: `PLIMSOLL_OIDC_ALLOWED_HOSTS`, or `config.oidcAllowedHosts`
+  in the chart. The same if the API reaches it only through a proxy. Signing in with a
+  password is not affected.
+
 ## 0.1.5 (2026-12-27)
 
 ### Added

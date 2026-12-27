@@ -85,6 +85,8 @@ config:
   s3PublicEndpoint: ""
   # Git servers on private addresses, or plain http. Comma-separated.
   gitAllowedHosts: ""
+  # Identity providers for single sign-on on private addresses. Comma-separated.
+  oidcAllowedHosts: ""
   # Believe X-Forwarded-For from the ingress. Without it, everyone behind the
   # ingress is one address to the sign-in throttle. Ignored when the ingress is
   # off, because with no proxy in front anyone can claim any address.

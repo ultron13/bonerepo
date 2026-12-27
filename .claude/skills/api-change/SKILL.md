@@ -29,6 +29,7 @@ Layers, each with one job:
 - Another organisation's row answers 404, not 403: 403 confirms that it exists. `test_cross_tenant_api.py` is where to add the case.
 - Commit before publishing to Redis. A worker that reads the message first finds no row (`test_commit_ordering.py`).
 - Starting a run honours `Idempotency-Key` (`services/idempotency.py`). An operation that costs money or traffic when repeated needs the same.
+- A URL that somebody configures is fetched through a checked address, never by its name: `resolved_targets` and `address_url` in `security/webhooks.py`. So is every URL that its answer names, and no redirect is followed. The operator, not an administrator, permits a private one.
 - A new setting goes in `config.py`, `.env.example`, and the compose file. The environment defaults to production, which refuses weak or published secrets, so a new sample secret is added to `PUBLISHED_VALUES`.
 - Errors come from `errors.py` with a stable code. Never put a stack trace, a URL with credentials, or raw subprocess output in one.
 - Reports (`reporting/report.py`) work nothing out: they print what the run kept. A number that is on the run's page and in the report is read from the same place. The template escapes everything, and the PDF may fetch nothing; leave both so.

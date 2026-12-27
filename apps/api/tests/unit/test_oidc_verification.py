@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import json
 import time
+from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt import PyJWKSet
 
 from plimsoll_api.security import oidc
 from plimsoll_api.security.oidc import OidcError
@@ -72,33 +75,10 @@ def _token(key: rsa.RSAPrivateKey = _KEY, **overrides: Any) -> str:
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test-key"})
 
 
-@pytest.fixture(autouse=True)
-def _serve_jwks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The provider's published keys, without a network. PyJWKClient fetches
-    over HTTP; what is under test is the verification, not the fetch."""
-    payload = _jwks(_KEY)
-
-    class FakeJWKClient:
-        def __init__(self, uri: str, *args: Any, **kwargs: Any) -> None:
-            self._uri = uri
-
-        def get_signing_key_from_jwt(self, token: str) -> Any:
-            from jwt import PyJWKSet
-
-            header = jwt.get_unverified_header(token)
-            keys = PyJWKSet.from_json(payload)
-            for key in keys.keys:
-                if key.key_id == header.get("kid"):
-                    return key
-            raise ValueError("no matching key")
-
-    monkeypatch.setattr(oidc, "PyJWKClient", FakeJWKClient)
-
-
 def _verify(token: str, *, nonce: str = NONCE, groups_claim: str = "groups") -> oidc.Identity:
     return oidc.verify(
         token,
-        jwks_uri=f"{ISSUER}/jwks",
+        keys=PyJWKSet.from_json(_jwks(_KEY)),
         issuer=ISSUER,
         client_id=CLIENT_ID,
         nonce=nonce,
@@ -212,13 +192,7 @@ async def test_a_discovery_document_naming_a_different_issuer_is_refused(
     for somebody else means either a misconfiguration or a redirect somewhere
     unintended, and the issuer checked against tokens would no longer be the
     one that was configured."""
-    document = {
-        "issuer": "https://attacker.example.com",
-        "authorization_endpoint": "https://attacker.example.com/authorize",
-        "token_endpoint": "https://attacker.example.com/token",
-        "jwks_uri": "https://attacker.example.com/jwks",
-    }
-    monkeypatch.setattr("plimsoll_api.security.oidc.httpx.AsyncClient", _client_returning(document))
+    _provider(monkeypatch, _answers(issuer="https://attacker.example.com"))
     with pytest.raises(OidcError, match="identifies itself as"):
         await oidc.discover(ISSUER)
 
@@ -228,41 +202,159 @@ async def test_discovery_reads_the_endpoints_the_provider_publishes(
 ) -> None:
     """Configuration names an issuer and nothing else, because every endpoint
     below it can move."""
-    document = {
-        "issuer": ISSUER,
-        "authorization_endpoint": f"{ISSUER}/authorize",
-        "token_endpoint": f"{ISSUER}/token",
-        "jwks_uri": f"{ISSUER}/jwks",
-    }
-    monkeypatch.setattr("plimsoll_api.security.oidc.httpx.AsyncClient", _client_returning(document))
+    _provider(monkeypatch, _answers())
     found = await oidc.discover(ISSUER + "/")
     assert found.token_endpoint == f"{ISSUER}/token"
 
 
-def _client_returning(document: dict[str, Any]) -> Any:
-    class Response:
-        status_code = 200
+def _provider(
+    monkeypatch: pytest.MonkeyPatch,
+    answers: dict[str, httpx.Response],
+    *,
+    resolves: dict[str, str] | None = None,
+    **settings: Any,
+) -> list[httpx.Request]:
+    """A provider that answers by path, and names that resolve as told: otherwise to a
+    public address."""
+    seen: list[httpx.Request] = []
 
-        def raise_for_status(self) -> None:
-            return None
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return answers[request.url.path]
 
-        def json(self) -> dict[str, Any]:
-            return document
+    def look_up(host: str, port: Any, **_: Any) -> list[Any]:
+        address = (resolves or {}).get(host, "93.184.215.14")
+        return [(None, None, None, "", (address, port))]
 
-    class Client:
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            pass
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **given: real(**given | {"transport": httpx.MockTransport(answer)}),
+    )
+    monkeypatch.setattr("plimsoll_api.security.webhooks.socket.getaddrinfo", look_up)
+    told = {"oidc_allow_insecure_issuer": False, "oidc_allowed_host_set": set()} | settings
+    monkeypatch.setattr(oidc, "get_settings", lambda: SimpleNamespace(**told))
+    return seen
 
-        async def __aenter__(self) -> Client:
-            return self
 
-        async def __aexit__(self, *args: Any) -> None:
-            return None
+DISCOVERY = "/.well-known/openid-configuration"
 
-        async def get(self, url: str) -> Response:
-            return Response()
 
-    return Client
+def _document(**named: str) -> dict[str, str]:
+    return {
+        "issuer": ISSUER,
+        "authorization_endpoint": f"{ISSUER}/authorize",
+        "token_endpoint": f"{ISSUER}/token",
+        "jwks_uri": f"{ISSUER}/jwks",
+    } | named
+
+
+def _answers(**named: str) -> dict[str, httpx.Response]:
+    return {
+        DISCOVERY: httpx.Response(200, json=_document(**named)),
+        "/jwks": httpx.Response(200, text=_jwks(_KEY)),
+        "/token": httpx.Response(200, json={"id_token": "a.b.c"}),
+    }
+
+
+async def _exchange(discovery: oidc.Discovery) -> str:
+    return await oidc.exchange_code(
+        discovery,
+        code="c",
+        redirect_uri="https://plimsoll.example/callback",
+        client_id=CLIENT_ID,
+        client_secret="s",
+        verifier="v",
+    )
+
+
+async def test_it_connects_to_the_address_it_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A name looked up twice may answer twice."""
+    seen = _provider(monkeypatch, _answers())
+    found = await oidc.discover(ISSUER)
+    assert (await oidc.signing_keys(found)).keys
+    assert await _exchange(found) == "a.b.c"
+    assert [(request.method, request.url.path) for request in seen] == [
+        ("GET", DISCOVERY),
+        ("GET", "/jwks"),
+        ("POST", "/token"),
+    ]
+    for request in seen:
+        assert request.url.host == "93.184.215.14"
+        assert request.headers["host"] == "idp.example.com"
+        assert request.extensions["sni_hostname"] == "idp.example.com"
+
+
+@pytest.mark.parametrize(
+    "address", ["10.0.0.5", "127.0.0.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.5"]
+)
+async def test_an_issuer_inside_the_network_is_not_asked(
+    monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    seen = _provider(monkeypatch, _answers(), resolves={"idp.example.com": address})
+    with pytest.raises(OidcError, match="PLIMSOLL_OIDC_ALLOWED_HOSTS") as refused:
+        await oidc.prove(ISSUER)
+    assert seen == []
+    # Whoever starts a sign-in reads this.
+    assert address not in str(refused.value)
+
+
+@pytest.mark.parametrize("endpoint", ["jwks_uri", "token_endpoint"])
+async def test_nor_is_what_its_document_names(
+    monkeypatch: pytest.MonkeyPatch, endpoint: str
+) -> None:
+    seen = _provider(
+        monkeypatch,
+        _answers(**{endpoint: "https://inside.example.com/jwks"}),
+        resolves={"inside.example.com": "10.0.0.5"},
+    )
+    with pytest.raises(OidcError, match=r"inside\.example\.com is on a private network"):
+        await oidc.prove(ISSUER)
+    assert all(request.headers["host"] == "idp.example.com" for request in seen)
+    if endpoint == "token_endpoint":
+        with pytest.raises(OidcError, match="on a private network"):
+            await _exchange(await oidc.discover(ISSUER))
+
+
+@pytest.mark.parametrize("endpoint", ["authorization_endpoint", "jwks_uri", "token_endpoint"])
+@pytest.mark.parametrize("url", ["http://idp.example.com/x", "file:///etc/passwd", "https://", ""])
+async def test_every_address_is_https(
+    monkeypatch: pytest.MonkeyPatch, endpoint: str, url: str
+) -> None:
+    _provider(monkeypatch, _answers(**{endpoint: url}))
+    with pytest.raises(OidcError, match="must be https"):
+        await oidc.prove(ISSUER)
+
+
+async def test_the_operator_can_vouch_for_a_host_and_only_that_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inside = {"idp.example.com": "10.0.0.5", "other.example.com": "10.0.0.6"}
+    vouched = {"idp.example.com"}
+    seen = _provider(monkeypatch, _answers(), resolves=inside, oidc_allowed_host_set=vouched)
+    await oidc.prove(ISSUER)
+    assert {request.url.host for request in seen} == {"idp.example.com"}
+    with pytest.raises(OidcError, match="on a private network"):
+        await oidc.discover("https://other.example.com")
+
+
+async def test_a_redirect_is_not_followed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where it leads was not checked."""
+    moved = httpx.Response(302, headers={"location": "http://169.254.169.254/latest"})
+    seen = _provider(monkeypatch, {DISCOVERY: moved})
+    with pytest.raises(OidcError, match="could not be reached"):
+        await oidc.discover(ISSUER)
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize("body", [b"x" * (oidc.MOST_BYTES + 1), b"[]", b"<html>"])
+async def test_an_answer_that_is_none_is_refused(
+    monkeypatch: pytest.MonkeyPatch, body: bytes
+) -> None:
+    _provider(monkeypatch, {DISCOVERY: httpx.Response(200, content=body)})
+    with pytest.raises(OidcError, match="could not be reached"):
+        await oidc.discover(ISSUER)
 
 
 def test_the_pkce_challenge_is_the_hash_and_not_the_verifier() -> None:

@@ -148,7 +148,7 @@ async def callback(
             )
             identity = oidc.verify(
                 raw_token,
-                jwks_uri=discovery.jwks_uri,
+                keys=await oidc.signing_keys(discovery),
                 issuer=provider.issuer,
                 client_id=provider.client_id,
                 nonce=flow["nonce"],
