@@ -5,7 +5,7 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.5 (2026-12-27)
 
 ### Added
 - What was refused is an event: a wrong password, a throttled caller, a session used
@@ -30,6 +30,9 @@ version may change an interface.
   A target that stalls is still sent all of it, so the stall is in the percentiles. The plan
   needs an Open Model Thread Group. A run whose rate was not held is `INCONCLUSIVE`.
 
+### Changed
+- Newer libraries in the web interface, the API, the worker and the generator.
+
 ### Fixed
 - **A webhook receiver that was away for ten seconds was cut off**, and missed what
   happened. Events are now kept for three days, and sent in order.
@@ -38,8 +41,12 @@ version may change an interface.
 - `distribution` in `plimsoll.yaml` was read and ignored: every generator sent every row.
 
 ### Upgrading
-- Migrations 0023 to 0025 run by themselves and delete nothing. Webhook events from the minutes of
-  the upgrade itself are in the audit log and may not be sent.
+- Let runs finish first. Migrations 0023 to 0025 run by themselves and delete nothing.
+  Webhook events from the minutes of the upgrade itself are in the audit log and may not be
+  sent.
+- Point generator pools at `plimsoll-generator:0.1.5`. An older one does not say how it was,
+  nor how many users it had, and is refused for a test that shares out data or asks for a
+  rate.
 - `x-plimsoll-delivery` is now the number of the delivery. It was the subscription's.
 - A run that passed on a generator that is too small may now be inconclusive. Use more
   generators, or a higher `cpuLimit` in the pool. Whatever reads `slaResult` meets a fourth
@@ -50,14 +57,10 @@ version may change an interface.
   baseline from an older version still works, compared over the whole run; choose a new
   one to compare the steady parts.
 - The table (CSV) has rows for both, told apart by a last column, `Measured`.
-- Point generator pools at the new generator image. An older one does not say how it was, nor
-  how many users it had.
 - A receiver that answers 401, 403, 404 or a redirect is asked again. It was given up on.
 - **A manifest is now read at every start, and what it says must be known.** A misspelt
   setting, a declared file that is not there, or a promise about data that cannot be kept
   stops a test that ran before. Validate your tests after the upgrade.
-- A test that shares out data, or asks for a rate, needs the new generator image, and is
-  refused with an older one.
 - A plan's property called `schedule` is now Plimsoll's to set, as `threads` is.
 
 ## 0.1.4 (2026-12-26)

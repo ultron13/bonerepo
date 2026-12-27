@@ -84,7 +84,7 @@ In 0.1.4:
 - [x] Schedules, that start one run for each of their times
 - [x] Copying a test, and results as CSV
 
-On `main`, for the next release:
+In 0.1.5:
 
 - [x] Security events: what was refused, who or which key, and a receiver that is away
   misses nothing
