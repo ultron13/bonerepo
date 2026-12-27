@@ -103,17 +103,18 @@ On `main`, for the next release:
 - [x] Advice about a plan: what makes it measure the wrong thing, by name, before it runs
 - [x] Results in GitHub, on the commit that was tested
   ([ADR-0013](adr/0013-results-as-commit-statuses.md))
+- [x] [A guide to writing plans](writing-plans.md), whose plans are run by a test
 
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. A guide to writing plans** (tester)
-*As a tester who is new here, I write a plan that measures what I mean, without asking.*
+**1. Pauses that are counted as waiting** (tester)
+*As a tester, I am told when a transaction of mine takes the users' pauses for an answer.*
 
-- It begins with a plan that Plimsoll has nothing to advise about, and every plan in it is
-  run by a test
+- JMeter counts them unless the plan says not to. A plan that does, with a pause inside, is
+  told so by the transaction's name; one without a pause is not
 
 ## v0.3 — Team platform
 

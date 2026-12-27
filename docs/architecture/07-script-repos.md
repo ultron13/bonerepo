@@ -11,6 +11,8 @@ described here is what makes a repository *self-describing*: plugins pinned,
 JMeter version declared, data files and variables explicit, verifiable before
 the platform ever clones it.
 
+New to this? Begin with [writing a plan](../writing-plans.md).
+
 ## Layout
 
 Plimsoll imposes no repository structure — the plan path is configured per

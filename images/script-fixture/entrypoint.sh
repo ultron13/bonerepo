@@ -152,6 +152,18 @@ git push --quiet /srv/git/public/root.git main
 git --git-dir=/srv/git/public/root.git config http.receivepack false
 git --git-dir=/srv/git/public/root.git config http.uploadpack true
 
+# The plans of the guide, as they are.
+rm -rf /srv/git/public/examples.git /tmp/examples
+cp -r /seed/plans /tmp/examples
+cd /tmp/examples
+git init --quiet
+git add -A
+git commit --quiet -m "Plans to copy"
+git init --quiet --bare /srv/git/public/examples.git
+git push --quiet /srv/git/public/examples.git main
+git --git-dir=/srv/git/public/examples.git config http.receivepack false
+git --git-dir=/srv/git/public/examples.git config http.uploadpack true
+
 # A repository as a team would keep it: the plan and the pipelines together, with
 # the pipelines' example values changed to this network's. For `make jenkins`.
 rm -rf /srv/git/public/pipeline.git /tmp/pipeline

@@ -1,0 +1,17 @@
+version: 1
+engine: jmeter
+
+jmeter:
+  version: "5.6.3"
+
+plans:
+  - path: first.jmx
+    variables: [API_HOST]
+  - path: journey.jmx
+    variables: [API_HOST]
+    data:
+      # Nobody signs in as somebody else's user. The test needs as many rows as users.
+      - path: data/accounts.csv
+        distribution: unique
+  - path: rate.jmx
+    variables: [API_HOST]
