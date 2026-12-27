@@ -30,3 +30,5 @@ description: "Change how Plimsoll reads script repositories, resolves Git refs, 
 
 A parser change needs a real plan fixture in the tests, not only a fragment.
 - Elements are matched by JMeter's saved name, short or full (`element_name`). The lists in `elements.py` come from its `saveservice.properties`; go through them again with each JMeter version.
+- `examples/plans/` is what people copy, and `docs/writing-plans.md` tells them how. Each plan there has no advice and is run by JMeter in `apps/api/tests/integration/test_example_plans.py`. A new rule in `lint.py` holds for them too; a new plan needs its line in the guide.
+- JMeter takes a setting that is missing for its default, and the default can be the wrong one: a Transaction Controller counts pauses unless the plan says `includeTimers` is false. Look in its `*Schema.kt`.

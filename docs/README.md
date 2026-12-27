@@ -16,6 +16,7 @@ Read in order the first time.
 
 ## Using it
 
+- [Writing a plan](writing-plans.md): from one request to people who sign in and buy
 - [Load tests in a pipeline](cli.md): Jenkins, GitHub Actions, GitLab
 - [Results in Grafana and other tools](results-elsewhere.md)
 - [Where files are kept](storage.md): Amazon, Azure, Google, or your own
@@ -38,6 +39,9 @@ open a discussion.
 | [ADR-0008](adr/0008-any-postgresql-will-do.md) | Any PostgreSQL will do: no extension, no role that ignores policies |
 | [ADR-0009](adr/0009-k6-as-the-second-engine.md) | Proposed: k6 as the second engine, kept apart |
 | [ADR-0010](adr/0010-the-network-decides-where-a-run-connects.md) | The network decides where a run connects |
+| [ADR-0011](adr/0011-when-the-generator-was-the-limit.md) | A run whose generators were short of processor proves nothing |
+| [ADR-0012](adr/0012-load-as-a-rate.md) | New users at a rate, by JMeter's Open Model Thread Group |
+| [ADR-0013](adr/0013-results-as-commit-statuses.md) | Results in GitHub are commit statuses, with a token |
 
 ## Planning
 

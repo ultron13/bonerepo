@@ -41,6 +41,7 @@ another way, the last section says so and why.
 | Asked for | State |
 | --- | --- |
 | JMeter | Built |
+| Help with writing plans | Built: [a guide](writing-plans.md), three plans to copy, and advice on yours |
 | k6 | Proposed, [ADR-0009](adr/0009-k6-as-the-second-engine.md) |
 | Gatling | Not now. Its results file is undocumented. See [tools](tools.md) |
 | Versions, owners, history | Built, by Git: every run is tied to a commit |

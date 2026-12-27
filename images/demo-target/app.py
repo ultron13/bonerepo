@@ -13,7 +13,8 @@ import random
 import time
 from collections import Counter
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel
 
 LATENCY_PROFILE_MS: dict[str, tuple[int, int]] = {
     "login": (40, 180),
@@ -66,6 +67,41 @@ async def cart() -> dict[str, str]:
 @app.get("/checkout")
 async def checkout() -> dict[str, str]:
     return await _serve("checkout")
+
+
+class Account(BaseModel):
+    username: str
+    password: str
+
+
+class Order(BaseModel):
+    product: int
+
+
+# A small shop for the plans in examples/plans. Nothing in it fails on purpose: somebody
+# learning from an error has to be able to believe it.
+
+
+@app.get("/products")
+async def products() -> dict[str, list[dict[str, object]]]:
+    await asyncio.sleep(random.uniform(20, 80) / 1000)  # noqa: S311
+    return {"products": [{"id": 1, "name": "Compass"}, {"id": 2, "name": "Lantern"}]}
+
+
+@app.post("/sessions", status_code=201)
+async def sessions(account: Account) -> dict[str, str]:
+    await asyncio.sleep(random.uniform(50, 150) / 1000)  # noqa: S311
+    if not account.username or not account.password:
+        raise HTTPException(status_code=401, detail="Unknown account.")
+    return {"token": f"session-of-{account.username}"}
+
+
+@app.post("/orders", status_code=201)
+async def orders(order: Order, authorization: str = Header(default="")) -> dict[str, object]:
+    await asyncio.sleep(random.uniform(80, 250) / 1000)  # noqa: S311
+    if not authorization.startswith("Bearer session-of-"):
+        raise HTTPException(status_code=401, detail="Sign in first.")
+    return {"product": order.product, "status": "confirmed"}
 
 
 @app.get("/stalls")

@@ -1,6 +1,6 @@
 # ADR-0013 — Results as commit statuses
 
-**Status:** Proposed · **Date:** 2026-12-27
+**Status:** Accepted · **Date:** 2026-12-27
 
 ## Context
 

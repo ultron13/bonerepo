@@ -17,6 +17,7 @@ version may change an interface.
   the build log, and when a repository is verified. It never stops a run.
 - **Results in GitHub**: the result of a run on the commit it tested, and so in its pull
   request. Off until you choose a token, under "Results in GitHub" beside a repository.
+- [A guide to writing plans](docs/writing-plans.md), with three to copy in `examples/plans`.
 
 ### Changed
 - An identity provider for single sign-on has to be at a public address, as a webhook's
@@ -24,6 +25,8 @@ version may change an interface.
 
 ### Fixed
 - A generator image that is too old was refused in a sentence that began twice.
+- The demo's "Checkout journey" counted its users' pauses as time they waited. Compare new
+  runs of the demo with new ones.
 
 ### Upgrading
 - **If your identity provider is on a private network, name it before you upgrade**, or

@@ -16,6 +16,8 @@ COPY images/script-fixture/entrypoint.sh /entrypoint.sh
 COPY images/script-fixture/repo /seed/repo
 # The pipelines people are told to copy, so that those are the ones tried.
 COPY examples/jenkins /seed/jenkins
+# And the plans.
+COPY examples/plans /seed/plans
 RUN chmod +x /entrypoint.sh
 
 EXPOSE 80

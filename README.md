@@ -286,6 +286,7 @@ curl -sX POST -H "$AUTH" \
 | [API](docs/architecture/06-api.md) | REST and WebSocket surface |
 | [Script repositories](docs/architecture/07-script-repos.md) | The contract for the repo holding your `.jmx` plans |
 | [Decision records](docs/adr/) | Why things are the way they are |
+| [Writing a plan](docs/writing-plans.md) | From one request to people who sign in and buy, with plans to copy |
 | [Pipelines](docs/cli.md) | The `plimsoll` command and its exit codes |
 | [Scope](docs/scope.md) | What an enterprise platform needs, and where this is |
 | [Roadmap](docs/roadmap.md) | Scope per release |
