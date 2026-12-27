@@ -9,13 +9,14 @@ import { Arrivals, draftStages, lasting, readStages, SHAPES } from "@/components
 import { Form, Input, Select } from "@/components/form";
 import { Schedules } from "@/components/schedules";
 import { Card, Empty } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { describe, METRICS, OPERATORS, startingAt, unitOf } from "@/lib/rules";
 import type {
   GeneratorPool,
   Me,
   Page as Paged,
   PerformanceTest,
+  Run,
   ScriptRepo,
   SlaRule,
 } from "@/lib/types";
@@ -450,6 +451,32 @@ function Copy({ test }: { test: PerformanceTest }) {
   );
 }
 
+/** One user, once. What is saved is what is checked. */
+function CheckPlan({ test }: { test: PerformanceTest }) {
+  const router = useRouter();
+  const check = useMutation({
+    mutationFn: () => api.post<Run>(`/api/v1/tests/${test.id}/runs`, { check: true }),
+    onSuccess: (run) => router.push(`/runs/${run.id}`),
+  });
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-3">
+      {check.isError ? (
+        <p role="alert" className="text-sm text-fail">
+          {[check.error.message, ...(check.error instanceof ApiError ? check.error.checks() : [])].join(" ")}
+        </p>
+      ) : null}
+      <button
+        className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+        title="One user goes through the saved plan once, and you see what was sent and answered."
+        disabled={check.isPending}
+        onClick={() => check.mutate()}
+      >
+        {check.isPending ? "Starting…" : "Check the plan"}
+      </button>
+    </div>
+  );
+}
+
 export default function TestPage({ params }: { params: Promise<{ testId: string }> }) {
   const { testId } = use(params);
 
@@ -486,7 +513,10 @@ export default function TestPage({ params }: { params: Promise<{ testId: string 
         </Link>
         <div className="mt-1 flex flex-wrap items-baseline justify-between gap-3">
           <h1 className="text-xl font-semibold text-slate-100">{test.data?.name ?? "Test"}</h1>
-          {mayEdit && test.data ? <Copy test={test.data} /> : null}
+          <div className="flex flex-wrap items-center gap-3">
+            {test.data ? <CheckPlan test={test.data} /> : null}
+            {mayEdit && test.data ? <Copy test={test.data} /> : null}
+          </div>
         </div>
       </div>
       {test.data && repos.data && pools.data && me.data ? (

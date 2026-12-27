@@ -23,6 +23,7 @@ from plimsoll_api.security.tokens import AgentClaims, TokenError, decode_agent_t
 from plimsoll_api.services import credentials
 from plimsoll_contracts import arrivals
 from plimsoll_contracts.agent import (
+    CHECKS_PLANS,
     SENDS_ARRIVALS,
     SHARES_DATA,
     Accepted,
@@ -140,6 +141,9 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                     lacks = TOO_OLD.format(what="share out data files")
                 elif stages and SENDS_ARRIVALS not in supports:
                     lacks = TOO_OLD.format(what="send a rate of new users")
+                elif snapshot.get("check") and CHECKS_PLANS not in supports:
+                    # It would send the plan's own load.
+                    lacks = TOO_OLD.format(what="check a plan")
                 if lacks:
                     async with session_for_org(claims.organization_id) as session:
                         await repo.report_from_agent(
@@ -147,7 +151,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                             claims.run_id,
                             claims.ordinal,
                             AgentState.FAILED,
-                            TOO_OLD.format(what=lacks),
+                            lacks,
                         )
                     await websocket.close(code=4404)
                     return
@@ -191,6 +195,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                         ),
                         total_users=total_users,
                         arrivals=arrivals.part(stages, mine.assigned_users / total_users),
+                        check=bool(snapshot.get("check")),
                         server_time=time.time(),
                     ).model_dump_json(by_alias=True)
                 )

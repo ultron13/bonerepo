@@ -95,6 +95,7 @@ async def run_with_names(session: AsyncSession, run_id: uuid.UUID) -> sa.Row[Any
         await session.execute(
             sa.text(
                 "SELECT r.id, r.run_number, r.status, r.summary, r.sla_result, r.degraded, "
+                "       COALESCE((r.configuration_snapshot->>'check')::bool, false) AS is_check, "
                 "       t.name AS test_name, p.name AS project_name "
                 "FROM test_runs r JOIN performance_tests t ON t.id = r.performance_test_id "
                 "JOIN projects p ON p.id = r.project_id WHERE r.id = :id"

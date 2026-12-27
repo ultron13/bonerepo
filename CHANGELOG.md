@@ -7,15 +7,24 @@ version may change an interface.
 
 ## Unreleased
 
+### Added
+- **A check run**: "Check the plan" on a test's page, or `--check` for the command. One user
+  goes through the plan once, and you see each request, its answer, and what an assertion
+  expected. Stored values, passwords and tokens are left out.
+
 ### Changed
 - An identity provider for single sign-on has to be at a public address, as a webhook's
   receiver has, or be named by whoever runs Plimsoll.
+
+### Fixed
+- A generator image that is too old was refused in a sentence that began twice.
 
 ### Upgrading
 - **If your identity provider is on a private network, name it before you upgrade**, or
   nobody can sign in through it: `PLIMSOLL_OIDC_ALLOWED_HOSTS`, or `config.oidcAllowedHosts`
   in the chart. The same if the API reaches it only through a proxy. Signing in with a
   password is not affected.
+- A check run needs the new generator image, and is refused with an older one.
 
 ## 0.1.5 (2026-12-27)
 

@@ -56,6 +56,10 @@ def unit_factor(metric: SlaMetric, unit: str | None) -> float | None:
     return units.get((unit or "").strip().lower())
 
 
+# No plan that is worth a load test takes one user longer than this.
+LONGEST_CHECK_SECONDS = 300
+
+
 class WorkloadSpec(BaseModel):
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
@@ -125,6 +129,19 @@ class WorkloadSpec(BaseModel):
         if self.ramp_up_seconds > self.duration_seconds:
             raise ValueError("rampUpSeconds cannot exceed durationSeconds")
         return self
+
+    def for_a_check(self) -> WorkloadSpec:
+        """One user, once. For no longer than the test itself: a plan that cannot be gone
+        through in that time never is."""
+        return self.model_copy(
+            update={
+                "virtual_users": 1,
+                "duration_seconds": min(self.duration_seconds, LONGEST_CHECK_SECONDS),
+                "ramp_up_seconds": 0,
+                "arrivals": None,
+                "stop_on_errors_percent": None,
+            }
+        )
 
 
 class TestPlanSpec(BaseModel):

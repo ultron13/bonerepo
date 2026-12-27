@@ -59,7 +59,9 @@ async def choose(
     summary = run.summary or {}
     # What everything after it is measured against has to have been measured itself.
     problem = None
-    if run.status != RunStatus.COMPLETED:
+    if run.configuration_snapshot.get("check"):
+        problem = "That run was a check: one user, once."
+    elif run.status != RunStatus.COMPLETED:
         problem = "That run did not complete."
     elif run.degraded:
         problem = (

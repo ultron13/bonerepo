@@ -22,6 +22,7 @@ from plimsoll_api.security.permissions import Permission, requires
 from plimsoll_api.services import baselines, idempotency, results, starting, timeline
 from plimsoll_api.services import runs as service
 from plimsoll_contracts.agent import Command, GeneratorHealth
+from plimsoll_contracts.check import MOST_BYTES, REPORT_NAME, CheckReport
 from plimsoll_contracts.comparison import RunComparison
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.metrics import LONGEST_LABEL
@@ -68,6 +69,7 @@ def _response(row: Any) -> RunResponse:
         status=row.status,
         trigger_source=row.trigger_source,
         degraded=row.degraded,
+        check=bool(row.configuration_snapshot.get("check")),
         started_at=row.started_at,
         ended_at=row.ended_at,
         created_at=row.created_at,
@@ -94,20 +96,20 @@ async def start_run(
     No session is held while it talks to Git, so this endpoint opens three short
     transactions rather than one long one.
     """
-    ref = body.ref if body else None
+    ref, check = (body.ref, body.check) if body else (None, False)
     await within_rate(
         principal, "runs", str(principal.organization_id), get_settings().runs_per_minute
     )
 
     async def start() -> RunResponse:
-        return _response(await starting.start(test_id, principal, ref))
+        return _response(await starting.start(test_id, principal, ref, check=check))
 
     return await idempotency.once(
         principal.organization_id,
         idempotency_key,
         "POST /tests/{id}/runs",
         # Without a ref, as it always was: a key may be older than this server.
-        f"{test_id}@{ref}" if ref else str(test_id),
+        f"{test_id}@{ref}" * bool(ref) + str(test_id) * (not ref) + ":check" * check,
         RunResponse,
         start,
     )
@@ -301,6 +303,35 @@ async def download_artifact(
     if "application/json" in accept:
         return JSONResponse({"url": url})
     return RedirectResponse(url, status_code=302)
+
+
+@router.get(
+    "/api/v1/runs/{run_id}/check",
+    response_model=CheckReport,
+    dependencies=[Depends(requires(Permission.TEST_READ))],
+)
+async def check_report(run_id: uuid.UUID, session: TenantSession) -> CheckReport:
+    """What one user met on the way through the plan. Written by the generator, so it is
+    read as anything from outside is: no more than its size, and only what fits."""
+    run = await service.require(session, run_id)
+    if not run.configuration_snapshot.get("check"):
+        raise PlimsollError(ErrorCode.NOT_FOUND, "That run was not a check.")
+    prefix = f"runs/{run_id}/generators/0/"
+    found = [
+        item
+        for item in await asyncio.to_thread(storage.list_prefix, prefix)
+        if item["name"] == REPORT_NAME
+    ]
+    if not found:
+        raise PlimsollError(ErrorCode.NOT_FOUND, "This check has left no report.")
+    try:
+        if found[0]["size"] > MOST_BYTES:
+            raise ValueError("too large")
+        return CheckReport.model_validate_json(
+            await asyncio.to_thread(storage.get_bytes, found[0]["key"])
+        )
+    except ValueError as exc:
+        raise PlimsollError(ErrorCode.NOT_FOUND, "This check's report cannot be read.") from exc
 
 
 @router.get(

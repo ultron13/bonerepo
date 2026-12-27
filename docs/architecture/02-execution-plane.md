@@ -186,6 +186,30 @@ follows from the numbers, so nobody has to hand them out. It checks again first,
 same code. A generator from before this could do it is refused, because it would send every
 row and say nothing.
 
+### A check run
+
+`{"check": true}` when a run is started, "Check the plan" on a test's page, or
+`plimsoll test run … --check`. **One user goes through the plan once**, and the run says
+what was sent, what came back, and which assertion did not hold and why.
+
+- It is a run like any other: the same commit, the same preflight, the same limits on where
+  it may connect, the same isolation. It has one generator.
+- The generator runs a copy of the plan. Whatever kind of thread group it has becomes an
+  ordinary one with one user and one pass, and a recorder is added. What runs before and
+  after the load (setUp and tearDown groups) stays as it is.
+- It passes when nothing failed. The test's own limits are not looked at: they are about
+  load. It takes at most five minutes, and no longer than the test itself.
+- It is never a baseline, is not sent to Grafana, and tells no channel.
+- The report has the first 100 steps, and up to 200 with ones that failed. Each text in it
+  is cut at 8,000 characters. JMeter's own warnings and errors are in it too: a script that
+  breaks says it only there.
+
+**What is left out.** Stored values are replaced by their names. So is, by `[hidden]`, what
+has the name of a secret: cookies, authorisation, and any field, parameter or header called
+something like password, token, secret, session or API key. **A secret under another name is
+shown** to whoever may read the run, for example a password from a data file that is sent as
+`p2`. The full recording never leaves the generator.
+
 ## Execution plan
 
 Produced once, immutable, snapshotted onto the run:

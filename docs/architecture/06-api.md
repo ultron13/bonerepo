@@ -249,6 +249,10 @@ the run's status, whether it is `degraded`, and one row per generator.
 `200` with current state, never an error and never a second side effect. Before
 `RUNNING` there is no load to wind down, so a stop is a cancel.
 
+`POST /tests/{id}/runs` with `{"check": true}` starts a [check run](02-execution-plane.md#a-check-run):
+one user, once. When it is over, `GET /runs/{id}/check` has what was said, and 404 for any
+other run. `check` is on every run.
+
 ### Generator pools
 ```http
 GET    /generator-pools

@@ -77,7 +77,8 @@ async def progress(
         await session.execute(
             sa.text(
                 "SELECT e.sent_through, e.attempts, r.run_number, r.status, r.sla_result, "
-                "  r.started_at, r.ended_at, t.name AS test_name, p.project_key, now() AS now "
+                "  r.started_at, r.ended_at, t.name AS test_name, p.project_key, now() AS now, "
+                "  COALESCE((r.configuration_snapshot->>'check')::bool, false) AS is_check "
                 "FROM result_exports e "
                 "JOIN test_runs r ON r.id = e.run_id "
                 "JOIN performance_tests t ON t.id = r.performance_test_id "
