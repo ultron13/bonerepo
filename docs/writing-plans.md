@@ -87,7 +87,8 @@ until tomorrow.
 **A name for the whole.** "Buy something" is a *Transaction Controller* around two requests.
 The results have it beside them, so you can set a limit on what a customer waits for. Leave
 *Include duration of timer* unticked. JMeter takes a plan that does not say for one that
-ticks it, and three seconds of reading would then be counted as three seconds of waiting.
+ticks it, and three seconds of reading would then be counted as three seconds of waiting. *Look
+for problems* says so if yours does.
 
 ## How many users
 

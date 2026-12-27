@@ -44,6 +44,10 @@ class _Placed:
         return name_of(self.element) or self.kind
 
 
+def _kind(element: Element) -> str:
+    return element_name(element.get("testclass", element.tag))
+
+
 def _placed(tree: Element, group: int | None = None) -> Iterator[_Placed]:
     """What JMeter would run, with the thread group around it."""
     inside, skip = group, False
@@ -56,7 +60,7 @@ def _placed(tree: Element, group: int | None = None) -> Iterator[_Placed]:
         skip = child.get("enabled") == "false"
         if skip:
             continue
-        kind = element_name(child.get("testclass", child.tag))
+        kind = _kind(child)
         inside = id(child) if kind.endswith("ThreadGroup") else group
         yield _Placed(child, kind, inside)
 
@@ -69,6 +73,13 @@ def _names(items: Iterable[str]) -> str:
 
 def _verb(items: Collection[str], one: str, several: str) -> str:
     return one if len(set(items)) == 1 else several
+
+
+def _pauses(item: _Placed) -> bool:
+    # A synchronizing timer gathers users to go at once. It is the opposite of a pause.
+    return (item.kind.endswith("Timer") and item.kind != "SyncTimer") or (
+        item.kind == "TestAction" and props_of(item.element).get("ActionProcessor.action") == "1"
+    )
 
 
 def _files(found: list[_Placed]) -> Iterator[Advice]:
@@ -101,16 +112,7 @@ def _files(found: list[_Placed]) -> Iterator[Advice]:
 
 
 def _groups(found: list[_Placed]) -> Iterator[Advice]:
-    pauses = {
-        item.group
-        for item in found
-        # A synchronizing timer gathers users. It is the opposite of a pause.
-        if (item.kind.endswith("Timer") and item.kind != "SyncTimer")
-        or (
-            item.kind == "TestAction"
-            and props_of(item.element).get("ActionProcessor.action") == "1"
-        )
-    }
+    pauses = {item.group for item in found if _pauses(item)}
     hurried: list[str] = []
     ending: list[str] = []
     for item in found:
@@ -140,6 +142,56 @@ def _groups(found: list[_Placed]) -> Iterator[Advice]:
             message=f"Users of {_names(ending)} leave after going through the plan a set number "
             "of times, however long the test is. The rest of it has less load, or none. Set the "
             "loop count to infinite.",
+        )
+
+
+def _runs(tree: Element) -> Iterator[tuple[Element, Element | None]]:
+    """What JMeter would run at this level, each with what is under it."""
+    level = list(tree)
+    for at, child in enumerate(level):
+        if child.tag == "hashTree" or child.get("enabled") == "false":
+            continue
+        after = level[at + 1] if at + 1 < len(level) else None
+        yield child, after if after is not None and after.tag == "hashTree" else None
+
+
+def _counting(tree: Element, counting: list[str], *, paused: bool = False) -> tuple[bool, bool]:
+    """Adds the transactions that take a pause for an answer. A timer holds for everything
+    beside it and under what is beside it, so one around a transaction is waited for inside.
+
+    Whether anything under here asks, and whether anything waits. Each element is looked at
+    once, however deep: the plan is a stranger's."""
+    level = [(_Placed(element, _kind(element), None), under) for element, under in _runs(tree)]
+    paused = paused or any(item.kind.endswith("Timer") for item, _ in level)
+    asks = waits = False
+    for item, under in level:
+        below = (False, False)
+        if under is not None:
+            below = _counting(under, counting, paused=paused)
+        if (
+            item.kind == "TransactionController"
+            # JMeter counts them unless it is told not to.
+            and props_of(item.element).get("TransactionController.includeTimers") != "false"
+            and ((paused and below[0]) or below[1])
+        ):
+            counting.append(item.name)
+        asks = asks or below[0] or item.kind in HTTP_SAMPLERS or item.kind.endswith("Sampler")
+        waits = waits or below[1] or item.kind.endswith("Timer") or _pauses(item)
+    return asks, waits
+
+
+def _measured(root: Element) -> Iterator[Advice]:
+    counting: list[str] = []
+    # The whole plan is one tree, with no element before it.
+    for body in root.findall("hashTree"):
+        _counting(body, counting)
+    if counting:
+        yield Advice(
+            code="PAUSE_COUNTED",
+            message=f"{_names(counting)} {_verb(counting, 'counts', 'count')} the users' pauses as "
+            "time they waited for an answer, so the service looks slower than it is. JMeter does "
+            'this unless told not to. Untick "Include duration of timer" in the Transaction '
+            "Controller.",
         )
 
 
@@ -206,4 +258,10 @@ def _gives_up(item: _Placed) -> bool:
 def advise(root: Element, runtime: Collection[str]) -> list[Advice]:
     """`runtime` has the names whose value changes while the plan runs."""
     found = list(_placed(root))
-    return [*_files(found), *_groups(found), *_labels(found, runtime), *_requests(found)]
+    return [
+        *_files(found),
+        *_groups(found),
+        *_measured(root),
+        *_labels(found, runtime),
+        *_requests(found),
+    ]
