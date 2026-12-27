@@ -179,6 +179,7 @@ function Runs({ mayStop }: { mayStop: boolean }) {
                   href={`/runs/${run.id}`}
                 >
                   #{run.runNumber}
+                  {run.check ? <span className="ml-2 text-xs text-muted">check</span> : null}
                 </Link>
                 {run.degraded ? (
                   <span className="ml-2 text-xs text-warn">degraded</span>

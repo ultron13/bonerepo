@@ -39,6 +39,11 @@ async def _tell(org_id: uuid.UUID, channel_id: uuid.UUID, run_id: uuid.UUID, att
         run = await repo.run_with_names(session, run_id)
     if channel is None or run is None:
         return
+    if run.is_check:
+        # Somebody is writing a plan, and looking at it. Nobody else has to know.
+        async with session_for_org(org_id) as session:
+            await repo.finish(session, channel_id, run_id)
+        return
     said = message.about(
         run,
         test=run.test_name,

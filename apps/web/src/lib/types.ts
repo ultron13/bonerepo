@@ -178,6 +178,8 @@ export interface Run {
   runNumber: number;
   status: RunStatus;
   degraded: boolean;
+  /** One user, once through the plan. */
+  check: boolean;
   startedAt: string | null;
   endedAt: string | null;
   createdAt: string;
@@ -194,6 +196,30 @@ export interface Run {
     slaRules?: PinnedRule[];
     plans?: { commitSha: string }[];
   };
+}
+
+export interface CheckStep {
+  name: string;
+  ok: boolean;
+  code: string;
+  message: string;
+  elapsedMs: number;
+  method: string;
+  url: string;
+  requestHeaders: string;
+  requestBody: string;
+  responseHeaders: string;
+  responseBody: string;
+  cut: boolean;
+  problems: { name: string; message: string }[];
+}
+
+export interface CheckReport {
+  steps: CheckStep[];
+  total: number;
+  failed: number;
+  finished: boolean;
+  log: string[];
 }
 
 export interface TransactionSummary {

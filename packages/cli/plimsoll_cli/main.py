@@ -22,6 +22,7 @@ POLL_SECONDS = 5.0
 # How long the control plane may be away mid-run. Runs survive its restarts, so
 # a build should too.
 OUTAGE_SECONDS = 300.0
+MOST_FAILURES = 20
 FINISHED = frozenset({"COMPLETED", "FAILED", "CANCELLED"})
 MARKS = {"PASS": "ok     ", "WARNING": "warning", "FAIL": "BROKEN ", "SKIPPED": "no data"}
 
@@ -84,6 +85,11 @@ def parser() -> argparse.ArgumentParser:
         type=_ref,
         metavar="REF",
         help="run the plan as it is at this commit, branch or tag; the test has to allow it",
+    )
+    start.add_argument(
+        "--check",
+        action="store_true",
+        help="no load: one user, once through the plan, and say what failed",
     )
     run = areas.add_parser("run", help="work with a run").add_subparsers(
         dest="action", required=True
@@ -177,6 +183,26 @@ def warn_if_expiring(api: Api) -> None:
     )
 
 
+def say_what_failed(api: Api, run_id: str) -> None:
+    """Never a reason to fail: the result is known without it."""
+    try:
+        found = api.request("GET", f"runs/{run_id}/check", patience=30)
+        steps, log = found["steps"], found["log"]
+        say(f"  {found['total']} requests, {found['failed']} failed")
+        for step in [step for step in steps if not step["ok"]][:MOST_FAILURES]:
+            say(f"  FAILED   {step['name']}: {step['code']} {step['message']}")
+            if step["url"]:
+                say(f"           {step['method']} {step['url']}")
+            for problem in step["problems"]:
+                say(f"           {problem['name']}: {problem['message']}")
+        if not found["finished"]:
+            say("  The user did not get to the end of the plan.")
+        for line in log if found["failed"] or not found["total"] else []:
+            say(f"  JMeter   {line}")
+    except (ApiError, Unreachable, KeyError, TypeError):
+        say("  What was said could not be read. It may be on the run's page.")
+
+
 def abandon(api: Api, run_id: str) -> str:
     """Stop the load. Nobody is left watching it."""
     try:
@@ -186,11 +212,11 @@ def abandon(api: Api, run_id: str) -> str:
     return f"Run {run_id} was cancelled, so no load is left running."
 
 
-def abandon_start(api: Api, test_id: str, key: str, ref: str | None) -> str:
+def abandon_start(api: Api, test_id: str, key: str, ref: str | None, *, check: bool = False) -> str:
     """Interrupted before the answer. Asking again with the same key gives the
     run that was started, if one was, and that can be cancelled."""
     try:
-        run = api.start(test_id, key, ref, patience=6, timeout=6)
+        run = api.start(test_id, key, ref, check=check, patience=6, timeout=6)
     except ApiError:
         return "No run was started."
     except Unreachable:
@@ -224,7 +250,7 @@ def start_and_wait(api: Api, args: argparse.Namespace) -> int:
         warn_if_expiring(api)
         try:
             starting = test["id"]
-            run = api.start(starting, key, args.ref)
+            run = api.start(starting, key, args.ref, check=args.check)
         except ApiError as exc:
             return report(name, Outcome(Exit.COULD_NOT_RUN, refusal(exc)), None, args.junit)
         except Unreachable as exc:
@@ -251,6 +277,8 @@ def start_and_wait(api: Api, args: argparse.Namespace) -> int:
         if finished is None:
             why = f"Gave up waiting. {abandon(api, run_id)}"
             return report(name, Outcome(Exit.INCONCLUSIVE, why), None, args.junit)
+        if args.check:
+            say_what_failed(api, run_id)
         return report(name, judge(finished), finished, args.junit)
     except Interrupted as stop:
         # A cancelled build must not leave its traffic behind.
@@ -258,7 +286,7 @@ def start_and_wait(api: Api, args: argparse.Namespace) -> int:
         if run_id and args.wait:
             say(f"Interrupted. {abandon(api, run_id)}")
         elif starting and not run_id and args.wait:
-            say(f"Interrupted. {abandon_start(api, starting, key, args.ref)}")
+            say(f"Interrupted. {abandon_start(api, starting, key, args.ref, check=args.check)}")
         elif not run_id:
             say("Interrupted. If a run had just started, it is in the list of runs.")
         return 128 + stop.signum

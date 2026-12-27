@@ -129,6 +129,13 @@ jmeter -n -t perf/checkout.jmx -Jschedule="rate(5/sec) random_arrivals(30 sec) p
 Every arrival goes through the plan once. A timer in it makes a user stay longer and does
 not change the rate. The test and the plan have to agree, or `WORKLOAD_WIRED` fails.
 
+## Trying a plan
+
+**Check the plan**, on a test's page, sends one user through it once and shows each request,
+its answer, and what an assertion expected. See [a check run](02-execution-plane.md#a-check-run).
+Do it after each change and before any load: a hundred users with a wrong password measure
+how fast a service refuses.
+
 ## Data files
 
 ```yaml

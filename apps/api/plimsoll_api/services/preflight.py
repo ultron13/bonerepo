@@ -70,10 +70,12 @@ class PreflightInput:
     # How many the pool would spread these users over.
     generators: int = 1
     arrivals: list[ArrivalStage] = field(default_factory=list)
+    # One user, once: the plan's own thread group is not used.
+    check: bool = False
 
 
 async def gather(
-    session: AsyncSession, test_id: uuid.UUID, ref: str | None = None
+    session: AsyncSession, test_id: uuid.UUID, ref: str | None = None, *, check: bool = False
 ) -> PreflightInput:
     """Everything the checks need, read in one transaction and nothing more.
 
@@ -88,6 +90,8 @@ async def gather(
             "This test does not let a run choose its commit. Somebody who may edit the test "
             "can allow it, on the test's page.",
         )
+    if check:
+        configuration = configuration.for_a_check()
 
     plans = []
     for plan in document.plans:
@@ -99,7 +103,7 @@ async def gather(
                 access=await script_repos.access_for(session, row),
                 plan_path=row.plan_path,
                 ref=ref or plan.pinned_ref or row.default_ref,
-                virtual_users=plan.virtual_users,
+                virtual_users=1 if check else plan.virtual_users,
             )
         )
 
@@ -133,6 +137,7 @@ async def gather(
         free_capacity=free_capacity,
         generators=math.ceil(configuration.virtual_users / max(each, 1)),
         arrivals=configuration.arrivals or [],
+        check=check,
     )
 
 
@@ -243,6 +248,8 @@ def _elements_check(
 def _workload_check(
     summaries: list[PlanSummary], inputs: PreflightInput, *, blocked: bool
 ) -> Check:
+    if inputs.check and summaries and not blocked:
+        return _passed("WORKLOAD_WIRED", "One user goes through the plan once.")
     problems = [problem for summary in summaries for problem in summary.workload_problems]
     if not problems:
         # Each would do something, and not what was asked.

@@ -44,7 +44,7 @@ another way, the last section says so and why.
 | k6 | Proposed, [ADR-0009](adr/0009-k6-as-the-second-engine.md) |
 | Gatling | Not now. Its results file is undocumented. See [tools](tools.md) |
 | Versions, owners, history | Built, by Git: every run is tied to a commit |
-| Check before running | Built: every problem at once, unknown elements refused |
+| Check before running | Built: every problem at once, unknown elements refused. And a [check run](architecture/02-execution-plane.md#a-check-run): one user, once, with every request and answer |
 | Dependencies and plugins | Partly. JMeter's own are locked. Plugins are listed and not installed |
 
 ## Running

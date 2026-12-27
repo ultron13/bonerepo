@@ -5,6 +5,19 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Added
+- **A check run**: "Check the plan" on a test's page, or `--check` for the command. One user
+  goes through the plan once, and you see each request, its answer, and what an assertion
+  expected. Stored values, passwords and tokens are left out.
+
+### Fixed
+- A generator image that is too old was refused in a sentence that began twice.
+
+### Upgrading
+- A check run needs the new generator image, and is refused with an older one.
+
 ## 0.1.5 (2026-12-27)
 
 ### Added

@@ -20,6 +20,7 @@ Behaviour changes and their tests go in the same commit.
 - Watch a new test fail first. When fixing a bug, reproduce it before touching the code.
 - Test the refusal as well as the success.
 - Wait for a condition, never for a fixed time.
+- Write a plan for the script fixture as JMeter itself saves it. JMeter refuses an element without a `guiclass`, and a stand-in engine does not. `asserting` has an assertion that fails, `arrivals` a page that stalls.
 - Do not assume a clean database: create your own project with a unique key.
 
 ## When a test fails

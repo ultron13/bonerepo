@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { finishedRun } from "./runs";
+
 /**
  * The v0.1 journey, as a person performs it.
  *
@@ -40,10 +42,7 @@ test("signing in shows the runs", async ({ page }) => {
 test("a run opens and reports what it measured", async ({ page }) => {
   await signIn(page);
 
-  // The most recent run with a result to show. A run still in flight has no
-  // results yet, which would make this test about timing rather than about
-  // the page.
-  const completed = page.getByRole("row").filter({ hasText: "COMPLETED" }).first();
+  const completed = finishedRun(page);
   await expect(completed).toBeVisible();
   await completed.getByRole("link").click();
 
@@ -98,10 +97,7 @@ test("an unauthenticated visitor is asked to sign in", async ({ page }) => {
 
 test("a finished run can be saved as a report", async ({ page }) => {
   await signIn(page);
-  await page
-    .getByRole("row")
-    .filter({ hasText: "COMPLETED" })
-    .first()
+  await finishedRun(page)
     .getByRole("link")
     .click();
   const saved = page.waitForEvent("download");

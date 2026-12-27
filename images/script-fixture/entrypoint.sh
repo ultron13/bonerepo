@@ -64,6 +64,34 @@ sed -i '/<\/ThreadGroup>/r /tmp/visitors.xml
 git commit --quiet -am "New users at a rate"
 git checkout --quiet main
 
+# An assertion that does not hold, on a request that carries what must not be shown.
+git checkout --quiet -b asserting
+cat > /tmp/assertion.xml <<'XML'
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Sold out is said" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="soldout">sold out</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_data</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">16</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
+XML
+awk '
+    /testname="Browse"/ { waiting = 1 }
+    waiting && /<hashTree\/>/ {
+        while ((getline line < "/tmp/assertion.xml") > 0) print line
+        waiting = 0
+        next
+    }
+    { print }
+' perf/checkout.jmx | sed 's|>/browse<|>/browse?for=${API_TOKEN}\&amp;password=${password}<|' > /tmp/asserting.jmx
+mv /tmp/asserting.jmx perf/checkout.jmx
+git commit --quiet -am "Expect something that is not said"
+git checkout --quiet main
+
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -72,7 +100,7 @@ for VISIBILITY in public private; do
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
     git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
-        data/partitioned data/unique data/sharded arrivals
+        data/partitioned data/unique data/sharded arrivals asserting
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true

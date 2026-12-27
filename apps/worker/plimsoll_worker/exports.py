@@ -57,6 +57,11 @@ async def _export(org_id: uuid.UUID, destination_id: uuid.UUID, run_id: uuid.UUI
         progress = await repo.progress(session, destination_id, run_id)
     if destination is None or progress is None:
         return
+    if progress.is_check:
+        # One user's single pass is not a measurement, and would be drawn as one.
+        async with session_for_org(org_id) as session:
+            await repo.advance(session, destination_id, run_id, due_in=0, finished=True)
+        return
     try:
         await _send(org_id, destination, run_id, progress)
     except influx.ExportFailed as exc:

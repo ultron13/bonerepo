@@ -1156,6 +1156,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check Report
+         * @description What one user met on the way through the plan. Written by the generator, so it is
+         *     read as anything from outside is: no more than its size, and only what fits.
+         */
+        get: operations["check_report_api_v1_runs__run_id__check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/metrics": {
         parameters: {
             query?: never;
@@ -1465,10 +1486,101 @@ export interface components {
             detail: string;
         };
         /**
+         * CheckProblem
+         * @description An assertion that did not hold, in the engine's words: what it expected.
+         */
+        CheckProblem: {
+            /** Name */
+            name: string;
+            /** Message */
+            message: string;
+        };
+        /** CheckReport */
+        CheckReport: {
+            /** Steps */
+            steps?: components["schemas"]["CheckStep"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Finished
+             * @default true
+             */
+            finished: boolean;
+            /** Log */
+            log?: string[];
+        };
+        /**
          * CheckStatus
          * @enum {string}
          */
         CheckStatus: "PASS" | "FAIL" | "SKIPPED";
+        /** CheckStep */
+        CheckStep: {
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Code
+             * @default
+             */
+            code: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Elapsedms
+             * @default 0
+             */
+            elapsedMs: number;
+            /**
+             * Method
+             * @default
+             */
+            method: string;
+            /**
+             * Url
+             * @default
+             */
+            url: string;
+            /**
+             * Requestheaders
+             * @default
+             */
+            requestHeaders: string;
+            /**
+             * Requestbody
+             * @default
+             */
+            requestBody: string;
+            /**
+             * Responseheaders
+             * @default
+             */
+            responseHeaders: string;
+            /**
+             * Responsebody
+             * @default
+             */
+            responseBody: string;
+            /**
+             * Cut
+             * @default false
+             */
+            cut: boolean;
+            /** Problems */
+            problems?: components["schemas"]["CheckProblem"][];
+        };
         /** ComparedMetric */
         ComparedMetric: {
             /** Metric */
@@ -2107,6 +2219,11 @@ export interface components {
             triggerSource: string;
             /** Degraded */
             degraded: boolean;
+            /**
+             * Check
+             * @default false
+             */
+            check: boolean;
             /** Startedat */
             startedAt: string | null;
             /** Endedat */
@@ -2131,6 +2248,11 @@ export interface components {
         RunStart: {
             /** Ref */
             ref?: string | null;
+            /**
+             * Check
+             * @default false
+             */
+            check: boolean;
         };
         /**
          * RunStatus
@@ -5355,6 +5477,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_report_api_v1_runs__run_id__check_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckReport"];
                 };
             };
             /** @description Validation Error */
