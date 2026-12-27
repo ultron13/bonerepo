@@ -615,3 +615,47 @@ def test_interrupted_while_starting_finds_the_run_and_stops_it(
     assert len(keys) == 1, "asking with another key would start another run"
     assert plane.calls(f"POST /api/v1/runs/{RUN_ID}/cancel") == cancels
     assert said in capsys.readouterr().out
+
+
+FOUND = {
+    "total": 2,
+    "failed": 1,
+    "finished": False,
+    "log": ["12:00 ERROR script\nbroke"],
+    "steps": [
+        {"name": "Open", "ok": True},
+        {
+            "name": "Log in",
+            "ok": False,
+            "code": "200",
+            "message": "OK",
+            "method": "POST",
+            "url": "https://shop.test/login",
+            "problems": [{"name": "Welcomes", "message": "expected /Welcome/"}],
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_a_check_says_what_failed(
+    there: bool, invoke: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    answer = _ok(FOUND) if there else httpx.Response(404, json={})
+    ended = _run(sla_result="FAIL", summary=_rules("FAIL"))
+    plane = _plane(ended, {f"GET runs/{RUN_ID}/check": [answer]})
+    # Whether or not it can be read, the result is the run's.
+    assert invoke(plane, "test", "run", TEST_ID, "--check", "--wait") == 1
+    [start] = [r for r in plane.seen if r.method == "POST"]
+    assert json.loads(start.content) == {"check": True}
+    said = capsys.readouterr().out
+    if there:
+        assert "FAILED   Log in: 200 OK" in said
+        assert "POST https://shop.test/login" in said
+        assert "Welcomes: expected /Welcome/" in said
+        assert "did not get to the end" in said
+        # A line of its own could be taken for a command.
+        assert "ERROR script?broke" in said
+        assert "Open" not in said
+    else:
+        assert "could not be read" in said

@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 
+from plimsoll_agent import check
 from plimsoll_agent.aggregation import Folder
 from plimsoll_agent.bundle import BundleError, download
 from plimsoll_agent.capacity import Watch
@@ -30,11 +31,12 @@ from plimsoll_agent.scrub import Scrubber
 from plimsoll_agent.targets import TargetRefused, refuse_blocked_addresses, refuse_disallowed
 from plimsoll_contracts.agent import AgentState, Command
 from plimsoll_contracts.arrivals import ArrivalStage
+from plimsoll_contracts.check import REPORT_NAME
 from plimsoll_contracts.data import DataProblem, Distribution, Share, SharedOut, share_out
 from plimsoll_contracts.jmx import PlanParseError, parse_plan_file
 from plimsoll_contracts.metrics import WINDOW_SECONDS, SketchWindow
 from plimsoll_executor.base import ExecutionContext, Outcome, Stage
-from plimsoll_executor.jmeter import arrivals
+from plimsoll_executor.jmeter import LOG_NAME, arrivals
 
 WORK = Path("/tmp/run")  # noqa: S108 - the container's own tmpfs, not shared
 OUTPUT = Path("/tmp/out")  # noqa: S108
@@ -49,6 +51,8 @@ LATE_SAMPLE_SECONDS = 2
 FOLD_FINISH_SECONDS = 60
 DRAIN_SECONDS = 60
 RESULTS_NAME = "results.jtl"
+# Not among what is uploaded: it holds everything that was said.
+RECORDING = Path("/tmp/recording.xml")  # noqa: S108
 
 logger = logging.getLogger("plimsoll.agent")
 
@@ -227,6 +231,7 @@ async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[s
         plan_file,
         summary.undefined,
         [item.path for item in shared_out if item.distribution is Distribution.UNIQUE],
+        RECORDING if registered.get("check") else None,
     )
     return runnable, variables, Scrubber(variables, known=hosts)
 
@@ -317,6 +322,12 @@ async def _generate(
     return outcome
 
 
+def _report_check(scrubber: Scrubber) -> None:
+    report = check.read(RECORDING, OUTPUT / LOG_NAME, scrubber)
+    RECORDING.unlink(missing_ok=True)
+    (OUTPUT / REPORT_NAME).write_text(report.model_dump_json())
+
+
 async def _conclude(link: Link, state: AgentState, reason: str | None = None) -> int:
     """The last word has to arrive: a generator that leaves without saying it
     has finished is indistinguishable from one that died."""
@@ -362,6 +373,8 @@ async def run_agent() -> int:
             return await _conclude(
                 link, AgentState.FAILED, "Its results could not be read to the end."
             )
+        if registered.get("check"):
+            await asyncio.to_thread(_report_check, scrubber)
         missing = await upload_artifacts(link, OUTPUT, scrubber)
         if outcome is Outcome.CROWDED:
             return await _conclude(link, AgentState.FAILED, CROWDED)

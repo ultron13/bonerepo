@@ -16,11 +16,21 @@ from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
 from plimsoll_api.services.preflight import Assessment, PreflightInput
 from plimsoll_contracts.errors import ErrorCode
-from plimsoll_contracts.performance_tests import WorkloadSpec
+from plimsoll_contracts.performance_tests import SlaRuleSpec, WorkloadSpec
 from plimsoll_contracts.runs import TERMINAL_RUN_STATUSES, RunStatus
 
 TRIGGER_API = "API"
 TRIGGER_SCHEDULE = "SCHEDULE"
+# What a check run is held to.
+NOTHING_FAILED: dict[str, Any] = SlaRuleSpec.model_validate(
+    {
+        "name": "Nothing failed",
+        "metric": "error_rate",
+        "operator": "lte",
+        "threshold": 0,
+        "unit": "%",
+    }
+).model_dump(mode="json")
 
 
 @dataclass(frozen=True)
@@ -41,6 +51,7 @@ def build_snapshot(
     sla_rules: list[dict[str, Any]],
     pool: Any,
     baseline: dict[str, Any] | None = None,
+    check: bool = False,
 ) -> dict[str, Any]:
     """Everything the run needs, resolved, so nothing read after it starts
     comes from mutable configuration."""
@@ -66,6 +77,7 @@ def build_snapshot(
         ],
         "slaRules": sla_rules,
         "baseline": baseline,
+        "check": check,
         "targetPolicyVersion": target_policy_version,
         "allowlist": inputs.allowlist,
         "allowedElements": inputs.allowed_elements,
@@ -128,6 +140,7 @@ async def create(
             "runNumber": run_number,
             "generators": len(snapshot["generators"]),
             "commits": [plan["commitSha"] for plan in snapshot["plans"]],
+            **({"check": True} if snapshot["check"] else {}),
             **({"scheduleId": str(scheduled.schedule_id)} if scheduled else {}),
         },
     )

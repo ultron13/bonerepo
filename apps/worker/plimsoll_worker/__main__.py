@@ -628,7 +628,10 @@ class Orchestrator:
             measured.results,
             degraded=degraded,
             missing_samples=missing_samples,
-            doubts=capacity.doubts(
+            # One user is no load, and an engine that starts is always short.
+            doubts=""
+            if run.configuration_snapshot.get("check")
+            else capacity.doubts(
                 [
                     (row.ordinal, GeneratorHealth.model_validate(row.health))
                     for row in generators

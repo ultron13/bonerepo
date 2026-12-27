@@ -96,18 +96,23 @@ In 0.1.5:
 - [x] Load shapes: new users at a steady rate, in steps or in a spike, who keep arriving
   while the target stalls ([ADR-0012](adr/0012-load-as-a-rate.md))
 
+On `main`, for the next release:
+
+- [x] A check run: one user, once through the plan, with what was sent, what came back, and
+  what an assertion expected
+
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
 Each line under a story is a test.
 
-**1. A check run** (developer, performance)
-*As a tester, I run my plan once, as one user, and see why it failed.*
+**1. Plan lint** (developer, performance)
+*As a tester, I am told what makes my plan measure the wrong thing, before it runs.*
 
-- An assertion that fails shows its request, its answer and what it expected, with stored
-  values left out
+- A plan that writes every answer to a listener, has no timer and no assertion, is told so,
+  with the element's name and what to do
 
-Then: plan lint; run verdicts on the pinned commit in GitHub; a guide to writing plans.
+Then: run verdicts on the pinned commit in GitHub; a guide to writing plans.
 
 ## v0.3 — Team platform
 

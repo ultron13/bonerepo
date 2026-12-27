@@ -164,14 +164,18 @@ class Api:
         idempotency_key: str,
         ref: str | None = None,
         *,
+        check: bool = False,
         patience: float = 60,
         timeout: float = TIMEOUT_SECONDS,
     ) -> dict[str, Any]:
+        asked: dict[str, Any] = {"ref": ref} if ref else {}
+        if check:
+            asked["check"] = True
         started: dict[str, Any] = self.request(
             "POST",
             f"tests/{test_id}/runs",
             headers={"Idempotency-Key": idempotency_key},
-            json={"ref": ref} if ref else None,
+            json=asked or None,
             patience=patience,
             timeout=timeout,
         )

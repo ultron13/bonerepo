@@ -34,16 +34,20 @@ async def start(
     principal: AccessClaims,
     ref: str | None = None,
     *,
+    check: bool = False,
     scheduled: service.Scheduled | None = None,
 ) -> Any:
     async with session_for_org(principal.organization_id) as session:
-        inputs = await preflight.gather(session, test_id, ref)
+        inputs = await preflight.gather(session, test_id, ref, check=check)
         document = await performance_tests.require(session, test_id)
         workload = WorkloadSpec.model_validate(document.row.configuration)
         pool = await pools.require(session, workload.generator_pool_id)
         policy = await target_policy.current_policy(session)
         sla_rules = [rule.model_dump(mode="json") for rule in document.sla_rules]
         baseline = await baselines.current(session, test_id)
+    if check:
+        # The test's limits are about load, and there is none.
+        workload, sla_rules, baseline = workload.for_a_check(), [service.NOTHING_FAILED], None
 
     assessment = await preflight.assess(inputs)
     if not assessment.report.ok:
@@ -86,6 +90,7 @@ async def start(
             sla_rules=sla_rules,
             pool=pool,
             baseline=baseline.model_dump(mode="json") if baseline else None,
+            check=check,
         )
         row = await service.create(session, principal, test_id, snapshot, scheduled)
 

@@ -22,6 +22,8 @@ CONTROL_LOST_SECONDS = 60
 SHARES_DATA = "shares-data"
 # Hands its engine a rate of arrivals, and holds the most who may be under way.
 SENDS_ARRIVALS = "sends-arrivals"
+# Takes one user through the plan once, and reports what was said.
+CHECKS_PLANS = "checks-plans"
 
 
 class AgentState(StrEnum):
@@ -130,6 +132,8 @@ class Registered(BaseModel):
     total_users: int = Field(default=0, serialization_alias="totalUsers")
     # What this generator sends of the whole, when a rate was asked for.
     arrivals: list[ArrivalStage] = Field(default_factory=list)
+    # One user, once, and no load.
+    check: bool = False
     # What time it is here.
     server_time: float | None = Field(default=None, serialization_alias="serverTime")
 

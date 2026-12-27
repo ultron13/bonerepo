@@ -32,6 +32,18 @@ know:
 A control plane older than 0.1.3 does not know `--ref`. The command notices,
 cancels the run, and exits 3.
 
+## Trying the plan first
+
+```bash
+plimsoll test run "SHOP/Checkout" --check --wait && plimsoll test run "SHOP/Checkout" --wait
+```
+
+`--check` is no load test. One user goes through the plan once, and the command prints what
+failed: the request, the assertion and what it expected. It exits 0 when nothing failed and
+1 when something did. A control plane older than this refuses it. The build log can hold
+part of what the service answered, in the words of an assertion;
+[what is left out](architecture/02-execution-plane.md#a-check-run) says which secrets are not.
+
 ## Exit codes
 
 | Code | Meaning | Who should look |

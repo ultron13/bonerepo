@@ -5,6 +5,7 @@ import Link from "next/link";
 import { use, useState } from "react";
 
 import { Comparison } from "@/components/comparison";
+import { CheckFindings } from "@/components/check";
 import { Card, Empty, Field, Status } from "@/components/ui";
 import { api } from "@/lib/api";
 import {
@@ -260,7 +261,7 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
             ← Runs
           </Link>
           <h1 className="mt-1 text-xl font-semibold text-slate-100">
-            Run {run.data ? `#${run.data.runNumber}` : ""}
+            {run.data?.check ? "Check" : "Run"} {run.data ? `#${run.data.runNumber}` : ""}
           </h1>
         </div>
         {running ? (
@@ -272,7 +273,7 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
           >
             {stop.isPending ? "Stopping…" : stopping ? "Cancel run" : "Stop run"}
           </button>
-        ) : run.data && ["COMPLETED", "FAILED"].includes(run.data.status) ? (
+        ) : run.data && !run.data.check && ["COMPLETED", "FAILED"].includes(run.data.status) ? (
           <Report run={run.data} />
         ) : null}
       </div>
@@ -282,7 +283,7 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
           <Field label="Status">
             <Status value={status.data?.status ?? live.status ?? "…"} />
           </Field>
-          <Field label="SLA">
+          <Field label={run.data?.check ? "Result" : "SLA"}>
             {run.data?.slaResult ? <Status value={run.data.slaResult} /> : "—"}
           </Field>
           <Field label="Generators">{status.data?.generators.length ?? "—"}</Field>
@@ -318,20 +319,26 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
         ) : null}
       </Card>
 
-      <Charts
-        runId={runId}
-        status={status.data?.status}
-        running={running}
-        steadyFrom={metrics.data?.steady?.beganAt}
-        rules={run.data?.configurationSnapshot?.slaRules ?? []}
-      />
+      {run.data?.check ? <CheckFindings runId={runId} running={running} /> : null}
 
-      {running ? (
+      {run.data && !run.data.check ? (
+        <Charts
+          runId={runId}
+          status={status.data?.status}
+          running={running}
+          steadyFrom={metrics.data?.steady?.beganAt}
+          rules={run.data.configurationSnapshot?.slaRules ?? []}
+        />
+      ) : null}
+
+      {running && !run.data?.check ? (
         <Card title="Latest windows">
           <Live windows={live.windows} />
         </Card>
       ) : null}
 
+      {/* Of one request there is no percentile worth reading. */}
+      {run.data?.check ? null : (
       <Card title="Results">
         {metrics.data && metrics.data.transactions.length > 0 ? (
           <div className="space-y-6">
@@ -363,8 +370,9 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
           averaged.
         </p>
       </Card>
+      )}
 
-      {sla && sla.rules.length > 0 ? (
+      {sla && sla.rules.length > 0 && !run.data?.check ? (
         <Card title="SLA">
           <table className="w-full font-mono text-sm">
             <thead>
@@ -402,8 +410,9 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
         </Card>
       ) : null}
 
-      {run.data?.status === "COMPLETED" ? <Comparison run={run.data} /> : null}
+      {run.data?.status === "COMPLETED" && !run.data.check ? <Comparison run={run.data} /> : null}
 
+      {run.data?.check ? null : (
       <Card title={`Errors${errors.data ? ` · ${errors.data.total}` : ""}`}>
         {errors.data && errors.data.items.length > 0 ? (
           <ul className="space-y-3">
@@ -426,6 +435,7 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
           <Empty>No failures recorded.</Empty>
         )}
       </Card>
+      )}
 
       <Artifacts runId={runId} status={status.data?.status} />
     </main>

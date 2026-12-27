@@ -34,6 +34,12 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 
 `CONTROL_LOST_SECONDS` lives in `plimsoll_contracts/agent.py` because both ends must agree.
 
+## A check run
+
+`snapshot["check"]`: one user, once (`docs/architecture/02-execution-plane.md`). It is an ordinary run with another workload, `WorkloadSpec.for_a_check`, so it passes every gate a run passes. `plan.once` rewrites the agent's copy of the plan, `check.py` reads what the recorder wrote. Before a text goes in the report it is scrubbed, then `hide`den, then cut, in that order. A new thing to show goes through all three. The recording stays in the container. Whatever looks at finished runs (exports, notifications, baselines, charts) has to leave checks out.
+
+What a target answers is input. A pattern that looks through it is tried on 250 kB made to be slow.
+
 ## Users, or a rate
 
 `arrivals` in the workload is load as stages (`plimsoll_contracts/arrivals.py`, ADR-0012). `packages/executor-sdk/plimsoll_executor/jmeter.py` alone writes JMeter's schedule: long stages in pieces, because JMeter holds every arrival of one in memory, and a pause at the end, because it cuts off whoever is under way. `virtualUsers` is then the most at once. JMeter does not hold it, so `execution.py` does: by the results, and by counting threads, since a target that answers nobody writes none.

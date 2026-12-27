@@ -72,6 +72,8 @@ class RunStart(BaseModel):
     # A branch, tag or full commit SHA, in place of the one the test names. The
     # test has to allow it.
     ref: GitRef | None = None
+    # One user, once through the plan, to see that it works.
+    check: bool = False
 
 
 class RunResponse(BaseModel):
@@ -84,6 +86,8 @@ class RunResponse(BaseModel):
     status: RunStatus
     trigger_source: str = Field(alias="triggerSource")
     degraded: bool
+    # One user, once through the plan. It says nothing about speed.
+    check: bool = False
     started_at: datetime | None = Field(alias="startedAt")
     ended_at: datetime | None = Field(alias="endedAt")
     created_at: datetime = Field(alias="createdAt")
