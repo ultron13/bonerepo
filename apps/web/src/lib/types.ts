@@ -194,8 +194,21 @@ export interface Run {
     bundleSha256?: string;
     /** As they were when it started. */
     slaRules?: PinnedRule[];
-    plans?: { commitSha: string }[];
+    plans?: { commitSha: string; advice?: Advice[] }[];
   };
+}
+
+/** Something that makes a plan measure less than it seems to. */
+export interface Advice {
+  code: string;
+  message: string;
+}
+
+/** Whether a test can run, and what it would measure badly. */
+export interface Preflight {
+  ok: boolean;
+  checks: { code: string; status: "PASS" | "FAIL" | "SKIPPED"; detail: string }[];
+  advice: Advice[];
 }
 
 export interface CheckStep {

@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 
+import { PlanAdvice } from "@/components/advice";
 import { Arrivals, draftStages, lasting, readStages, SHAPES } from "@/components/arrivals";
 import { Form, Input, Select } from "@/components/form";
 import { Schedules } from "@/components/schedules";
-import { Card, Empty } from "@/components/ui";
+import { Card, Empty, Status } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { describe, METRICS, OPERATORS, startingAt, unitOf } from "@/lib/rules";
 import type {
@@ -16,6 +17,7 @@ import type {
   Me,
   Page as Paged,
   PerformanceTest,
+  Preflight,
   Run,
   ScriptRepo,
   SlaRule,
@@ -451,6 +453,50 @@ function Copy({ test }: { test: PerformanceTest }) {
   );
 }
 
+/** Everything that would refuse a run, and what would spoil its numbers. Nothing is sent. */
+function ReadPlan({ testId }: { testId: string }) {
+  const read = useMutation({
+    mutationFn: () => api.post<Preflight>(`/api/v1/tests/${testId}/validate`, {}),
+  });
+  const wrong = read.data?.checks.filter((check) => check.status === "FAIL") ?? [];
+  const advice = read.data?.advice ?? [];
+  return (
+    <section aria-label="Before you run" className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+          disabled={read.isPending}
+          onClick={() => read.mutate()}
+        >
+          {read.isPending ? "Reading the plan…" : "Look for problems"}
+        </button>
+        <span className="text-xs text-muted">
+          Reads the saved plan and says what would stop a run or spoil its numbers. Sends nothing.
+        </span>
+      </div>
+      <div aria-live="polite" className="space-y-3">
+        {read.isError ? <p className="text-sm text-fail">{read.error.message}</p> : null}
+        {read.data?.ok ? (
+          <p className="flex items-center gap-2 text-sm text-slate-300">
+            <Status value="PASS" />
+            {advice.length > 0 ? "It can run." : "It can run, and there is nothing to advise."}
+          </p>
+        ) : null}
+        {wrong.length > 0 ? (
+          <Card title="What stops a run">
+            <ul className="list-disc space-y-2 pl-5 text-sm text-fail">
+              {wrong.map((check) => (
+                <li key={check.code}>{check.detail}</li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+        <PlanAdvice title="What could spoil the numbers" items={advice} />
+      </div>
+    </section>
+  );
+}
+
 /** One user, once. What is saved is what is checked. */
 function CheckPlan({ test }: { test: PerformanceTest }) {
   const router = useRouter();
@@ -527,6 +573,7 @@ export default function TestPage({ params }: { params: Promise<{ testId: string 
               can.
             </p>
           )}
+          {mayEdit ? <ReadPlan testId={testId} /> : null}
           <fieldset disabled={!mayEdit} className="min-w-0">
             <legend className="sr-only">Load and limits</legend>
             <Editor test={test.data} repos={repos.data.items} pools={pools.data.items} />

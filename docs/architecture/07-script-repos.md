@@ -233,15 +233,35 @@ The integration works in both directions:
   the pinned SHA — the SLA result lands in the pull request the tester is
   already reviewing.
 
+## Advice about a plan
+
+A plan can be valid and still measure less than it seems to. `verify`, `POST /tests/{id}/validate`
+("Look for problems" on a test's page) and the start of a run say so. **None of it stops a
+run**: a plan may have its reasons. What a run was told is kept in its snapshot, and shown
+beside its results.
+
+| Code | What it means |
+| --- | --- |
+| `ANSWERS_SAVED` | A listener writes every answer to a file, which slows the generator down |
+| `RESULTS_WRITTEN_TWICE` | A listener writes a results file of its own, which is lost |
+| `NO_PAUSE` | Users ask again the moment they are answered. Not said of users that arrive at a rate |
+| `ENDS_EARLY` | Users leave after a set number of times through the plan, so the load falls away |
+| `NAME_VARIES` | A request's name has a changing value in it, so each request is its own transaction |
+| `NAME_SHARED` | Different requests have one name, and are reported as one |
+| `NO_ASSERTION` | Nothing looks at the answers, so an error page with status 200 is a success |
+| `NO_TIMEOUT` | A request may wait for ever, and one that does is in no result |
+
+A result viewer without a file name does nothing in a run without a screen, so nothing is
+said of it. The rules are in `plimsoll_contracts/lint.py`. They read the plan and send nothing.
+They cannot know what the application should say, or what a script does.
+
 ## Tooling
 
 - **Template repository** — `ultron13/jmx-template` is the layout above with a
   working plan against the bundled demo target. `plimsoll init` scaffolds the
   same thing into an existing repository.
-- **`plimsoll plan lint`** — planned alongside the v0.2 CLI: the `verify`
-  checks plus static plan hygiene (GUI listeners left enabled, thread groups
-  not wired to `${__P(threads)}`, absolute paths, unnamed transaction
-  controllers), runnable as a pre-commit hook or CI step in the script
+- **`plimsoll plan lint`** — planned: the `verify` checks and the
+  [advice about a plan](#advice-about-a-plan) without a server, runnable as a pre-commit hook or CI step in the script
   repository itself, so a broken plan never merges. Packaged as a GitHub
   Action, so the check runs on every pull request to the script repository.
 

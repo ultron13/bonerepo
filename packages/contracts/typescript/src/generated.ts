@@ -1285,6 +1285,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Advice */
+        Advice: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /** ApiKeyCreate */
         ApiKeyCreate: {
             /** Name */
@@ -2038,6 +2045,8 @@ export interface components {
             ok: boolean;
             /** Checks */
             checks: components["schemas"]["Check"][];
+            /** Advice */
+            advice?: components["schemas"]["Advice"][];
         };
         /**
          * ProbeResult

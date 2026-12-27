@@ -265,6 +265,9 @@ def start_and_wait(api: Api, args: argparse.Namespace) -> int:
             return report(name, Outcome(Exit.COULD_NOT_RUN, why), None, args.junit)
         for plan in run["configurationSnapshot"].get("plans") or []:
             say(f"  {plan['planPath']} at commit {plan['commitSha']}")
+            # A control plane from before this has no advice.
+            for item in plan.get("advice", []):
+                say(f"  advice: {item['message']}")
         if not args.wait:
             return int(Exit.PASSED)
 

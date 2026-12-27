@@ -194,6 +194,10 @@ the second problem until the first is fixed is what this endpoint exists to
 avoid. A check whose input never arrived reports `SKIPPED` rather than
 disappearing, so the list always carries every code.
 
+Beside the checks is `advice`: [what the plan measures badly](07-script-repos.md#advice-about-a-plan),
+each with a `code` and a `message`. It is empty when there is nothing to say, and has no part
+in `ok`.
+
 ### Runs
 ```http
 POST /tests/{id}/runs           # start a run

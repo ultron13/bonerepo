@@ -11,6 +11,10 @@ version may change an interface.
 - **A check run**: "Check the plan" on a test's page, or `--check` for the command. One user
   goes through the plan once, and you see each request, its answer, and what an assertion
   expected. Stored values, passwords and tokens are left out.
+- **Advice about a plan**: what makes it measure less than it seems to, by the name of the
+  element and with what to do. For example, users that never pause, or answers that nothing
+  looks at. It is under "Look for problems" on a test's page, beside the results of a run, in
+  the build log, and when a repository is verified. It never stops a run.
 
 ### Changed
 - An identity provider for single sign-on has to be at a public address, as a webhook's

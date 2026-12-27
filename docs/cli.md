@@ -44,6 +44,12 @@ failed: the request, the assertion and what it expected. It exits 0 when nothing
 part of what the service answered, in the words of an assertion;
 [what is left out](architecture/02-execution-plane.md#a-check-run) says which secrets are not.
 
+## Advice
+
+Lines that begin with `advice:` say [what the plan measures badly](architecture/07-script-repos.md#advice-about-a-plan),
+such as users that never pause. They are printed when the run starts, and never change the
+exit code.
+
 ## Exit codes
 
 | Code | Meaning | Who should look |

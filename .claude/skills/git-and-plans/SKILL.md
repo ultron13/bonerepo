@@ -24,6 +24,7 @@ description: "Change how Plimsoll reads script repositories, resolves Git refs, 
 - The manifest is strict: an unknown word is an error. A new setting is applied or refused in the same change that reads it.
 - A run that needs something of its generators asks for it in `Register.supports`. An older image is refused, because it would do without and say nothing.
 - Preflight runs every check and returns every finding, never just the first.
+- **Advice** (`plimsoll_contracts/lint.py`) is for a plan that runs and measures badly. It never fails anything; what must be refused is a check. Look in JMeter's source before adding a rule: a viewer without a file, for one, does nothing in our runs. Name the element, say what to do, and add the plan that is *right* to `packages/contracts/python/tests/test_lint.py` too, because a false alarm teaches people to skip them all. The fixture's `main` has no advice, and its branch `careless` has most of it.
 - Parse XML safely, and limit its size.
 
 A parser change needs a real plan fixture in the tests, not only a fragment.

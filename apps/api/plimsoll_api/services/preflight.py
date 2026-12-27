@@ -35,6 +35,7 @@ from plimsoll_contracts import arrivals
 from plimsoll_contracts.arrivals import ArrivalStage
 from plimsoll_contracts.data import SharedOut
 from plimsoll_contracts.errors import ErrorCode
+from plimsoll_contracts.lint import Advice
 from plimsoll_contracts.performance_tests import WorkloadSpec
 from plimsoll_contracts.targets import judge, refused_elements
 from plimsoll_contracts.validation import Check, CheckStatus, PreflightReport
@@ -323,6 +324,8 @@ class Assessment:
     variables: dict[int, list[str]] = field(default_factory=dict)
     # The hosts the plans name, as they were when that was permitted.
     targets: list[str] = field(default_factory=list)
+    # What each plan could do better, kept with the run whose numbers it explains.
+    advice: dict[int, list[Advice]] = field(default_factory=dict)
     # The data files that are shared out, for each plan.
     shared_out: dict[int, list[SharedOut]] = field(default_factory=dict)
 
@@ -392,12 +395,15 @@ async def assess(inputs: PreflightInput) -> Assessment:
     checks.append(_capacity_check(inputs))
 
     report = PreflightReport(
-        ok=all(check.status is CheckStatus.PASS for check in checks), checks=checks
+        ok=all(check.status is CheckStatus.PASS for check in checks),
+        checks=checks,
+        advice=[item for summary in summaries for item in summary.advice],
     )
     return Assessment(
         report=report,
         resolved=resolved,
         variables={index: summary.variables for index, summary in read.items()},
+        advice={index: summary.advice for index, summary in read.items()},
         shared_out={index: item.shared_out for index, item in data.items()},
         targets=sorted(
             {

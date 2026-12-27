@@ -189,6 +189,9 @@ async def run(access: GitAccess, plan_path: str, ref: str) -> VerifyReport:
                         _warning("DATA_RUNS_OUT", said, plan_path)
                         for said in data_files.runs_out(summary, set())
                     )
+                    findings.extend(
+                        _warning(item.code, item.message, plan_path) for item in summary.advice
+                    )
                     if not summary.reads_duration:
                         findings.append(
                             _warning(

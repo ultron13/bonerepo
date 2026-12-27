@@ -65,6 +65,9 @@ def build_snapshot(
                 "planPath": plan.plan_path,
                 "users": plan.virtual_users,
                 "variables": assessment.variables.get(index, []),
+                "advice": [
+                    item.model_dump(mode="json") for item in assessment.advice.get(index, [])
+                ],
                 "sharedOut": [
                     item.model_dump(mode="json") for item in assessment.shared_out.get(index, [])
                 ],
