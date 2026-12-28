@@ -5,7 +5,7 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.7 (2026-12-28)
 
 ### Added
 
@@ -24,6 +24,10 @@ What is stored already is for every project, and stays so. Every project stays o
 nobody gains or loses anything by upgrading. Going back to 0.1.6 is refused while a project is
 closed, while there is a secret or a key for one, and while there is a guest: 0.1.6 would open
 the first three to all, and does not know the last.
+
+Wait until every server is upgraded before you add a guest, close a project, or make a secret
+or a key for one. A 0.1.6 server beside the new ones refuses such a key and does not find such
+a secret, and its page of people fails once there is a guest.
 
 ### Changed
 
