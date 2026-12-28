@@ -33,7 +33,6 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from plimsoll_contracts.comparison import Change, ComparedMetric, ComparedTransaction
-from plimsoll_contracts.metrics import from_bytes, new_sketch, percentile
 from plimsoll_contracts.results import RunMetricsResponse, TransactionSummary
 
 # A 95th percentile of fewer than this is a handful of requests.
@@ -82,39 +81,6 @@ class Compared:
     # is not here.
     reasons: list[tuple[str, ComparedMetric]]
     steady: bool
-
-
-def _cut(rows: Sequence[Any]) -> list[Stretch]:
-    by_time: dict[Any, list[Any]] = {}
-    for row in rows:
-        by_time.setdefault(row.time, []).append(row)
-    times = sorted(by_time)
-    pieces = min(STRETCHES, len(times))
-    found = []
-    for piece in range(pieces):
-        span = times[len(times) * piece // pieces : len(times) * (piece + 1) // pieces]
-        sketch, count, errors = new_sketch(), 0, 0
-        for row in (row for at in span for row in by_time[at]):
-            sketch.add(from_bytes(row.sketch))
-            count += int((row.tags or {}).get("count", 0))
-            errors += int((row.tags or {}).get("errorCount", 0))
-        if count:
-            found.append(Stretch(percentile(sketch, 95), errors / count, count / len(span)))
-    return found
-
-
-def stretches(rows: Sequence[Any]) -> dict[str, list[Stretch]]:
-    """A run's windows, as what is kept of them for comparing."""
-    by_name: dict[str, list[Any]] = {}
-    for row in rows:
-        by_name.setdefault(row.entity_id, []).append(row)
-    # As `results.summarise` counts them: a controller covers requests that have
-    # rows of their own.
-    single = [row for row in rows if not (row.tags or {}).get("controller")]
-    return {
-        OVERALL: _cut(single or rows),
-        **{name: _cut(found) for name, found in by_name.items()},
-    }
 
 
 def _by_chance(higher: Sequence[float], lower: Sequence[float]) -> float:

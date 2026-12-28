@@ -19,6 +19,18 @@ version may change an interface.
   everything beside it. For very long tests at a high rate, share the load among more
   generators or raise `PLIMSOLL_GENERATOR_DISK_LIMIT` (`generators.diskLimit` in the chart).
 
+### Fixed
+
+- **A long run no longer needs more memory to be judged than a short one.** Eight hours of
+  fifty transactions took a worker 850 MB of its 1 GB and three minutes. They take some 150 MB
+  and half a minute now, whatever the length, and the figures are the same to the last digit.
+- **A worker that was killed while it judged a run began again for ever**, and the run never
+  ended. After five attempts, by whichever worker, the run is closed as failed and says that
+  its results could not be evaluated.
+- The page of a run that goes on no longer merges all of it at each look. A measurement that
+  arrives more than fifteen seconds late is in the figures when the run ends, as it was in the
+  charts already.
+
 ## 0.1.7 (2026-12-28)
 
 ### Added

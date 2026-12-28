@@ -8,27 +8,100 @@ combined, which is the exact mistake ADR-0004 forbids.
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator, Sequence
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_contracts.metrics import WINDOW_SECONDS
 
-async def windows_for_run(session: AsyncSession, run_id: uuid.UUID) -> list[sa.Row[Any]]:
-    return list(
-        (
-            await session.execute(
-                sa.text(
-                    "SELECT time, entity_id, sketch, tags "
-                    "FROM performance_metrics "
-                    "WHERE run_id = :run AND metric_kind = 'histogram' "
-                    "  AND entity_type = 'transaction' "
-                    "ORDER BY entity_id, time"
-                ),
-                {"run": run_id},
-            )
-        ).all()
+OF_THE_RUN = (
+    "FROM performance_metrics WHERE run_id = :run AND metric_kind = 'histogram' "
+    "AND entity_type = 'transaction' "
+)
+# So many are in memory at once, whatever the length of the run.
+AT_ONCE = 1_000
+
+
+async def _in_parts(
+    session: AsyncSession, query: str, values: dict[str, Any]
+) -> AsyncIterator[Sequence[sa.Row[Any]]]:
+    found = await session.stream(sa.text(query), values, execution_options={"yield_per": AT_ONCE})
+    async for rows in found.partitions(AT_ONCE):
+        yield rows
+
+
+def windows_by_name(
+    session: AsyncSession, run_id: uuid.UUID, *, since: datetime | None = None
+) -> AsyncIterator[Sequence[sa.Row[Any]]]:
+    """All of one name together, and in order of time."""
+    return _in_parts(
+        session,
+        f"SELECT time, entity_id, sketch, tags {OF_THE_RUN}"
+        + ("AND time >= :since " if since else "")
+        + "ORDER BY entity_id, time",
+        {"run": run_id, **({"since": since} if since else {})},
     )
+
+
+def windows_by_time(
+    session: AsyncSession, run_id: uuid.UUID
+) -> AsyncIterator[Sequence[sa.Row[Any]]]:
+    return _in_parts(
+        session,
+        f"SELECT time, entity_id, sketch, tags {OF_THE_RUN}ORDER BY time",
+        {"run": run_id},
+    )
+
+
+async def names(session: AsyncSession, run_id: uuid.UUID) -> dict[str, bool]:
+    """Each, and whether it is a group of requests timed together. The most asked first."""
+    found = await session.execute(
+        sa.text(
+            "SELECT entity_id, "
+            "  bool_or(COALESCE((tags->>'controller')::boolean, FALSE)) AS is_group "
+            f"{OF_THE_RUN}GROUP BY entity_id "
+            "ORDER BY SUM((tags->>'count')::bigint) DESC, entity_id"
+        ),
+        {"run": run_id},
+    )
+    return {row.entity_id: row.is_group for row in found}
+
+
+async def times(session: AsyncSession, run_id: uuid.UUID, *, but: list[str]) -> list[datetime]:
+    """When there are windows, of any name but these."""
+    found = await session.scalars(
+        sa.text(f"SELECT DISTINCT time {OF_THE_RUN}AND NOT entity_id = ANY(:but) ORDER BY time"),
+        {"run": run_id, "but": but},
+    )
+    return list(found)
+
+
+async def began(session: AsyncSession, run_id: uuid.UUID) -> float | None:
+    """When the first request did. A window from an old generator is known to its start."""
+    said = await session.scalar(
+        sa.text(
+            "SELECT min(COALESCE(NULLIF((tags->>'began')::float8, 0), extract(epoch FROM time))) "  # noqa: S608
+            f"{OF_THE_RUN}"
+        ),
+        {"run": run_id},
+    )
+    return None if said is None else float(said)
+
+
+async def ended(session: AsyncSession, run_id: uuid.UUID) -> float | None:
+    """When the last request did, and no later than the last window."""
+    said = await session.scalar(
+        sa.text(
+            "SELECT least(max(starts) + :window, max(COALESCE(ended, starts + :window))) FROM ("  # noqa: S608
+            "  SELECT extract(epoch FROM time)::float8 AS starts, "
+            f"    NULLIF((tags->>'ended')::float8, 0) AS ended {OF_THE_RUN}) AS w"
+        ),
+        {"run": run_id, "window": float(WINDOW_SECONDS)},
+    )
+    return None if said is None else float(said)
 
 
 async def samples_stored(session: AsyncSession, run_id: uuid.UUID) -> int:

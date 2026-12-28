@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
@@ -14,8 +15,9 @@ import sqlalchemy as sa
 
 from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
+from plimsoll_api.messaging import get_bus
 from plimsoll_api.repositories import runs
-from plimsoll_api.services import timeline
+from plimsoll_api.services import results, timeline
 from plimsoll_contracts.metrics import new_sketch, to_bytes
 from plimsoll_contracts.results import RunTimeline
 
@@ -187,3 +189,41 @@ async def test_an_eight_hour_run_opens_in_under_three_seconds(made: Made) -> Non
     assert 230 <= len(live.points) <= 250
     assert abs(len(after.points) - len(live.points)) <= 1
     print(f"opened in {during:.2f} s during, {afterwards:.2f} s after")
+
+
+async def test_the_figures_of_a_run_are_kept_up_and_end_as_they_are_judged(made: Made) -> None:
+    first = _begin(1800)
+    made.windows(first, first + timedelta(seconds=295), 3)
+
+    async def look(judged: bool = False) -> Any:
+        async with session_for_org(made.org, EVERYTHING) as session:
+            if judged:
+                return (await results.measured(session, made.run)).results
+            return await results.for_run(session, made.run)
+
+    assert (await look()).model_dump() == (await look(judged=True)).model_dump()
+    kept = await get_bus().kept(results._key(made.run))
+    assert kept is not None and len(json.loads(kept)["names"]) == 3
+
+    # Only what is new is read. The rest could be gone, and the figures would stand.
+    made.do("DELETE FROM performance_metrics WHERE run_id = :run")
+    assert (await look()).total_samples == 60 * 3 * 199
+    # More of it, too new to be settled: there at once.
+    now = datetime.fromtimestamp(time.time() // 5 * 5, UTC)
+    made.windows(now, now, 1)
+    found = await look()
+    assert found.total_samples == (60 * 3 + 1) * 199
+    assert [item.count for item in found.transactions] == [61 * 199, 60 * 199, 60 * 199]
+
+
+@pytest.mark.parametrize("made", [HOUR], indirect=True)
+async def test_an_hour_is_judged_without_being_held(made: Made) -> None:
+    first = _begin(2 * HOUR)
+    made.windows(first, first + timedelta(seconds=HOUR - 5), 50)
+    began = time.monotonic()
+    async with session_for_org(made.org, EVERYTHING) as session:
+        side = await results.measured(session, made.run)
+    assert side.results.total_samples == 36_000 * 199
+    assert len(side.stretches[""]) == 12
+    # It takes five seconds where this was written, and took twenty before.
+    assert time.monotonic() - began < 40

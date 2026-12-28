@@ -177,6 +177,18 @@ Instead:
 Per-transaction drill-down in the UI arrives in v0.2 backed by the raw artifacts,
 not by a transaction table.
 
+### How a long run is judged
+
+Its windows are read as a stream, one transaction after another, and merged in passing: into
+the transaction, into all requests, and into the pieces of time that a comparison ranks.
+What stays in memory does not depend on how long the run was. While it goes on, the merged
+figures up to fifteen seconds ago are kept in Redis for an hour; the worker adds the next
+minute to them, and so does whoever looks. They are lost without harm. At the end everything
+is merged again from the database, with what came late, and only that is judged.
+
+A worker counts an attempt to judge before it begins and where the others see it. After five
+the run is closed with a verdict that says so.
+
 ### What is one request
 
 What the plan names. JMeter also writes each hop of a redirect and each embedded resource, as
