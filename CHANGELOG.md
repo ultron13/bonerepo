@@ -61,7 +61,14 @@ a secret, and its page of people fails once there is a guest.
 - A test can only use the repositories of its own project. One made over the API with another
   project's is refused when it starts, and says what to do.
 
-**Point your generator pools at the new image when you upgrade.**
+### Upgrading
+
+- **Point generator pools at `plimsoll-generator:0.1.7`.** One of 0.1.6 goes on working, and
+  goes on counting the steps of a request and passing a target that stopped answering.
+- **Set a response timeout** in every plan, once, in HTTP Request Defaults.
+- **If a plan follows redirects or fetches embedded resources**, run it again before you trust
+  its limits, and choose a new baseline. Its numbers from before are not comparable.
+- Run the migrations as usual. There are three, `0027` to `0029`, and they only add.
 
 ## 0.1.6 (2026-12-27)
 
