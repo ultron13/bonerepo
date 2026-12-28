@@ -1,5 +1,6 @@
 """Containers, created and removed against the real daemon."""
 
+import dataclasses
 import shutil
 import subprocess
 import uuid
@@ -181,3 +182,23 @@ async def test_two_runs_reach_their_own_targets_and_nothing_else() -> None:
     finally:
         await runtime.teardown([*first, *second])
     assert runtime._guards_of(first[0].external_ref) == []
+
+
+async def test_one_that_writes_too_much_is_ended_alone() -> None:
+    runtime = DockerRuntime()
+    run_id = uuid.uuid4()
+    specs = [
+        dataclasses.replace(_spec(ordinal), run_id=run_id, disk_limit="20m") for ordinal in (0, 1)
+    ]
+    handles = await runtime.provision(specs)
+    try:
+        for handle, size in zip(handles, ("30M", "10M"), strict=True):
+            container = runtime._client.containers.get(handle.external_ref)
+            code, said = container.exec_run(["sh", "-c", f"head -c {size} /dev/zero > /tmp/x"])
+            assert code == 0, said
+        assert await runtime.over_disk(run_id) == [0]
+        assert [state.present for state in await runtime.status(handles)] == [False, True]
+        # It is gone, and nothing more is to be said of it.
+        assert await runtime.over_disk(run_id) == []
+    finally:
+        await runtime.teardown(handles)

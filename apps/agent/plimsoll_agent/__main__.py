@@ -258,6 +258,11 @@ async def _watch(link: Link, folder: Folder, watch: Watch, finished: asyncio.Eve
             await asyncio.wait_for(finished.wait(), timeout=WINDOW_SECONDS)
 
 
+FULL = (
+    "Stopped: a generator had written nearly as much to its disk as it may. A long test at a "
+    "high rate has large results. Share it among more generators, take listeners that save "
+    "to files out of the plan, or ask an operator for a higher PLIMSOLL_GENERATOR_DISK_LIMIT."
+)
 CROWDED = (
     "Stopped: more users were under way at once than the test allows. They arrive faster than "
     "the target finishes with them. Either it is too slow for this rate, or the test needs a "
@@ -267,6 +272,13 @@ CROWDED = (
 
 class ResultsUnread(Exception):
     """Load was sent and part of what came back was never counted."""
+
+
+def _most_on_disk() -> int | None:
+    """Less than what the runtime ends it for, so that it stops by itself first, keeps what
+    it measured, and says why."""
+    limit = os.environ.get("PLIMSOLL_DISK_LIMIT_BYTES")
+    return int(limit) * 9 // 10 if limit else None
 
 
 async def _generate(
@@ -312,6 +324,7 @@ async def _generate(
                 ramp_up_seconds=int(registered["rampUpSeconds"]),
                 duration_seconds=duration,
                 arrivals=stages,
+                most_on_disk=_most_on_disk(),
                 variables=variables,
             ),
             link.stop,
@@ -395,6 +408,8 @@ async def run_agent() -> int:
         missing = await upload_artifacts(link, OUTPUT, scrubber)
         if outcome is Outcome.CROWDED:
             return await _conclude(link, AgentState.FAILED, CROWDED)
+        if outcome is Outcome.FULL:
+            return await _conclude(link, AgentState.FAILED, FULL)
         if outcome not in (Outcome.COMPLETED, Outcome.UNANSWERED):
             return await _conclude(
                 link, AgentState.FAILED, "JMeter exited with an error; see jmeter.log."

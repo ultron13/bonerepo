@@ -49,7 +49,7 @@ An image that lacks something a run needs says nothing by itself. Add a word to 
 
 ## Runtimes
 
-`runtime/docker.py` and `runtime/kubernetes.py` implement `runtime/base.py`. Change both or explain why not. Containers drop every capability, set no-new-privileges, and have CPU, memory and process limits. A pod gets no service-account token. Names derive from run and ordinal, so a repeated create collides instead of doubling the load.
+`runtime/docker.py` and `runtime/kubernetes.py` implement `runtime/base.py`. Change both or explain why not. Containers drop every capability, set no-new-privileges, and have CPU, memory, process and disk limits. The disk is held twice: the agent stops by itself at nine tenths and says why, and `over_disk` holds a plan that ended its agent. The words that tell an eviction for this from one of a full node are the kubelet's (`pkg/kubelet/eviction/eviction_manager.go`). A pod gets no service-account token. Names derive from run and ordinal, so a repeated create collides instead of doubling the load.
 
 Stored values reach JMeter through a pipe (`private_input`), never `-J`: JMeter logs every `-J` with its value, and the log is an artifact. Anything new that leaves a generator as text goes through `scrub.py` first.
 

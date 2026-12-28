@@ -22,6 +22,12 @@ class GeneratorSpec:
     # it. A pool that says nothing gets the documented default.
     memory_limit: str | None = None
     cpu_limit: float | None = None
+    # As Docker writes it, like the memory: 10g.
+    disk_limit: str = "10g"
+
+
+def in_bytes(size: str) -> int:
+    return int(size[:-1]) * {"m": 1024**2, "g": 1024**3}[size[-1].lower()]
 
 
 @dataclass(frozen=True)
@@ -75,6 +81,12 @@ class GeneratorRuntime(Protocol):
 
         In place when this returns, which is before the run is told to start. Asked
         again on every tick while it runs, so asking twice costs next to nothing.
+        """
+        ...
+
+    async def over_disk(self, run_id: uuid.UUID) -> list[int]:
+        """The ordinals of those that wrote more than they may. None of them runs any more
+        when this returns: a plan's own code can end the agent that would have stopped it.
         """
         ...
 

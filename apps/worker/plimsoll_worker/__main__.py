@@ -91,7 +91,13 @@ from plimsoll_worker.reconciler import (
     is_silent,
     lost_fraction,
 )
-from plimsoll_worker.runtime.base import Egress, GeneratorHandle, GeneratorSpec, LimitsNotApplied
+from plimsoll_worker.runtime.base import (
+    Egress,
+    GeneratorHandle,
+    GeneratorSpec,
+    LimitsNotApplied,
+    in_bytes,
+)
 from plimsoll_worker.runtime.docker import DockerRuntime
 from plimsoll_worker.runtime.kubernetes import KubernetesRuntime
 from plimsoll_worker.safety import (
@@ -125,6 +131,7 @@ VERDICT_INTERVAL_SECONDS = 5
 SCHEDULE_INTERVAL_SECONDS = 5
 WEBHOOK_INTERVAL_SECONDS = 1
 CHART_INTERVAL_SECONDS = 10
+DISK_INTERVAL_SECONDS = 10
 MAINTENANCE_INTERVAL_SECONDS = 3600
 # Short and flat: the broker is on the same private network, and the useful
 # behaviour is to be waiting when it returns rather than to have backed off.
@@ -199,8 +206,12 @@ class Orchestrator:
         self._waiting_since: dict[uuid.UUID, float] = {}
         # When the charts of a run are next looked after.
         self._chart_after: dict[uuid.UUID, float] = {}
+<<<<<<< HEAD
         # And its figures.
         self._figures_after: dict[uuid.UUID, float] = {}
+=======
+        self._disk_after: dict[uuid.UUID, float] = {}
+>>>>>>> origin/main
         # The API and the object store, as a generator knows them.
         self._control: list[str] = []
 
@@ -241,6 +252,8 @@ class Orchestrator:
                 return True
             generators = await repo.generators_for(session, run_id)
 
+        if await self._hold_the_disk(run, org_id):
+            return False
         workload = run.configuration_snapshot["workload"]
         failing = await self._target_failing(run, org_id)
         stopped_early = bool((run.summary or {}).get("stoppedEarly"))
@@ -318,6 +331,30 @@ class Orchestrator:
         await self._chart(run, org_id)
         return False
 
+    async def _hold_the_disk(self, run: sa.Row[Any], org_id: uuid.UUID) -> bool:
+        """Whether a generator was ended for what it wrote. The next tick sees it lost."""
+        if run.status not in (RunStatus.RUNNING, RunStatus.STOPPING):
+            return False
+        now = asyncio.get_running_loop().time()
+        if now < self._disk_after.get(run.id, 0):
+            return False
+        self._disk_after[run.id] = now + DISK_INTERVAL_SECONDS
+        try:
+            over = await (await self._runtime_for(run, org_id)).over_disk(run.id)
+        except Exception:
+            # Nothing is known then, and the run is no worse for it.
+            logger.exception("the disks of run %s could not be looked at", run.id)
+            return False
+        lost = 0
+        async with session_for_org(org_id, EVERYTHING) as session:
+            for ordinal in over:
+                lost += await repo.report_from_agent(
+                    session, run.id, ordinal, GeneratorStatus.LOST, detail=WROTE_TOO_MUCH
+                )
+        if lost:
+            logger.warning("run %s: %d generator(s) wrote more than they may", run.id, lost)
+        return lost > 0
+
     async def _chart(self, run: sa.Row[Any], org_id: uuid.UUID) -> None:
         """Keep the points of its charts up with it. Never a reason to hold it up."""
         if run.status not in (RunStatus.RUNNING, RunStatus.STOPPING):
@@ -383,6 +420,7 @@ class Orchestrator:
 
         image, resources = await self._pool_settings(run, org_id)
         ttl = view.duration_seconds + GRACE_SECONDS
+        disk = get_settings().generator_disk_limit
 
         try:
             # Once per run, before any container exists. An unreachable
@@ -411,10 +449,12 @@ class Orchestrator:
                     # this one run's lifetime and nothing else.
                     "PLIMSOLL_BUNDLE_URL": bundle_url,
                     "PLIMSOLL_BUNDLE_SHA256": bundle.sha256,
+                    "PLIMSOLL_DISK_LIMIT_BYTES": str(in_bytes(disk)),
                 },
                 labels={"plimsoll.run": str(run.id)},
                 memory_limit=resources.get("memoryLimit"),
                 cpu_limit=resources.get("cpuLimit"),
+                disk_limit=disk,
             )
             # An ordinal that already carries a container is never given a
             # second one, so a retried provision fills only the gaps.
@@ -617,7 +657,11 @@ class Orchestrator:
         already gone is the outcome this wanted.
         """
         self._chart_after.pop(run.id, None)
+<<<<<<< HEAD
         self._figures_after.pop(run.id, None)
+=======
+        self._disk_after.pop(run.id, None)
+>>>>>>> origin/main
         async with session_for_org(org_id, EVERYTHING) as session:
             rows = await repo.generators_for(session, run.id)
         handles = [
@@ -848,6 +892,10 @@ class Orchestrator:
             RUNS_ENDED.labels(outcome="could_not_run").inc()
 
 
+WROTE_TOO_MUCH = (
+    "A generator wrote more to its disk than it may and was ended. Look for what in the plan "
+    "saves files, or ask an operator for a higher PLIMSOLL_GENERATOR_DISK_LIMIT."
+)
 UNANSWERED = (
     "Users still waited for an answer half a minute after the load was over, and the test was "
     "cut off. What they waited for is in no result. Set a response timeout in the plan: each "

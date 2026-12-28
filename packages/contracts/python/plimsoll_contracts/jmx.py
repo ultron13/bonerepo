@@ -26,11 +26,10 @@ from plimsoll_contracts.elements import (
     HTTP_SAMPLERS,
     SCRIPT_FUNCTION,
     SERVER_PROPS,
-    element_name,
     why_refused,
 )
 from plimsoll_contracts.lint import Advice, advise
-from plimsoll_contracts.tree import name_of, props_of
+from plimsoll_contracts.tree import class_of, name_of, not_as_saved, props_of
 
 MAX_PLAN_BYTES = 5 * 1_048_576
 
@@ -145,6 +144,10 @@ def _enabled(tree: Element) -> Iterator[Element]:
                 yield child
 
 
+def _begins_a_url(text: str) -> bool:
+    return "http://".startswith(text) or "https://".startswith(text)
+
+
 def _http_targets(props: dict[str, str], defaults: dict[str, str]) -> Iterator[PlanTarget]:
     scheme = props.get(PROTOCOL_PROP) or defaults.get(PROTOCOL_PROP) or "http"
     port = _port(props.get(PORT_PROP) or defaults.get(PORT_PROP) or "")
@@ -158,8 +161,9 @@ def _http_targets(props: dict[str, str], defaults: dict[str, str]) -> Iterator[P
             yield PlanTarget(path.split("://", 1)[0].lower(), name, int(number))
         else:
             yield PlanTarget(path.split("://", 1)[0].lower(), host, None)
-    elif path.startswith("${"):
-        # Could expand to such a URL. "/${path}" cannot, and says so.
+    elif "${" in path and _begins_a_url(path.split("${", 1)[0].lower()):
+        # Could expand to such a URL: "${path}", and "http${rest}" too. "/${path}" cannot,
+        # and says so.
         yield PlanTarget(scheme, path, None)
     if props.get(DOMAIN_PROP):
         yield PlanTarget(scheme, props[DOMAIN_PROP], port)
@@ -170,10 +174,10 @@ def _http_targets(props: dict[str, str], defaults: dict[str, str]) -> Iterator[P
 def _arguments(element: Element) -> dict[str, str]:
     found: dict[str, str] = {}
     for argument in element.iter("elementProp"):
-        if argument.get("elementType") == "Argument":
-            props = props_of(argument)
-            if props.get("Argument.name"):
-                found[props["Argument.name"]] = props.get("Argument.value", "")
+        # Of whichever type: one for a request defines a variable just as well.
+        props = props_of(argument)
+        if props.get("Argument.name"):
+            found[props["Argument.name"]] = props.get("Argument.value", "")
     return found
 
 
@@ -224,6 +228,11 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
 
     if root.tag != "jmeterTestPlan":
         raise PlanParseError("This is XML, but not a JMeter test plan.")
+    if (difference := not_as_saved(root)) is not None:
+        raise PlanParseError(
+            f"This plan is not written as JMeter writes one: {difference}. What it does could "
+            "be something else than what is checked. Open it in JMeter and save it again."
+        )
 
     thread_groups: set[str] = set()
     main_groups: list[tuple[str, bool]] = []
@@ -246,12 +255,11 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     # the last one's; the hosts are all checked, whichever apply.
     defaults: dict[str, str] = {}
     for element in elements:
-        if element_name(element.get("testclass", element.tag)) == "ConfigTestElement":
+        if class_of(element) == "ConfigTestElement":
             defaults |= {name: value for name, value in props_of(element).items() if value}
 
     for element in elements:
-        # JMeter takes the class from the tag when the attribute is absent.
-        testclass = element_name(element.get("testclass", element.tag))
+        testclass = class_of(element)
         props = props_of(element)
         for prop in DEFINING_PROPS & props.keys():
             names.update(part.strip() for part in re.split("[;,]", props[prop]) if part.strip())

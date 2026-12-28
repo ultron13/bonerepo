@@ -71,7 +71,13 @@ async def test_the_cluster_stores_a_generator_that_never_restarts() -> None:
         assert container.resources.limits["cpu"] == "500m"
         # Requests equal limits, so the scheduler places a generator on a node
         # that can actually give it what it was sized for.
-        assert container.resources.requests == container.resources.limits
+        kept = {"memory", "cpu"}
+        assert {k: v for k, v in container.resources.requests.items() if k in kept} == {
+            k: v for k, v in container.resources.limits.items() if k in kept
+        }
+        assert container.resources.limits["ephemeral-storage"] == "10Gi"
+        assert container.resources.requests["ephemeral-storage"] == "1Gi"
+        assert pod.spec.volumes[0].empty_dir.size_limit == "10Gi"
         assert container.security_context.allow_privilege_escalation is False
         assert container.security_context.run_as_non_root is True
     finally:
