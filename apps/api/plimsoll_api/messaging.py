@@ -64,6 +64,10 @@ def probe_channel(probe_id: Any) -> str:
     return f"pools:probe:{probe_id}"
 
 
+# What is kept only to save work.
+KEPT_SECONDS = 3600
+
+
 @dataclass(frozen=True)
 class Delivery:
     id: str
@@ -233,6 +237,22 @@ class RedisStreamBus:
             key,
             holder,
         )
+
+    async def keep(self, key: str, value: str) -> None:
+        """For what can be worked out again. Lost with the broker, or in an hour."""
+        await self._client.set(key, value, ex=KEPT_SECONDS)
+
+    async def kept(self, key: str) -> str | None:
+        found = await self._client.get(key)
+        return None if found is None else str(found)
+
+    async def count(self, key: str) -> int:
+        """How often this was called for the key, by whichever worker, this one included."""
+        async with self._client.pipeline(transaction=True) as both:
+            both.incr(key)
+            both.expire(key, KEPT_SECONDS)
+            times, _ = await both.execute()
+        return int(times)
 
     async def announce(self, channel: str, payload: dict[str, str]) -> None:
         await self._client.publish(channel, json.dumps(payload))

@@ -23,6 +23,7 @@ from hdrh.histogram import HdrHistogram
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.repositories import destinations as shape
+from plimsoll_api.repositories import metrics
 from plimsoll_api.repositories import timelines as repo
 from plimsoll_api.services.runs import require
 from plimsoll_contracts.metrics import WINDOW_SECONDS, from_bytes, new_sketch, percentile
@@ -82,6 +83,63 @@ class _Merged:
         return Point(at, seconds, self.requests, self.errors, p50, p95, p99, users)
 
 
+class _Drawing:
+    """Points from windows in order of time, one stretch open at once.
+
+    `began` is when the run's first request did, if that is among these rows, and `latest`
+    when the last of them can have ended: they make the first and the last stretch shorter
+    than the others. `groups_count` is for a plan that reports nothing but its groups.
+    """
+
+    def __init__(
+        self,
+        step: int,
+        *,
+        names: Iterable[str],
+        groups_count: bool,
+        began: float | None,
+        latest: float,
+    ) -> None:
+        self._step = step
+        self._names = set(names)
+        self._groups_count = groups_count
+        self._began = began
+        self._latest = latest
+        self._at: int | None = None
+        self.series: dict[str, list[Point]] = {OVERALL: []}
+
+    def _open(self, at: int) -> None:
+        self._at = at
+        self._whole, self._each = _Merged(), dict[str, _Merged]()
+        self._users: dict[str, int] = {}
+
+    def add(self, rows: Iterable[Any]) -> None:
+        for row in rows:
+            if (at := _bucket(row.time, self._step)) != self._at:
+                self.close()
+                self._open(at)
+            tags = row.tags or {}
+            said = (from_bytes(row.sketch), int(tags.get("count", 0)), int(tags["errorCount"]))
+            if self._groups_count or not tags.get("controller"):
+                self._whole.add(*said)
+            if row.entity_id in self._names:
+                self._each.setdefault(row.entity_id, _Merged()).add(*said)
+            for generator, count in (tags.get("users") or {}).items():
+                self._users[generator] = max(self._users.get(generator, 0), int(count))
+
+    def close(self) -> dict[str, list[Point]]:
+        if (at := self._at) is not None:
+            start = at if self._began is None else max(at, self._began)
+            seconds = round(max(min(at + self._step, self._latest) - start, 1.0), 3)
+            # Groups alone are not requests. They are drawn under their own names.
+            if self._whole.requests:
+                self.series[OVERALL].append(self._whole.point(at, seconds, self._users or None))
+            for name, merged in self._each.items():
+                self.series.setdefault(name, []).append(merged.point(at, seconds))
+            self._at = None
+        return self.series
+
+
 def build(
     rows: Sequence[Any],
     step: int,
@@ -94,8 +152,7 @@ def build(
     """Points by transaction, all requests under no name.
 
     `opening` and `closing` say whether the run's first and last request are among these
-    rows, which make the first and the last stretch shorter than the others.
-    `groups_count` is for a plan that reports nothing but its groups.
+    rows.
     """
     if not rows:
         return {}
@@ -104,38 +161,19 @@ def build(
         for row in rows:
             asked[row.entity_id] += int((row.tags or {}).get("count", 0))
         names = [name for name, _ in asked.most_common(MOST_TRANSACTIONS)]
-    drawn = set(names)
-
-    by_bucket: dict[int, list[Any]] = {}
-    for row in rows:
-        by_bucket.setdefault(_bucket(row.time, step), []).append(row)
-
     began = min(float((row.tags or {}).get("began") or row.time.timestamp()) for row in rows)
     latest = max(row.time.timestamp() for row in rows) + WINDOW_SECONDS
     if closing:
         latest = min(latest, max(float((r.tags or {}).get("ended") or latest) for r in rows))
-
-    series: dict[str, list[Point]] = {OVERALL: []}
-    for at in sorted(by_bucket):
-        start = max(at, began) if opening else at
-        seconds = round(max(min(at + step, latest) - start, 1.0), 3)
-        whole, each = _Merged(), dict[str, _Merged]()
-        users: dict[str, int] = {}
-        for row in by_bucket[at]:
-            tags = row.tags or {}
-            said = (from_bytes(row.sketch), int(tags.get("count", 0)), int(tags["errorCount"]))
-            if groups_count or not tags.get("controller"):
-                whole.add(*said)
-            if row.entity_id in drawn:
-                each.setdefault(row.entity_id, _Merged()).add(*said)
-            for generator, count in (tags.get("users") or {}).items():
-                users[generator] = max(users.get(generator, 0), int(count))
-        # Groups alone are not requests. They are drawn under their own names.
-        if whole.requests:
-            series[OVERALL].append(whole.point(at, seconds, users or None))
-        for name, merged in each.items():
-            series.setdefault(name, []).append(merged.point(at, seconds))
-    return series
+    drawing = _Drawing(
+        step,
+        names=names,
+        groups_count=groups_count,
+        began=began if opening else None,
+        latest=latest,
+    )
+    drawing.add(sorted(rows, key=lambda row: row.time))
+    return drawing.close()
 
 
 async def extend(
@@ -183,20 +221,25 @@ async def extend(
 
 
 async def finish(session: AsyncSession, run: Any, *, org_id: uuid.UUID) -> None:
-    """All of it again, with what came late, when no more can come."""
-    step = step_for(int(run.configuration_snapshot["workload"]["durationSeconds"]))
-    rows = await repo.windows(session, run.id, since=None, before=None)
-    if not rows:
+    """All of it again, with what came late, when no more can come. Read as a stream: a run
+    of any length is a stretch at a time in memory."""
+    latest = await metrics.ended(session, run.id)
+    if latest is None:
         return
-    series = await asyncio.to_thread(
-        build,
-        rows,
-        step,
-        groups_count=await shape.reports_only_controllers(session, run.id),
-        opening=True,
-        closing=True,
+    names = await metrics.names(session, run.id)
+    drawing = _Drawing(
+        step_for(int(run.configuration_snapshot["workload"]["durationSeconds"])),
+        names=list(names)[:MOST_TRANSACTIONS],
+        groups_count=all(names.values()),
+        began=await metrics.began(session, run.id),
+        latest=latest,
     )
-    await repo.replace(session, org_id=org_id, run_id=run.id, series=series, through=rows[-1].time)
+    last = datetime.fromtimestamp(latest, UTC)
+    async for rows in metrics.windows_by_time(session, run.id):
+        await asyncio.to_thread(drawing.add, rows)
+        last = rows[-1].time
+    series = await asyncio.to_thread(drawing.close)
+    await repo.replace(session, org_id=org_id, run_id=run.id, series=series, through=last)
 
 
 def _present(whole: list[Point], wanted: list[Point], step: int) -> list[TimelinePoint]:

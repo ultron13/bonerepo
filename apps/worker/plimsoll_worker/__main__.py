@@ -156,6 +156,7 @@ SWEEP_SECONDS = 60
 # Judging is tried again on the next tick. After this many failures the run is
 # closed with a verdict that says so, instead of never closing.
 JUDGING_ATTEMPTS = 5
+JUDGED_AT_ONCE = 2
 NETWORK = os.environ.get("PLIMSOLL_GENERATOR_NETWORK", "plimsoll_default")
 INTERNAL_API_URL = os.environ.get("PLIMSOLL_INTERNAL_API_URL", "http://api:8000")
 
@@ -181,14 +182,25 @@ RUNTIMES: dict[str, Callable[[], Any]] = {
 }
 
 
+class JudgingGivenUp(Exception):
+    """Every attempt so far failed, or ended the worker that made it."""
+
+
+def _judging_key(run_id: uuid.UUID) -> str:
+    return f"plimsoll:run:{run_id}:judged"
+
+
 class Orchestrator:
     def __init__(self) -> None:
         self._runtimes: dict[str, Any] = {}
         self._bus = get_bus()
-        self._judging_failures: dict[uuid.UUID, int] = {}
+        # Its arithmetic is the most that a worker does at once.
+        self._judging = asyncio.Semaphore(JUDGED_AT_ONCE)
         self._waiting_since: dict[uuid.UUID, float] = {}
         # When the charts of a run are next looked after.
         self._chart_after: dict[uuid.UUID, float] = {}
+        # And its figures.
+        self._figures_after: dict[uuid.UUID, float] = {}
         # The API and the object store, as a generator knows them.
         self._control: list[str] = []
 
@@ -317,6 +329,10 @@ class Orchestrator:
         try:
             async with session_for_org(org_id, EVERYTHING) as session:
                 await timeline.extend(session, run, org_id=org_id, now=datetime.now(UTC))
+            if now >= self._figures_after.get(run.id, 0):
+                self._figures_after[run.id] = now + results_service.KEEP_UP_SECONDS
+                async with session_for_org(org_id, EVERYTHING) as session:
+                    await results_service.keep_up(session, run)
         except Exception:
             logger.exception("the charts of run %s are behind", run.id)
 
@@ -601,6 +617,7 @@ class Orchestrator:
         already gone is the outcome this wanted.
         """
         self._chart_after.pop(run.id, None)
+        self._figures_after.pop(run.id, None)
         async with session_for_org(org_id, EVERYTHING) as session:
             rows = await repo.generators_for(session, run.id)
         handles = [
@@ -715,14 +732,18 @@ class Orchestrator:
             "generators": len(handles),
             "outcome": str(RunStatus.COMPLETED),
         }
+        # Counted before it is tried, and not in this process: one that is killed for its
+        # memory while it judges would begin at nought every time and never close the run.
+        attempts = await self._bus.count(_judging_key(run.id))
         try:
-            verdict, measured, unanswered = await self._judge(
-                run, org_id, degraded=degraded, missing_samples=missing
-            )
-            comparison, gate = await self._hold_against_baseline(run, org_id, measured)
+            if attempts > JUDGING_ATTEMPTS:
+                raise JudgingGivenUp
+            async with self._judging:
+                verdict, measured, unanswered = await self._judge(
+                    run, org_id, degraded=degraded, missing_samples=missing
+                )
+                comparison, gate = await self._hold_against_baseline(run, org_id, measured)
         except Exception:
-            attempts = self._judging_failures.get(run.id, 0) + 1
-            self._judging_failures[run.id] = attempts
             logger.exception("judging run %s failed (attempt %d)", run.id, attempts)
             if attempts < JUDGING_ATTEMPTS:
                 return False
@@ -747,7 +768,6 @@ class Orchestrator:
         # One whose generators were the limit is no more to be built on than one that
         # lost some of them.
         degraded = degraded or outcome == Verdict.INCONCLUSIVE.name
-        self._judging_failures.pop(run.id, None)
         self._waiting_since.pop(run.id, None)
         if missing:
             summary["missingSamples"] = missing
@@ -767,8 +787,10 @@ class Orchestrator:
             summary["sla"]["rules"].insert(0, UNANSWERED_RULE)
 
         try:
-            async with session_for_org(org_id, EVERYTHING) as session:
-                await timeline.finish(session, run, org_id=org_id)
+            # Not after five attempts that ended the worker: this may be what did.
+            if attempts <= JUDGING_ATTEMPTS:
+                async with self._judging, session_for_org(org_id, EVERYTHING) as session:
+                    await timeline.finish(session, run, org_id=org_id)
         except Exception:
             # What was drawn on the way is still there, and the verdict is not in it.
             logger.exception("the charts of run %s could not be finished", run.id)

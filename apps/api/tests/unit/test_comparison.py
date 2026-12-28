@@ -10,7 +10,7 @@ import pytest
 
 from plimsoll_api.services.baselines import as_rule, between, same_load, sentence
 from plimsoll_api.services.comparison import Side, compare
-from plimsoll_api.services.results import side, summarise
+from plimsoll_api.services.results import side
 from plimsoll_contracts.comparison import Change, RunComparison
 from plimsoll_contracts.metrics import new_sketch, to_bytes
 from plimsoll_contracts.performance_tests import WorkloadSpec
@@ -206,7 +206,7 @@ def test_ten_a_second_reads_as_ten(phase: float, seconds: int) -> None:
         until = min((at // 5 + 1) * 5, begin + seconds)
         rows.append(_timed(round((until - at) * 10), at, until - at))
         at = until
-    overall = summarise(uuid.uuid4(), rows).overall
+    overall = side(uuid.uuid4(), rows).results.overall
     assert overall is not None
     assert overall.throughput == pytest.approx(10, rel=0.02)
 
@@ -215,7 +215,7 @@ def test_a_rare_request_is_rare() -> None:
     begin = START.timestamp()
     rows = [_timed(50, begin + 5 * index, 5) for index in range(120)]
     rows.append(_timed(1, begin + 300, 0.1, name="Report"))
-    found = {item.transaction: item for item in summarise(uuid.uuid4(), rows).transactions}
+    found = {item.transaction: item for item in side(uuid.uuid4(), rows).results.transactions}
     assert found["Report"].throughput == pytest.approx(1 / 600, abs=0.001)
 
 

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from plimsoll_api.services.results import steady_from, summarise
+from plimsoll_api.services.results import side, steady_from
 from plimsoll_api.services.sla import Verdict, evaluate
 from plimsoll_contracts.metrics import new_sketch, to_bytes
 from plimsoll_contracts.performance_tests import SlaMetric, SlaOperator, SlaRuleSpec
@@ -58,10 +58,9 @@ def _rule(entity: str | None, under: float, metric: SlaMetric = SlaMetric.P95) -
 def test_it_begins_when_the_last_user_is_there(
     ramp: int, firsts: list[float], expected: int | None
 ) -> None:
-    rows = [_row(0, "Pay", 5, began=T0 + 2.0)]
-    found = steady_from(ramp, firsts, rows)
+    found = steady_from(ramp, firsts, T0 + 2.0)
     assert found == (None if expected is None else T0 + expected)
-    assert steady_from(ramp, firsts, []) is None
+    assert steady_from(ramp, firsts, None) is None
 
 
 def _climbing() -> list[Any]:
@@ -76,7 +75,7 @@ def _climbing() -> list[Any]:
 
 
 def test_both_are_there_and_the_climb_is_only_in_one() -> None:
-    results = summarise(uuid.uuid4(), _climbing(), T0 + 20)
+    results = side(uuid.uuid4(), _climbing(), T0 + 20).results
     assert results.steady is not None and results.overall is not None
     assert results.total_samples == 40 + 320 + 40 + 1
     assert results.overall.error_count == 20
@@ -90,7 +89,7 @@ def test_both_are_there_and_the_climb_is_only_in_one() -> None:
 
 def test_a_limit_is_held_against_the_steady_part() -> None:
     """A quick start used to pull a percentile down, and its errors used to break one."""
-    results = summarise(uuid.uuid4(), _climbing(), T0 + 20)
+    results = side(uuid.uuid4(), _climbing(), T0 + 20).results
     said = evaluate(
         [_rule(None, 0.001, SlaMetric.ERROR_RATE), _rule("Pay", 300)], results, degraded=False
     )
@@ -100,14 +99,14 @@ def test_a_limit_is_held_against_the_steady_part() -> None:
 
 def test_what_happens_only_during_the_climb_is_judged_over_the_whole_run() -> None:
     """Signing in: once for each user. The one that came later is not its percentile."""
-    results = summarise(uuid.uuid4(), _climbing(), T0 + 20)
+    results = side(uuid.uuid4(), _climbing(), T0 + 20).results
     [rule] = evaluate([_rule("Sign in", 100)], results, degraded=False).rules
     assert (rule.verdict, rule.whole_run) == (Verdict.PASS, True)
     assert rule.actual == pytest.approx(90, abs=1)
 
 
 def test_a_run_that_ends_before_they_are_all_there_is_judged_whole() -> None:
-    results = summarise(uuid.uuid4(), _climbing(), T0 + 600)
+    results = side(uuid.uuid4(), _climbing(), T0 + 600).results
     assert results.steady is None
     assert results.judged() is results
     [rule] = evaluate([_rule("Pay", 300)], results, degraded=False).rules

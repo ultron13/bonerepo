@@ -16,6 +16,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 - **A generator's status only moves forwards.** It runs before the worker has recorded its container, and says READY once. A write that takes that back strands the run in STARTING.
 - **Status and verdict are written together.** A pipeline that polls must never see COMPLETED without a verdict.
 - **A verdict waits for its measurements.** A run is judged when what its generators say they measured is stored, or after `MISSING_LIMIT_SECONDS` as incomplete, which a pipeline reads as inconclusive.
+- **Attempts are counted outside the process.** One that is killed for its memory forgets what it counted, and tries for ever.
 - **Stop and cancel are idempotent**, and say 200 when repeated.
 - **Stopping early is judged window by window**, never by the average: refused connections come far faster than answers, so a short outage would outvote a minute of good service.
 - **One way to start.** `apps/api/plimsoll_api/services/starting.py` is it, for a person, a pipeline and a schedule. Checks and limits belong there, not in the router.

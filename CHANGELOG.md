@@ -5,6 +5,20 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Fixed
+
+- **A long run no longer needs more memory to be judged than a short one.** Eight hours of
+  fifty transactions took a worker 850 MB of its 1 GB and three minutes. They take some 150 MB
+  and half a minute now, whatever the length, and the figures are the same to the last digit.
+- **A worker that was killed while it judged a run began again for ever**, and the run never
+  ended. After five attempts, by whichever worker, the run is closed as failed and says that
+  its results could not be evaluated.
+- The page of a run that goes on no longer merges all of it at each look. A measurement that
+  arrives more than fifteen seconds late is in the figures when the run ends, as it was in the
+  charts already.
+
 ## 0.1.7 (2026-12-28)
 
 ### Added
