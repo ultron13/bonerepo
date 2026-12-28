@@ -1,0 +1,178 @@
+# 8. Access to a project
+
+> **A design. Nothing here is built yet.** [ADR-0014](../adr/0014-project-roles.md) has the
+> decision and is waiting for the owner. Until then everybody in an organisation sees all of
+> its projects.
+
+## What it is for
+
+- *As a team lead, I decide who can see my project, so that results are not read before we
+  are ready to show them.*
+- *As a contractor, I see the one project I work on, and do not learn what the others are
+  called.*
+- *As an engineer, I run tests in my own project and only read in my neighbour's.*
+- *As an administrator, nothing changes for anybody on the day I upgrade.*
+
+## Who may do what
+
+| In a project | Viewer | Tester | Performance engineer | Project administrator |
+| --- | --- | --- | --- | --- |
+| See tests, runs, reports and files | yes | yes | yes | yes |
+| Start and stop a run, check a plan | | yes | yes | yes |
+| Change tests, limits on results, schedules, repositories | | | yes | yes |
+| Add and remove members, open or close the project | | | | yes |
+
+**Not a project administrator's**, because it limits them or reaches further than the
+project: its targets, its ceilings on users and duration, generator pools, secrets, API
+keys, webhooks, and where results are sent. Those stay with the organisation's
+administrators.
+
+What somebody may do in a project:
+
+```mermaid
+flowchart TB
+    A{"Administrator of<br/>the organisation?"} -->|yes| ALL["Everything"]
+    A -->|no| O{"Is the project open?"}
+    O -->|"yes, and not a guest"| MOST["What the role in the organisation permits,<br/>and what the role in the project permits"]
+    O -->|"no, or a guest"| M{"A member?"}
+    M -->|yes| ROLE["What the role in the project permits"]
+    M -->|no| N["404: no such project"]
+```
+
+- **Whoever makes a project** administers it.
+- **The last project administrator can leave.** The organisation's administrators can always
+  name another.
+- **Closing a project** shows first who will lose sight of it, and what goes on sending its
+  results elsewhere: webhooks, messages, exports and GitHub.
+- **Everything is in the audit log**: who was added, by whom, with which role, and what it
+  was before.
+
+## How it is enforced
+
+Every request opens its transaction for an organisation. It now also says for whom:
+
+| `app.reach` | Whose | Sees |
+| --- | --- | --- |
+| `all` | The organisation's administrators, and the worker | Every project of the organisation |
+| `org:<user>` | Somebody with a role in the organisation | Open projects, and their own |
+| `guest:<user>` | A guest | Their own |
+| `key:<key>` | An API key that is for some projects | Those |
+| *not set* | Old code during an upgrade, or a mistake | Open projects only |
+
+The last line is why a mistake is not a leak: code that says nothing never sees a closed
+project. In Python the argument has no default, so the type checker finds who says nothing.
+
+**One rule, on `projects`.** Every other table asks whether it can see the project. A run,
+its report, a file and the live view all begin with a row that is there or is not.
+
+What somebody may *do* is asked in the API. A route names what it needs and which part of
+its address says where: `requires(Permission.TEST_WRITE, of="test_id")`. A test walks every
+route, and fails for one that names a test, a run, a schedule, a repository or a project and
+does not say so.
+
+### What was tried
+
+On PostgreSQL 16, with 1,000 projects, half of them closed, 200,000 runs and 200 people:
+
+| Asked | Before | With the rule |
+| --- | --- | --- |
+| The 51 newest runs, as an administrator | 0.1 ms | 0.2 ms |
+| The same, as somebody with a role in the organisation | 0.1 ms | 3.9 ms |
+| The same, as a guest with 5 projects | | 6.3 ms |
+| The same, as a guest with none: the worst there is | | 41 ms |
+| The 200 errors of one run, by a list of the runs that can be seen | 0.5 ms | 177 ms |
+| The same, with the project in each row | 0.5 ms | 4.9 ms |
+
+It is one machine and one shape of data. It says which way to build it, and is no promise.
+What it taught:
+
+1. **The table of members needs its own `organization_id`.** Today it asks `projects`, and
+   `projects` would ask it. PostgreSQL refuses that as endless recursion, and with it
+   every query.
+2. **A table that knows only its run gets a `project_id`**, filled in by the migration.
+   Raw measurements do not: there are too many. They are read only for a run that was
+   found first, and a test holds that.
+3. **A closed project cannot be made by the person who makes it**: the new row is not yet
+   theirs to see, and the database refuses it. It is made with the reach of the
+   organisation, after asking whether they may, in one transaction with their membership.
+
+## What would leak, if it were forgotten
+
+Each of these is a test before it is code.
+
+| Where | What would go wrong | What is done |
+| --- | --- | --- |
+| The organisation's ceiling on users, and the places in a pool | A run in a closed project is not counted, so the last place is given twice | Counted with the reach of the organisation |
+| A repeated request with an `Idempotency-Key` | The answer kept for somebody else is given out | Whether they can see the test is asked first |
+| The live view | Somebody who was removed goes on watching | Asked again with the status, every two seconds |
+| Links to files | A link outlives the membership | At most five minutes, as now. Said in the docs |
+| Comparing two runs | The other run is in a closed project | Both have to be visible, or 404 |
+| Stop every run | Somebody stops what they cannot see, or thinks that everything stopped | It stops what they may stop, and says that it was not everything |
+| A schedule | It goes on for somebody who left | It is asked each time, as now, for that project |
+| A refusal | "The pool is full" names somebody else's run | Numbers only |
+| The key of a project | Making a second `SHOP` says that one exists | Accepted: keys are unique in the organisation, and are in the names of results in GitHub |
+
+**Secrets.** A stored variable can be used by every plan in the organisation, and a Git
+credential by every repository on its host. Both get an optional project. One without a
+project is shared, as all are today. One with a project is found only from there, and is
+found before a shared one of the same name. The page for closing a project lists the shared
+secrets that its plans use.
+
+**API keys** can be made for some projects. One without a list reaches everything, as today,
+and the page says so. A key for a project cannot list, start or stop anything outside it.
+
+**Single sign-on.** A group can be given a role in a project. As for administrators today,
+the group is right in both directions: whoever leaves it loses the role at the next
+sign-in. A role that a person gave by hand is left alone.
+
+## Upgrading
+
+- Every project stays open. Nobody gains or loses anything.
+- An organisation chooses whether new projects are open or for members only. It begins
+  with open.
+- The migration only adds. Old code goes on working beside the new schema, and sees what
+  it saw, for as long as no project has been closed.
+- Going back to an older version **opens every closed project**. The way back therefore
+  stops while one is closed, and says which.
+
+Somebody's role *in the organisation* is in their access token, so a change to it takes up
+to 15 minutes, as now. Membership of a project is read each time, and counts at once.
+
+## The order of the work
+
+Each is a pull request of its own. **All of them are in one release**: a project that can be
+closed while its secrets are shared would promise what it does not keep.
+
+1. **Reach.** The rule in the database, and every session says for whom it is. Every project
+   is open, so nothing looks different.
+2. **Secrets and keys for a project.**
+3. **Members.** The four roles, guests, closing a project, and the pages for it.
+4. **Groups from single sign-on.** This one can come a release later.
+
+## Done means
+
+- [ ] For **every** route that names a test, a run, a schedule, a repository or a project,
+  somebody without access gets 404, and a member with too little a role gets 403
+- [ ] No list, count, search or error names anything of a project that cannot be seen
+- [ ] Two people who ask for the last place in a pool, one from a closed project: one gets it
+- [ ] Somebody who is removed gets 404 at the next request, and the live view closes within
+  five seconds
+- [ ] A plan cannot use another project's secret, by name or by id
+- [ ] A session that does not say for whom it is sees no closed project
+- [ ] A database of 0.1.6 upgraded: every user reaches exactly what they reached before
+- [ ] The newest runs take under 50 ms with 1,000 projects and 200,000 runs, for anybody
+
+## Not in this
+
+Ceilings on user-hours in a month, approval before a run, signing off a result, and an
+audit log that a project administrator can read. Each builds on this, and is its own item in
+the [roadmap](../roadmap.md).
+
+## For the owner to decide
+
+| Question | Recommended | Otherwise |
+| --- | --- | --- |
+| What happens to projects on upgrade? | All stay open | All are closed, and somebody has to let people in |
+| How do new projects begin? | Open, with a switch for the organisation | For members only |
+| Can the organisation's administrators see closed projects? | Yes, always | Only after adding themselves, which the audit log shows |
+| Do secrets wait for a later release? | No, the same one | Projects can be closed sooner, and their secrets stay shared |
