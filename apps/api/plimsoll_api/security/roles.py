@@ -84,7 +84,7 @@ def held_in_project(
 
 def held_everywhere(principal: AccessClaims) -> bool:
     """Whether no project changes what they may do. An administrator holds everything. A
-    key holds its scopes in each project it reaches, and the database decides which."""
+    key holds its scopes in each project it reaches. Which those are is another question."""
     return principal.scopes is not None or principal.role == "ORG_ADMIN"
 
 

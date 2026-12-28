@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -14,6 +15,7 @@ import sqlalchemy as sa
 
 from plimsoll_api.db.reach import EVERYTHING, NOTHING, Reach, key, person
 from plimsoll_api.db.session import session_for_org
+from plimsoll_api.security.permissions import Permission
 from plimsoll_api.security.tokens import issue_agent_token
 from plimsoll_api.seed import FIXTURE_TOKEN
 from plimsoll_api.services import credentials
@@ -21,6 +23,7 @@ from tests.integration.test_agent_channel import _open
 from tests.integration.test_api_keys import _as_key
 from tests.integration.test_key_rotation import CURRENT, _rotate
 from tests.integration.test_preflight import _checks, _detail, _validate
+from tests.integration.test_project_reach import _a_project_with_everything, _routes
 from tests.integration.test_run_execution import _short_test
 from tests.integration.test_users_api import _drop_org, _make_org_with_one_admin
 
@@ -282,6 +285,44 @@ def test_a_key_for_a_project_reaches_that_one_only(
             assert refused.status_code == 403, refused.text
     finally:
         admin_client.post(f"/api/v1/runs/{other_run}/cancel")
+
+
+def test_no_route_lets_a_key_into_another_project(admin_client: httpx.Client, issue: Issue) -> None:
+    """With every right that such a key can hold, and what is really there. A made-up
+    member is not found whether or not anybody asked for the project."""
+    ids = _a_project_with_everything(admin_client)
+    _, project, _ = _test_in_a_project(admin_client)
+    invited = admin_client.post(
+        "/api/v1/users",
+        json={"email": f"key-{uuid.uuid4().hex[:8]}@example.com", "name": "K"},
+    ).json()
+    ids["user_id"] = invited["id"]
+    members = f"/api/v1/projects/{ids['project_id']}/members"
+    joined = admin_client.post(members, json={"email": invited["email"], "role": "VIEWER"})
+    assert joined.status_code == 201, joined.text
+    bodies = {
+        "/api/v1/projects/{project_id}/members/{user_id}": {"role": "PROJECT_ADMIN"},
+        "/api/v1/projects/{project_id}/members": {"email": invited["email"], "role": "TESTER"},
+        "/api/v1/projects/{project_id}/access": {"access": "MEMBERS"},
+    }
+    every = [str(it) for it in Permission if it is not Permission.ADMIN_SYSTEM]
+    asked = 0
+    with _as_key(issue([project], every)["secret"]) as client:
+        for method in ("get", "post", "put", "patch", "delete"):
+            for path in _routes(method):
+                url = re.sub(r"{(\w+)}", lambda it: ids.get(it[1], str(uuid.uuid4())), path)
+                body = None if method in ("get", "delete") else bodies.get(path, {})
+                answer = client.request(method.upper(), url, json=body)
+                # 403 is for what is the organisation's own, and says nothing of a project.
+                expected = 403 if (method, path.rpartition("/")[2]) == ("put", "limits") else 404
+                assert answer.status_code == expected, (method, path, answer.text[:200])
+                asked += 1
+    assert asked > 40
+    [left] = [
+        it for it in admin_client.get(members).json()["items"] if it["userId"] == invited["id"]
+    ]
+    assert left["role"] == "VIEWER"
+    admin_client.post(f"/api/v1/users/{invited['id']}/deactivate")
 
 
 def test_a_key_for_a_project_that_would_reach_further_is_refused(

@@ -56,7 +56,7 @@ async def test_an_engine_that_finishes_is_believed(engine: Path, tmp_path: Path)
 async def test_a_plan_that_never_ends_is_ended(engine: Path, tmp_path: Path) -> None:
     """It loops for ever and does not read the duration. The run still lasts as
     long as it was asked to, and no longer."""
-    _write(engine, "while true; do sleep 0.05; done")
+    _write(engine, f"while true; do echo x >> {tmp_path}/out/results.jtl; sleep 0.05; done")
     began = time.monotonic()
     assert await execute(_context(tmp_path, duration=0), asyncio.Event()) is Outcome.COMPLETED
     assert time.monotonic() - began < 3
@@ -115,6 +115,43 @@ async def test_an_engine_that_never_reads_them_still_ends(engine: Path, tmp_path
     context = replace(_context(tmp_path), variables={"TOKEN": "x" * 200_000})
     async with asyncio.timeout(5):
         assert await execute(context, asyncio.Event()) is Outcome.FAILED
+
+
+OVER = "INFO o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test"
+
+
+async def test_an_engine_whose_users_are_never_answered_is_told_apart(
+    engine: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(execution, "SILENT_SECONDS", 0.1)
+    out = tmp_path / "out"
+    waits = "sleep 9"
+    for body, ended in (
+        # Silent, and never said that the test is over.
+        (f"echo x > {out}/results.jtl; echo started > {out}/jmeter.log; {waits}", "UNANSWERED"),
+        # Nobody was ever answered, so there is no result at all.
+        (f"rm -f {out}/*; {waits}", "UNANSWERED"),
+        # Done, and held by a plugin's thread. JMeter does that.
+        (f"echo x > {out}/results.jtl; echo '{OVER}' > {out}/jmeter.log; {waits}", "COMPLETED"),
+        # Still answering: a plan that never reads its duration.
+        (f"while true; do echo x >> {out}/results.jtl; sleep 0.02; done", "COMPLETED"),
+    ):
+        out.mkdir(exist_ok=True)
+        for left in out.iterdir():
+            left.unlink()
+        _write(engine, body)
+        ended_as = await asyncio.wait_for(execute(_context(tmp_path, 0), asyncio.Event()), 5)
+        assert ended_as.name == ended, body
+
+
+async def test_somebody_who_stops_a_run_is_not_told_that_nobody_answered(
+    engine: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(execution, "SILENT_SECONDS", 0)
+    _write(engine, "sleep 9")
+    stop = asyncio.Event()
+    stop.set()
+    assert await asyncio.wait_for(execute(_context(tmp_path), stop), 5) is Outcome.COMPLETED
 
 
 ARRIVING = (Stage(60, 5),)

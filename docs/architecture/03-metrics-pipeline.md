@@ -177,6 +177,13 @@ Instead:
 Per-transaction drill-down in the UI arrives in v0.2 backed by the raw artifacts,
 not by a transaction table.
 
+### What never got an answer
+
+JMeter writes nothing for a request without an answer. An engine that is still there half a
+minute after its load is over, has written nothing for 20 seconds, and has not logged that
+the test is over, has users who wait. The agent says so, and the run is `FAIL`: how many wait
+is not known, so no limit can say that they are few enough.
+
 ## Infrastructure metrics
 
 ### The generator itself

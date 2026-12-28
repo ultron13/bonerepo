@@ -97,6 +97,13 @@ async def gather(
     plans = []
     for plan in document.plans:
         row = await script_repos.require(session, plan.script_repo_id)
+        if row.project_id != document.row.project_id:
+            # Made before that was refused.
+            raise PlimsollError(
+                ErrorCode.TEST_NOT_RUNNABLE,
+                "The plan of this test is in a repository of another project. Connect that "
+                "repository to this project as well, and choose it on the test's page.",
+            )
         plans.append(
             PlanInput(
                 script_repo_id=plan.script_repo_id,

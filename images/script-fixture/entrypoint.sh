@@ -126,6 +126,33 @@ sed -i '/TransactionController.includeTimers/d' perf/checkout.jmx
 git commit --quiet -am "Count the pauses"
 git checkout --quiet main
 
+# Its transaction is the parent of the requests in it, one of which always fails,
+# beside a request that does not.
+git checkout --quiet -b parent
+cat > /tmp/home.xml <<'XML'
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="Home" enabled="true">
+          <stringProp name="HTTPSampler.path">/products</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree/>
+XML
+awk '
+    /<ConstantTimer / { while ((getline line < "/tmp/home.xml") > 0) print line }
+    { print }
+' perf/checkout.jmx | sed '
+    s|\(name="TransactionController.parent">\)false|\1true|
+    s|\(testname="Is an answer of the shop" enabled=\)"true"|\1"false"|
+    s|>/checkout<|>/nowhere<|' > /tmp/parent.jmx
+mv /tmp/parent.jmx perf/checkout.jmx
+git commit --quiet -am "Make the transaction a parent"
+git checkout --quiet main
+
+# Every user is answered once, and then waits for ever.
+git checkout --quiet -b hanging
+sed -i 's|>/checkout<|>/never<|; /HTTPSampler.response_timeout/d' perf/checkout.jmx
+git commit --quiet -am "Ask for what is never answered"
+git checkout --quiet main
+
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -134,7 +161,8 @@ for VISIBILITY in public private; do
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
     git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
-        data/partitioned data/unique data/sharded arrivals asserting careless paused
+        data/partitioned data/unique data/sharded arrivals asserting careless paused \
+        parent hanging
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true

@@ -247,6 +247,7 @@ def _requests(found: list[_Placed]) -> Iterator[Advice]:
             code="NO_TIMEOUT",
             message=f"{_names(waiting)} {_verb(waiting, 'waits', 'wait')} for an answer for ever. "
             "A request that never gets one is in no result, and its user asks for nothing more. "
+            "A run in which that is still so at the end fails, whatever its limits say. "
             "Set a response timeout, once, in HTTP Request Defaults.",
         )
 

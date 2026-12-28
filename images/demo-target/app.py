@@ -110,3 +110,9 @@ async def stalls() -> dict[str, str]:
     into = time.time() % STALLS_EVERY
     await asyncio.sleep(max(STALLS_FOR - into, 0))
     return {"transaction": "stalls", "status": "ok"}
+
+
+@app.get("/never")
+async def never() -> None:
+    """A target that takes a request and says nothing more."""
+    await asyncio.Event().wait()

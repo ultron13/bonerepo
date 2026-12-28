@@ -613,7 +613,7 @@ class Orchestrator:
 
     async def _judge(
         self, run: sa.Row[Any], org_id: uuid.UUID, *, degraded: bool, missing_samples: int
-    ) -> tuple[SlaResult, Side]:
+    ) -> tuple[SlaResult, Side, bool]:
         """Judge the run once, against merged data, from the rules it pinned.
 
         The snapshot's rules rather than the test's: a rule edited after the
@@ -642,7 +642,8 @@ class Orchestrator:
                 ]
             ),
         )
-        return verdict, measured
+        unanswered = any((row.health or {}).get("unanswered") for row in generators)
+        return verdict, measured, unanswered
 
     async def _hold_against_baseline(
         self, run: sa.Row[Any], org_id: uuid.UUID, measured: Side
@@ -709,12 +710,13 @@ class Orchestrator:
         if missing is None:
             return False
         degraded = bool(run.degraded) or lost_fraction(view) > 0
+        unanswered = False
         summary: dict[str, Any] = {
             "generators": len(handles),
             "outcome": str(RunStatus.COMPLETED),
         }
         try:
-            verdict, measured = await self._judge(
+            verdict, measured, unanswered = await self._judge(
                 run, org_id, degraded=degraded, missing_samples=missing
             )
             comparison, gate = await self._hold_against_baseline(run, org_id, measured)
@@ -756,6 +758,13 @@ class Orchestrator:
             outcome = "FAIL"
             detail = " ".join(filter(None, [run.summary["reason"], detail]))
             summary["sla"]["rules"].insert(0, _stopped_rule(run, stopped))
+        elif unanswered:
+            # Its results are of those who were answered, and look the better for it. How
+            # many were not is not known, so no limit can say that it was few enough.
+            outcome = "FAIL"
+            detail = " ".join(filter(None, [UNANSWERED, detail]))
+            summary["unanswered"] = True
+            summary["sla"]["rules"].insert(0, UNANSWERED_RULE)
 
         try:
             async with session_for_org(org_id, EVERYTHING) as session:
@@ -815,6 +824,24 @@ class Orchestrator:
                 await announce_run(session, org_id=org_id, run_id=run.id, event=RUN_FAILED)
         if moved is not None:
             RUNS_ENDED.labels(outcome="could_not_run").inc()
+
+
+UNANSWERED = (
+    "Users still waited for an answer half a minute after the load was over, and the test was "
+    "cut off. What they waited for is in no result. Set a response timeout in the plan: each "
+    "is an error then, and the limits decide."
+)
+UNANSWERED_RULE: dict[str, Any] = {
+    "name": "Everybody got an answer",
+    "metric": "error_rate",
+    "entity": None,
+    "operator": "lte",
+    "threshold": 0,
+    "unit": "%",
+    "actual": None,
+    "verdict": "FAIL",
+    "detail": UNANSWERED,
+}
 
 
 def _stopped_rule(run: sa.Row[Any], stopped: dict[str, int]) -> dict[str, Any]:
