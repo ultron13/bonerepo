@@ -24,9 +24,6 @@ SHARES_DATA = "shares-data"
 SENDS_ARRIVALS = "sends-arrivals"
 # Takes one user through the plan once, and reports what was said.
 CHECKS_PLANS = "checks-plans"
-# Counts a transaction that JMeter reports in place of its requests. One that does not
-# leaves it out, and what fails in it is in no error rate.
-COUNTS_PARENTS = "counts-parents"
 
 
 class AgentState(StrEnum):

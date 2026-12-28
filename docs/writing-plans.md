@@ -88,8 +88,7 @@ until tomorrow.
 The results have it beside them, so you can set a limit on what a customer waits for. Leave
 *Include duration of timer* unticked. JMeter takes a plan that does not say for one that
 ticks it, and three seconds of reading would then be counted as three seconds of waiting. *Look
-for problems* says so if yours does. Leave *Generate parent sample* unticked too: JMeter then
-reports the whole and none of the requests in it, and you see that buying fails and not where.
+for problems* says so if yours does.
 
 ## How many users
 

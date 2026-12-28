@@ -40,15 +40,11 @@ the first three to all, and does not know the last.
 
 ### Fixed
 
-- **A run could pass although a transaction always failed.** A Transaction Controller with
-  "Generate parent sample" ticked was left out of the figures for the whole run when the plan
-  also had other requests. It counts now, with its errors. This needs the new generator image:
-  an older one is refused for such a plan. Earlier versions have the fault. Compare new runs
-  of such a test with new ones only.
 - **A target that stopped answering could pass.** Requests without an answer are in no
   result. A run whose users still wait half a minute after its load is over fails now, as
-  "Everybody got an answer", even with no limits. This needs the new generator image too. Set
-  a response timeout in the plan, and each counts as an error that your limits judge.
+  "Everybody got an answer", even with no limits. This needs the new generator image, and
+  earlier versions have the fault. Set a response timeout in the plan, and each counts as an
+  error that your limits judge.
 - A Transaction Controller called the same as a request was counted as that request. It is
   shown as "Name (group)" now, and a limit on the name is about the request.
 - A test can only use the repositories of its own project. One made over the API with another

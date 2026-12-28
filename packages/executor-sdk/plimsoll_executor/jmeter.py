@@ -23,6 +23,8 @@ RESULT_OPTIONS = [
     "successful=true",
     "thread_counts=true",
     "thread_name=true",
+    # The requests of a transaction that is their parent, which come after it.
+    "subresults=true",
 ]
 # After the last arrival. JMeter cuts off whoever is under way when its schedule ends,
 # and their requests are counted as failed: whoever waits longer than this has.

@@ -1,17 +1,12 @@
 """What JMeter leaves out of its results must not make a run look better than it was."""
 
-import json
-import uuid
 from typing import Any
 
 import httpx
 import pytest
 
-from plimsoll_api.security.tokens import issue_agent_token
-from tests.integration.test_agent_channel import _open
 from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
 
-# ruff: noqa: ASYNC212 - the client blocks, and nothing else here waits for it.
 pytestmark = pytest.mark.integration
 
 RULES = [
@@ -45,18 +40,21 @@ def _ended(client: httpx.Client, test_id: str) -> tuple[dict[str, Any], dict[str
     )
 
 
-def test_a_transaction_that_stands_for_its_requests_is_judged(admin_client: httpx.Client) -> None:
-    """It fails every time, and the request beside it never does."""
+def test_what_fails_in_a_parent_transaction_is_counted_once(admin_client: httpx.Client) -> None:
+    """JMeter's manual can be read as if "Generate parent sample" left the requests out. It
+    writes them after the transaction. Were that to change, whatever fails in one would be in
+    no error rate, and this would say so."""
     run, results = _ended(admin_client, _of(admin_client, "parent"))
     counted = {item["transaction"]: item for item in results["transactions"]}
-    assert set(counted) == {"Checkout journey", "Home"}, "JMeter lists what is in it after all"
-    journey, home = counted["Checkout journey"], counted["Home"]
-    assert journey["errorCount"] == journey["count"] > 0 and not journey["controller"]
-    assert results["overall"]["count"] == journey["count"] + home["count"]
-    assert results["overall"]["errorRate"] > 0.3
+    assert set(counted) == {"Checkout journey", "Browse", "Checkout", "Home"}
+    assert counted["Checkout journey"]["controller"]
+    requests = [counted[name] for name in ("Browse", "Checkout", "Home")]
+    assert not any(item["controller"] for item in requests)
+    # One of the three fails, every time.
+    assert counted["Checkout"]["errorCount"] == counted["Checkout"]["count"] > 0
+    assert results["overall"]["count"] == sum(item["count"] for item in requests)
+    assert results["overall"]["errorRate"] == pytest.approx(1 / 3, abs=0.08)
     assert run["slaResult"] == "FAIL"
-    faults = admin_client.get(f"/api/v1/runs/{run['id']}/errors").json()["items"]
-    assert [item["transaction"] for item in faults] == ["Checkout journey"]
 
 
 def test_a_target_that_stops_answering_does_not_pass(admin_client: httpx.Client) -> None:
@@ -73,19 +71,3 @@ def test_a_target_that_stops_answering_does_not_pass(admin_client: httpx.Client)
         f"/api/v1/tests/{run['performanceTestId']}/baseline", json={"runId": run["id"]}
     )
     assert refused.status_code == 422 and "never answered" in refused.text
-
-
-async def test_a_generator_that_would_leave_them_out_is_refused(
-    admin_client: httpx.Client, admin_org: uuid.UUID
-) -> None:
-    run = admin_client.post(f"/api/v1/tests/{_of(admin_client, 'parent')}/runs").json()
-    assert run["configurationSnapshot"]["plans"][0]["parentTransactions"] is True
-    token = issue_agent_token(uuid.UUID(run["id"]), ordinal=0, org_id=admin_org, ttl_seconds=300)
-    try:
-        async with await _open(uuid.UUID(run["id"]), token) as socket:
-            supports = ["shares-data", "sends-arrivals", "checks-plans"]
-            await socket.send(json.dumps({"type": "register", "ordinal": 0, "supports": supports}))
-            await socket.wait_closed()
-            assert socket.close_code == 4404
-    finally:
-        admin_client.post(f"/api/v1/runs/{run['id']}/cancel")

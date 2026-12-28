@@ -126,7 +126,7 @@ sed -i '/TransactionController.includeTimers/d' perf/checkout.jmx
 git commit --quiet -am "Count the pauses"
 git checkout --quiet main
 
-# Its transaction is reported in place of the requests in it, one of which always fails,
+# Its transaction is the parent of the requests in it, one of which always fails,
 # beside a request that does not.
 git checkout --quiet -b parent
 cat > /tmp/home.xml <<'XML'
@@ -144,7 +144,7 @@ awk '
     s|\(testname="Is an answer of the shop" enabled=\)"true"|\1"false"|
     s|>/checkout<|>/nowhere<|' > /tmp/parent.jmx
 mv /tmp/parent.jmx perf/checkout.jmx
-git commit --quiet -am "One result for the whole transaction"
+git commit --quiet -am "Make the transaction a parent"
 git checkout --quiet main
 
 # Every user is answered once, and then waits for ever.

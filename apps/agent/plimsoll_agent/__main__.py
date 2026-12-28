@@ -241,7 +241,7 @@ async def _prepare(
         runnable,
         variables,
         Scrubber(variables, known=hosts),
-        Transactions(summary.parent_transactions, summary.requests),
+        Transactions(summary.requests),
     )
 
 
