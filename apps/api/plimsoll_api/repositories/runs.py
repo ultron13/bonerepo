@@ -15,6 +15,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.db.session import whole_organization
 from plimsoll_contracts.agent import GeneratorHealth
 
 _COLUMNS = (
@@ -101,15 +102,36 @@ async def get(session: AsyncSession, run_id: uuid.UUID) -> sa.Row[Any] | None:
     ).first()
 
 
-async def active_ids(session: AsyncSession) -> list[uuid.UUID]:
+async def active(session: AsyncSession, user_id: uuid.UUID | None) -> list[sa.Row[Any]]:
+    """With what decides whether this person may stop each: the project, and their role."""
     return list(
-        await session.scalars(
-            sa.text(
-                "SELECT id FROM test_runs "
-                "WHERE status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED') ORDER BY created_at, id"
+        (
+            await session.execute(
+                sa.text(
+                    "SELECT r.id, p.access, m.role FROM test_runs r "
+                    "JOIN projects p ON p.id = r.project_id "
+                    "LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = :user "
+                    "WHERE r.status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED') "
+                    "ORDER BY r.created_at, r.id"
+                ),
+                {"user": user_id},
             )
-        )
+        ).all()
     )
+
+
+async def count_active(session: AsyncSession) -> int:
+    """Of the whole organisation, whoever asks."""
+    async with whole_organization(session):
+        return int(
+            await session.scalar(
+                sa.text(
+                    "SELECT count(*) FROM test_runs "
+                    "WHERE status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')"
+                )
+            )
+            or 0
+        )
 
 
 async def list_page_for_project(

@@ -47,7 +47,7 @@ def _response(document: service.TestDocument) -> TestResponse:
     "/api/v1/projects/{project_id}/tests",
     response_model=TestResponse,
     status_code=201,
-    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+    dependencies=[Depends(requires(Permission.TEST_WRITE, of="project_id"))],
 )
 async def create_test(
     project_id: uuid.UUID,
@@ -61,7 +61,7 @@ async def create_test(
 @router.get(
     "/api/v1/projects/{project_id}/tests",
     response_model=Page[TestResponse],
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="project_id"))],
 )
 async def list_tests(
     project_id: uuid.UUID,
@@ -82,7 +82,7 @@ async def list_tests(
 @router.get(
     "/api/v1/tests/{test_id}",
     response_model=TestResponse,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="test_id"))],
 )
 async def get_test(test_id: uuid.UUID, session: TenantSession) -> TestResponse:
     return _response(await service.require(session, test_id))
@@ -91,7 +91,7 @@ async def get_test(test_id: uuid.UUID, session: TenantSession) -> TestResponse:
 @router.patch(
     "/api/v1/tests/{test_id}",
     response_model=TestResponse,
-    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+    dependencies=[Depends(requires(Permission.TEST_WRITE, of="test_id"))],
 )
 async def update_test(
     test_id: uuid.UUID, body: TestUpdate, principal: CurrentPrincipal, session: TenantSession
@@ -102,7 +102,7 @@ async def update_test(
 @router.delete(
     "/api/v1/tests/{test_id}",
     status_code=204,
-    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+    dependencies=[Depends(requires(Permission.TEST_WRITE, of="test_id"))],
 )
 async def delete_test(
     test_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
@@ -115,7 +115,7 @@ async def delete_test(
     "/api/v1/tests/{test_id}/copy",
     response_model=TestResponse,
     status_code=201,
-    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+    dependencies=[Depends(requires(Permission.TEST_WRITE, of="test_id"))],
 )
 async def copy_test(
     test_id: uuid.UUID, body: TestCopy, principal: CurrentPrincipal, session: TenantSession
@@ -126,7 +126,7 @@ async def copy_test(
 @router.post(
     "/api/v1/tests/{test_id}/validate",
     response_model=PreflightReport,
-    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+    dependencies=[Depends(requires(Permission.TEST_WRITE, of="test_id"))],
 )
 async def validate_test(test_id: uuid.UUID, principal: CurrentPrincipal) -> PreflightReport:
     """200 whenever the test exists: the report is the answer.
@@ -159,7 +159,7 @@ async def validate_test(test_id: uuid.UUID, principal: CurrentPrincipal) -> Pref
 @router.get(
     "/api/v1/tests/{test_id}/baseline",
     response_model=Baseline | None,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="test_id"))],
 )
 async def get_baseline(test_id: uuid.UUID, session: TenantSession) -> Baseline | None:
     """Null when nobody has chosen one."""
@@ -170,7 +170,7 @@ async def get_baseline(test_id: uuid.UUID, session: TenantSession) -> Baseline |
 @router.put(
     "/api/v1/tests/{test_id}/baseline",
     response_model=Baseline,
-    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+    dependencies=[Depends(requires(Permission.TEST_WRITE, of="test_id"))],
 )
 async def choose_baseline(
     test_id: uuid.UUID, body: BaselineInput, principal: CurrentPrincipal, session: TenantSession
@@ -182,7 +182,7 @@ async def choose_baseline(
 @router.delete(
     "/api/v1/tests/{test_id}/baseline",
     status_code=204,
-    dependencies=[Depends(requires(Permission.TEST_WRITE))],
+    dependencies=[Depends(requires(Permission.TEST_WRITE, of="test_id"))],
 )
 async def forget_baseline(
     test_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession

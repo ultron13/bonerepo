@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 # The roles v0.1 issues. A Literal rather than free text, because a typo in a
 # role name would otherwise create a user who holds nothing and looks fine.
-OrgRole = Literal["ORG_ADMIN", "PERFORMANCE_ENGINEER", "TESTER", "VIEWER"]
+# A guest holds nothing here, and sees only the projects they are a member of.
+OrgRole = Literal["ORG_ADMIN", "PERFORMANCE_ENGINEER", "TESTER", "VIEWER", "GUEST"]
 UserStatus = Literal["ACTIVE", "SUSPENDED"]
 
 

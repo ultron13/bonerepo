@@ -182,6 +182,19 @@ def test_losing_the_group_takes_administration_away_again(
         assert client.get("/api/v1/auth/me").json()["orgRole"] == "VIEWER"
 
 
+def test_a_guest_stays_one(admin_client: httpx.Client, configured: dict[str, str]) -> None:
+    """Not being in the administrators' group makes somebody a viewer, who sees every open
+    project. For a guest that would be more, given by nobody."""
+    email = f"guest-{uuid.uuid4().hex[:8]}@{DOMAIN}"
+    invited = {"email": email, "name": "Guest", "orgRole": "GUEST"}
+    assert admin_client.post("/api/v1/users", json=invited).status_code == 201
+    token = _token_from(_sign_in(configured["startUrl"], plimsoll_email=email))
+    with httpx.Client(base_url=API_URL, timeout=30) as client:
+        client.headers["Authorization"] = f"Bearer {token}"
+        assert client.get("/api/v1/auth/me").json()["orgRole"] == "GUEST"
+        assert client.get("/api/v1/projects").json()["items"] == []
+
+
 def test_an_unverified_address_does_not_become_an_account(
     admin_client: httpx.Client, configured: dict[str, str]
 ) -> None:

@@ -13,8 +13,9 @@ from plimsoll_contracts.schedules import Schedule, ScheduleInput, ScheduleList, 
 
 router = APIRouter(tags=["schedules"])
 
-READ = [Depends(requires(Permission.TEST_READ))]
-WRITE = [Depends(requires(Permission.TEST_WRITE))]
+READ = [Depends(requires(Permission.TEST_READ, of="test_id"))]
+WRITE = [Depends(requires(Permission.TEST_WRITE, of="test_id"))]
+CHANGE = [Depends(requires(Permission.TEST_WRITE, of="schedule_id"))]
 
 
 @router.get("/api/v1/tests/{test_id}/schedules", response_model=ScheduleList, dependencies=READ)
@@ -37,7 +38,7 @@ async def create_schedule(
     return await service.create(session, principal, test_id, body)
 
 
-@router.patch("/api/v1/schedules/{schedule_id}", response_model=Schedule, dependencies=WRITE)
+@router.patch("/api/v1/schedules/{schedule_id}", response_model=Schedule, dependencies=CHANGE)
 async def switch_schedule(
     schedule_id: uuid.UUID,
     body: ScheduleUpdate,
@@ -48,7 +49,7 @@ async def switch_schedule(
     return await service.switch(session, principal, schedule_id, body.enabled)
 
 
-@router.delete("/api/v1/schedules/{schedule_id}", status_code=204, dependencies=WRITE)
+@router.delete("/api/v1/schedules/{schedule_id}", status_code=204, dependencies=CHANGE)
 async def delete_schedule(
     schedule_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
 ) -> Response:

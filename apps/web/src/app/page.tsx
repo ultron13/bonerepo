@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 
 import { Card, Empty, Status } from "@/components/ui";
 import { api, apiBase, readToken, signIn, signOut } from "@/lib/api";
+import { useProjects } from "@/lib/projects";
 import { TERMINAL, type Me, type Page, type Run } from "@/lib/types";
 
 function SignIn({ onDone }: { onDone: () => void }) {
@@ -113,7 +114,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
 function StopEverything({ running }: { running: number }) {
   const queries = useQueryClient();
   const stop = useMutation({
-    mutationFn: () => api.post<{ cancelled: string[] }>("/api/v1/runs/cancel-all"),
+    mutationFn: () => api.post<{ cancelled: string[]; left: number }>("/api/v1/runs/cancel-all"),
     onSettled: () => queries.invalidateQueries({ queryKey: ["runs"] }),
   });
   if (running === 0 && !stop.data && !stop.isError) return null;
@@ -123,7 +124,7 @@ function StopEverything({ running }: { running: number }) {
         className="rounded border border-fail/60 px-3 py-1.5 text-sm text-fail hover:bg-fail/10 disabled:opacity-50"
         disabled={stop.isPending}
         onClick={() => {
-          if (window.confirm("Stop every run of the organisation now? None will have a result."))
+          if (window.confirm("Stop every run that you may stop now? None will have a result."))
             stop.mutate();
         }}
       >
@@ -133,7 +134,10 @@ function StopEverything({ running }: { running: number }) {
         {stop.isError
           ? (stop.error as Error).message
           : stop.data
-            ? `Stopped: ${stop.data.cancelled.length}.`
+            ? `Stopped: ${stop.data.cancelled.length}.` +
+              (stop.data.left > 0
+                ? ` ${stop.data.left} still going, which an administrator can stop.`
+                : "")
             : ""}
       </p>
     </div>
@@ -216,6 +220,8 @@ export default function Home() {
     queryFn: () => api.get<Me>("/api/v1/auth/me"),
   });
 
+  const projects = useProjects(signedIn === true);
+
   if (signedIn === null) return null;
   if (!signedIn)
     return (
@@ -271,7 +277,7 @@ export default function Home() {
         </nav>
       </div>
       <Card>
-        <Runs mayStop={me.data !== undefined && me.data.orgRole !== "VIEWER"} />
+        <Runs mayStop={projects.may("test.execute")} />
       </Card>
     </main>
   );

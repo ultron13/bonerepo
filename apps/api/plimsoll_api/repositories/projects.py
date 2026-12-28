@@ -28,15 +28,17 @@ async def insert(
     description: str | None,
     environment: str | None,
     tags: list[str],
+    access: str,
 ) -> sa.Row[Any]:
     return (
         await session.execute(
             sa.text(
                 "INSERT INTO projects "
                 "(id, organization_id, name, project_key, description, environment, tags, "
-                " created_by) "
-                "VALUES (:id, :org, :name, :key, :description, :environment, :tags, :by) "
-                "RETURNING id, name, project_key, description, environment, status, tags, "
+                " access, created_by) "
+                "VALUES (:id, :org, :name, :key, :description, :environment, :tags, :access, "
+                "        :by) "
+                "RETURNING id, name, project_key, description, environment, status, access, tags, "
                 "          created_at, updated_at"
             ),
             {
@@ -47,6 +49,7 @@ async def insert(
                 "description": description,
                 "environment": environment,
                 "tags": tags,
+                "access": access,
                 "by": created_by,
             },
         )
@@ -57,7 +60,7 @@ async def get(session: AsyncSession, project_id: uuid.UUID) -> sa.Row[Any] | Non
     return (
         await session.execute(
             sa.text(
-                "SELECT id, name, project_key, description, environment, status, tags, "
+                "SELECT id, name, project_key, description, environment, status, access, tags, "
                 "       created_at, updated_at "
                 "FROM projects WHERE id = :id"
             ),
@@ -74,13 +77,13 @@ async def list_page(
     parameters: dict[str, Any] = {"limit": limit}
     if after is None:
         statement = sa.text(
-            "SELECT id, name, project_key, description, environment, status, tags, "
+            "SELECT id, name, project_key, description, environment, status, access, tags, "
             "       created_at, updated_at "
             "FROM projects ORDER BY created_at DESC, id DESC LIMIT :limit"
         )
     else:
         statement = sa.text(
-            "SELECT id, name, project_key, description, environment, status, tags, "
+            "SELECT id, name, project_key, description, environment, status, access, tags, "
             "       created_at, updated_at "
             "FROM projects WHERE (created_at, id) < (:after_at, :after_id) "
             "ORDER BY created_at DESC, id DESC LIMIT :limit"
@@ -100,7 +103,7 @@ async def update(
             sa.text(
                 f"UPDATE projects SET {assignments}, updated_at = now() "  # noqa: S608
                 "WHERE id = :id "
-                "RETURNING id, name, project_key, description, environment, status, tags, "
+                "RETURNING id, name, project_key, description, environment, status, access, tags, "
                 "          created_at, updated_at"
             ),
             {**changes, "id": project_id},

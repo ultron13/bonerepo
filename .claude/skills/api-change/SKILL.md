@@ -17,7 +17,7 @@ Layers, each with one job:
 ## Steps
 
 1. Write the contract. snake_case in Python, camelCase alias on the wire.
-2. Guard the route with `dependencies=[Depends(requires(Permission.X))]`. New permissions go in `security/roles.py`, and a test in `test_write_authorisation.py` proves a lower role is refused.
+2. Guard the route with `dependencies=[Depends(requires(Permission.X, of="test_id"))]`: `of` is the part of the address that says in which project. Without `of` it asks for the organisation, which is right only for what belongs to none. `apps/api/tests/unit/test_roles.py` walks every route and fails for one that forgets. New permissions go in `security/roles.py`, and a test in `test_write_authorisation.py` proves a lower role is refused.
 3. Use `TenantSession`, or `session_for(principal)` where a transaction must be short. Both scope it to the caller's organisation and to the projects they can see. `session_for_org(org, EVERYTHING)` in a request shows somebody what is not theirs: only for the worker, for sign-in, and for what an administrator alone may ask. Never read `organization_id` from a request.
 4. Return a DTO, never an ORM row.
 5. Lists use `page_of` / `position_from` with `limit + 1`. A client must follow the cursor, not assume the first page is everything.

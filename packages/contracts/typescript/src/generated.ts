@@ -556,6 +556,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organization-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_v1_organization_settings_get"];
+        /** Replace Settings */
+        put: operations["replace_settings_api_v1_organization_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -611,6 +629,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Members */
+        get: operations["list_members_api_v1_projects__project_id__members_get"];
+        put?: never;
+        /**
+         * Add Member
+         * @description By their address: the list of everybody is for the organisation's administrators.
+         */
+        post: operations["add_member_api_v1_projects__project_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Member */
+        delete: operations["remove_member_api_v1_projects__project_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /** Change Member */
+        patch: operations["change_member_api_v1_projects__project_id__members__user_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Access
+         * @description Whether it is open, and what closing it would do.
+         */
+        get: operations["get_access_api_v1_projects__project_id__access_get"];
+        /** Set Access */
+        put: operations["set_access_api_v1_projects__project_id__access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/credentials": {
         parameters: {
             query?: never;
@@ -621,7 +699,8 @@ export interface paths {
         /**
          * List Credentials
          * @description Those of projects that the caller can see, and the shared ones. With `projectId`,
-         *     the ones that this project can use.
+         *     the ones that this project can use. A guest is not told what the shared ones are
+         *     called: that is about other projects.
          */
         get: operations["list_credentials_api_v1_credentials_get"];
         put?: never;
@@ -1106,7 +1185,8 @@ export interface paths {
         /**
          * Cancel Every Run
          * @description For the moment when something is hit that should not be: every run that the caller
-         *     can see ends now. Whoever may cancel one may cancel them all.
+         *     may stop ends now. Whoever may cancel one may cancel them all. It says how many
+         *     go on, so that nobody thinks that everything stopped.
          */
         post: operations["cancel_every_run_api_v1_runs_cancel_all_post"];
         delete?: never;
@@ -1289,6 +1369,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccessChange
+         * @description Whether a project is open, and what closing it does.
+         */
+        AccessChange: {
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "ORGANIZATION" | "MEMBERS";
+            /** Loses */
+            loses: number;
+            /** Losesnames */
+            losesNames: string[];
+            /** Schedulesstop */
+            schedulesStop: string[];
+            /** Goeson */
+            goesOn: components["schemas"]["GoesOn"][];
+            /** Sharedsecrets */
+            sharedSecrets: string[];
+        };
+        /** AccessInput */
+        AccessInput: {
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "ORGANIZATION" | "MEMBERS";
+        };
         /** Advice */
         Advice: {
             /** Code */
@@ -1763,6 +1872,16 @@ export interface components {
             /** Clockcorrectionseconds */
             clockCorrectionSeconds?: number | null;
         };
+        /** GoesOn */
+        GoesOn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "API_KEY" | "WEBHOOK" | "NOTIFICATION" | "DESTINATION" | "GITHUB";
+            /** Name */
+            name: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1833,6 +1952,48 @@ export interface components {
             /** Organizationid */
             organizationId: string;
         };
+        /** Member */
+        Member: {
+            /**
+             * Userid
+             * Format: uuid
+             */
+            userId: string;
+            /** Name */
+            name: string;
+            /** Email */
+            email: string;
+            /** Role */
+            role: string;
+            /** Status */
+            status: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /** MemberCreate */
+        MemberCreate: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "PROJECT_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+        };
+        /** MemberUpdate */
+        MemberUpdate: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "PROJECT_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+        };
         /** OrganizationCreate */
         OrganizationCreate: {
             /** Name */
@@ -1859,6 +2020,14 @@ export interface components {
             adminEmail: string;
             /** Admintemporarypassword */
             adminTemporaryPassword: string;
+        };
+        /** OrganizationSettings */
+        OrganizationSettings: {
+            /**
+             * Newprojects
+             * @enum {string}
+             */
+            newProjects: "ORGANIZATION" | "MEMBERS";
         };
         /** Page[ApiKeyResponse] */
         Page_ApiKeyResponse_: {
@@ -1892,6 +2061,13 @@ export interface components {
         Page_Destination_: {
             /** Items */
             items: components["schemas"]["Destination"][];
+            /** Nextcursor */
+            nextCursor?: string | null;
+        };
+        /** Page[Member] */
+        Page_Member_: {
+            /** Items */
+            items: components["schemas"]["Member"][];
             /** Nextcursor */
             nextCursor?: string | null;
         };
@@ -2130,8 +2306,15 @@ export interface components {
             environment: string | null;
             /** Status */
             status: string;
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "ORGANIZATION" | "MEMBERS";
             /** Tags */
             tags: string[];
+            /** Permissions */
+            permissions: string[];
             /**
              * Createdat
              * Format: date-time
@@ -2322,6 +2505,11 @@ export interface components {
         RunsCancelled: {
             /** Cancelled */
             cancelled: string[];
+            /**
+             * Left
+             * @default 0
+             */
+            left: number;
         };
         /** Schedule */
         Schedule: {
@@ -2754,7 +2942,7 @@ export interface components {
              * Orgrole
              * @enum {string}
              */
-            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
             /**
              * Status
              * @enum {string}
@@ -2780,7 +2968,7 @@ export interface components {
              * @default VIEWER
              * @enum {string}
              */
-            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
         };
         /**
          * UserInvited
@@ -2801,7 +2989,7 @@ export interface components {
              * Orgrole
              * @enum {string}
              */
-            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
             /**
              * Status
              * @enum {string}
@@ -2821,7 +3009,7 @@ export interface components {
              * Orgrole
              * @enum {string}
              */
-            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
         };
         /** ValidationError */
         ValidationError: {
@@ -3893,6 +4081,59 @@ export interface operations {
             };
         };
     };
+    get_settings_api_v1_organization_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSettings"];
+                };
+            };
+        };
+    };
+    replace_settings_api_v1_organization_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_projects_api_v1_projects_get: {
         parameters: {
             query?: {
@@ -4106,6 +4347,204 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectLimitsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_members_api_v1_projects__project_id__members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Member_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_member_api_v1_projects__project_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_member_api_v1_projects__project_id__members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_member_api_v1_projects__project_id__members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_access_api_v1_projects__project_id__access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessChange"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_access_api_v1_projects__project_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessChange"];
                 };
             };
             /** @description Validation Error */

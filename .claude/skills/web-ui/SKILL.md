@@ -11,6 +11,7 @@ Next.js App Router, strict TypeScript, TanStack Query. Read the guide in `node_m
 - All requests go through `src/lib/api.ts`, which holds the token in memory, refreshes it once across tabs, and sends an expired session to sign-in.
 - Types come from the generated contracts. Do not retype a response by hand if it is already there.
 - Hiding a button is not access control. Handle the 403.
+- What a person may do depends on the project: `useProject(id).may("test.write")` from `src/lib/projects.ts`, never `me.orgRole`, which is for what belongs to the whole organisation.
 - Show every state: loading, empty, error, and *partial*. A failed or degraded run must say why, on the page.
 - A list may have more pages. Follow `nextCursor`.
 - Dates arrive in UTC and are localised when rendered.

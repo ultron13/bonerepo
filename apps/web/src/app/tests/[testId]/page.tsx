@@ -11,10 +11,10 @@ import { Form, Input, Select } from "@/components/form";
 import { Schedules } from "@/components/schedules";
 import { Card, Empty, Status } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { useProject } from "@/lib/projects";
 import { describe, METRICS, OPERATORS, startingAt, unitOf } from "@/lib/rules";
 import type {
   GeneratorPool,
-  Me,
   Page as Paged,
   PerformanceTest,
   Preflight,
@@ -543,10 +543,10 @@ export default function TestPage({ params }: { params: Promise<{ testId: string 
     queryKey: ["pools"],
     queryFn: () => api.get<Paged<GeneratorPool>>("/api/v1/generator-pools?limit=100"),
   });
-  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/v1/auth/me") });
+  const project = useProject(projectId);
 
-  const error = test.error ?? repos.error ?? pools.error ?? me.error;
-  const mayEdit = me.data?.orgRole === "ORG_ADMIN" || me.data?.orgRole === "PERFORMANCE_ENGINEER";
+  const error = test.error ?? repos.error ?? pools.error ?? project.error;
+  const mayEdit = project.may("test.write");
 
   return (
     <main className="space-y-6">
@@ -560,16 +560,16 @@ export default function TestPage({ params }: { params: Promise<{ testId: string 
         <div className="mt-1 flex flex-wrap items-baseline justify-between gap-3">
           <h1 className="text-xl font-semibold text-slate-100">{test.data?.name ?? "Test"}</h1>
           <div className="flex flex-wrap items-center gap-3">
-            {test.data ? <CheckPlan test={test.data} /> : null}
+            {test.data && project.may("test.execute") ? <CheckPlan test={test.data} /> : null}
             {mayEdit && test.data ? <Copy test={test.data} /> : null}
           </div>
         </div>
       </div>
-      {test.data && repos.data && pools.data && me.data ? (
+      {test.data && repos.data && pools.data && project.data ? (
         <>
           {mayEdit ? null : (
             <p className="text-sm text-muted">
-              You can see this test but not change it. An administrator or a performance engineer
+              You can see this test but not change it. A performance engineer of this project
               can.
             </p>
           )}

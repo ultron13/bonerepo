@@ -221,6 +221,33 @@ def test_it_runs_with_what_its_person_may_do_that_day(
     assert datetime.fromisoformat(on["upcoming"][0]) > datetime.now(UTC)
 
 
+def test_it_stops_when_its_person_loses_the_project(
+    admin_client: httpx.Client, admin_org: uuid.UUID, test_id: str
+) -> None:
+    """They may still run tests, and not this one."""
+    email = f"moved-{uuid.uuid4().hex[:8]}@example.com"
+    engineer = {"email": email, "name": "M", "orgRole": "PERFORMANCE_ENGINEER"}
+    invited = admin_client.post("/api/v1/users", json=engineer).json()
+    project = admin_client.get(f"/api/v1/tests/{test_id}").json()["projectId"]
+    access = f"/api/v1/projects/{project}/access"
+    with httpx.Client(base_url=admin_client.base_url, timeout=30) as moved:
+        token = moved.post(
+            "/api/v1/auth/login", json={"email": email, "password": invited["temporaryPassword"]}
+        ).json()["accessToken"]
+        moved.headers["Authorization"] = f"Bearer {token}"
+        made = _schedule(moved, test_id, NIGHTLY)
+    # It is said before it is done.
+    assert admin_client.get(access).json()["schedulesStop"] != []
+    assert admin_client.put(access, json={"access": "MEMBERS"}).status_code == 200
+    try:
+        _due(admin_org, made["id"], timedelta(seconds=1))
+        off = _wait(admin_client, test_id, lambda item: not item["enabled"])
+        assert email in off["lastError"] and "in this project" in off["lastError"]
+        assert _runs(admin_client, test_id) == []
+    finally:
+        admin_client.put(access, json={"access": "ORGANIZATION"})
+
+
 def test_a_deleted_test_runs_no_more(
     admin_client: httpx.Client, admin_org: uuid.UUID, test_id: str
 ) -> None:

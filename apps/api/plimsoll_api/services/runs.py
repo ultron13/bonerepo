@@ -13,6 +13,7 @@ from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import performance_tests as tests_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.repositories import verdicts
+from plimsoll_api.security.roles import Permission, held_by, held_everywhere, held_in_project
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
 from plimsoll_api.services.preflight import Assessment, PreflightInput
@@ -167,13 +168,18 @@ async def require(session: AsyncSession, run_id: uuid.UUID) -> Any:
     return row
 
 
-async def cancel_all(session: AsyncSession, principal: AccessClaims) -> list[uuid.UUID]:
+async def cancel_all(session: AsyncSession, principal: AccessClaims) -> tuple[list[uuid.UUID], int]:
+    """Those it ended, and how many go on because they are not this person's to stop."""
     ended = []
-    for run_id in await repo.active_ids(session):
-        row = await request_stop(session, principal, run_id, cancel=True)
+    held = held_by(principal)
+    for run in await repo.active(session, principal.user_id):
+        there = held if held_everywhere(principal) else held_in_project(held, run.access, run.role)
+        if Permission.TEST_EXECUTE not in there:
+            continue
+        row = await request_stop(session, principal, run.id, cancel=True)
         if row.status == RunStatus.CANCELLED:
-            ended.append(run_id)
-    return ended
+            ended.append(run.id)
+    return ended, await repo.count_active(session)
 
 
 async def request_stop(

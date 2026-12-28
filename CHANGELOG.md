@@ -9,17 +9,29 @@ version may change an interface.
 
 ### Added
 
+- **Members and roles in a project**: project administrator, engineer, tester and viewer. On
+  the project's page, under "Who can see it". Whoever makes a project administers it.
+- **Closing a project** to everybody but its members and the organisation's administrators.
+  Before you do, it says who loses sight of it, which schedules stop, and what still receives
+  its results.
+- **Guests**, who see only the projects they are added to.
+- **New projects can begin closed**, under People. They begin open until you say so.
 - **A secret for one project.** No plan or repository of another project can use it, and a plan
   finds its own project's before a shared one of the same name.
 - **An API key for some projects**, which sees, starts and stops nothing else.
 
-What is stored already is for every project, and stays so. Going back to 0.1.6 is refused
-while there is a secret or a key for a project, because 0.1.6 would give it to all.
+What is stored already is for every project, and stays so. Every project stays open, and
+nobody gains or loses anything by upgrading. Going back to 0.1.6 is refused while a project is
+closed, while there is a secret or a key for one, and while there is a guest: 0.1.6 would open
+the first three to all, and does not know the last.
 
 ### Changed
 
-- The database can now keep a project to its members. Nothing closes one yet, so everybody
-  sees what they saw. This is the first step of [project roles](docs/architecture/08-project-access.md).
+- "Stop every run" stops what you may stop, and says how many go on.
+- Pages offer what your role in that project permits, and no buttons that would be refused.
+- A schedule turns itself off when its person can no longer run tests in that project.
+- What you cannot see answers 404 before anything is said of your role. For somebody who can
+  see it, too little a role is 403 as before.
 - The tests, runs and repositories of a project that does not exist answer 404, and no
   longer an empty list.
 - An `Idempotency-Key` used again for a test that does not exist answers 404, and no longer

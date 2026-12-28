@@ -103,7 +103,20 @@ POST   /projects
 GET    /projects/{id}
 PATCH  /projects/{id}
 DELETE /projects/{id}
+
+GET    /projects/{id}/members               # these six: project administrators
+POST   /projects/{id}/members               # {"email", "role"}: somebody of the organisation
+PATCH  /projects/{id}/members/{userId}
+DELETE /projects/{id}/members/{userId}
+GET    /projects/{id}/access                # open or closed, and what closing it would do
+PUT    /projects/{id}/access                # {"access": "MEMBERS"} closes, "ORGANIZATION" opens
+
+GET    /organization-settings               # administrators
+PUT    /organization-settings               # {"newProjects": "MEMBERS"}: they begin closed
 ```
+
+A project says in `permissions` what whoever asks may do there. What they cannot see is 404,
+and what they can see and may not do is 403 ([access to a project](08-project-access.md)).
 
 ### Credentials
 ```http
@@ -215,7 +228,7 @@ GET  /runs/{id}
 GET  /runs/{id}/status
 POST /runs/{id}/stop
 POST /runs/{id}/cancel
-POST /runs/cancel-all           # every run of the organisation, now
+POST /runs/cancel-all           # every run you may stop, now; "left" is how many go on
 
 GET    /tests/{id}/schedules
 POST   /tests/{id}/copy         # {"name": "..."}; not its baseline, nor its schedules

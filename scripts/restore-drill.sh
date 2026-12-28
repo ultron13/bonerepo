@@ -80,6 +80,7 @@ fi
 query "$SCRATCH" "UPDATE projects SET access = 'ORGANIZATION'" >/dev/null
 query "$SCRATCH" "UPDATE credentials SET name = id::text, project_id = NULL WHERE project_id IS NOT NULL" >/dev/null
 query "$SCRATCH" "UPDATE api_keys SET project_ids = NULL" >/dev/null
+query "$SCRATCH" "UPDATE users SET org_role = 'VIEWER' WHERE org_role = 'GUEST'" >/dev/null
 
 # A copy that cannot be migrated is a dead end with last week's data in it.
 if $COMPOSE exec -T \

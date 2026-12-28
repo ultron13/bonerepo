@@ -41,3 +41,21 @@ async def insert_first_admin(
         ),
         {"id": user_id, "org": org_id, "email": email, "name": name, "hash": password_hash},
     )
+
+
+async def new_projects(session: AsyncSession) -> str:
+    """Whether a project begins open. It does until somebody says otherwise."""
+    found: str | None = await session.scalar(
+        sa.text("SELECT settings ->> 'newProjects' FROM organizations")
+    )
+    return found or "ORGANIZATION"
+
+
+async def set_new_projects(session: AsyncSession, access: str) -> None:
+    await session.execute(
+        sa.text(
+            "UPDATE organizations SET updated_at = now(), "
+            "  settings = settings || jsonb_build_object('newProjects', CAST(:access AS text))"
+        ),
+        {"access": access},
+    )

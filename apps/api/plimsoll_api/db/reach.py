@@ -22,6 +22,11 @@ EVERYTHING = Reach("all")
 NOTHING = Reach("none")
 
 
+def guest(user_id: uuid.UUID) -> Reach:
+    """Those they are a member of, open or not."""
+    return Reach(f"guest:{user_id}")
+
+
 def key(api_key_id: uuid.UUID) -> Reach:
     """The projects that the key was made for."""
     return Reach(f"key:{api_key_id}")

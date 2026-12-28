@@ -67,12 +67,16 @@ async def list_page(
     limit: int,
     after: tuple[datetime, uuid.UUID] | None,
     usable_in: uuid.UUID | None = None,
+    shared: bool = True,
 ) -> list[sa.Row[Any]]:
-    """`usable_in`: those of that project, and the shared ones."""
+    """`usable_in`: those of that project, and the shared ones. Not `shared`: without the
+    shared ones."""
     where, parameters = ["TRUE"], dict[str, Any](limit=limit)
     if usable_in is not None:
         where.append("(project_id IS NULL OR project_id = :project)")
         parameters["project"] = usable_in
+    if not shared:
+        where.append("project_id IS NOT NULL")
     if after is not None:
         where.append("(created_at, id) < (:after_at, :after_id)")
         parameters["after_at"], parameters["after_id"] = after

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Form, Input, Select } from "@/components/form";
 import { Card, Empty } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useProject } from "@/lib/projects";
 import type {
   Baseline,
   Change,
@@ -205,6 +206,7 @@ function Choose({ run, baseline }: { run: Run; baseline: Baseline | null }) {
 /** For a run that has completed: how it compares, and whether others should with it. */
 export function Comparison({ run }: { run: Run }) {
   const [other, setOther] = useState("");
+  const project = useProject(run.projectId);
   const baseline = useQuery({
     queryKey: ["baseline", run.performanceTestId],
     queryFn: () => api.get<Baseline | null>(`/api/v1/tests/${run.performanceTestId}/baseline`),
@@ -256,7 +258,7 @@ export function Comparison({ run }: { run: Run }) {
           {said.isPending ? "Comparing…" : "There was no baseline when this run started."}
         </Empty>
       )}
-      {baseline.isSuccess && !run.degraded ? (
+      {baseline.isSuccess && !run.degraded && project.may("test.write") ? (
         <Choose key={baseline.data?.createdAt ?? "none"} run={run} baseline={baseline.data} />
       ) : null}
     </Card>
