@@ -35,6 +35,7 @@ from urllib.parse import urlparse
 import httpx
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.observability import WEBHOOK_ATTEMPTS
 from plimsoll_api.repositories import webhooks as repo
@@ -77,7 +78,7 @@ async def deliver_due(working: set[asyncio.Task[None]]) -> int:
     """Takes the receivers something waits for, and does not wait for them."""
     if (room := AT_ONCE - len(working)) <= 0:
         return 0
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         claimed = await repo.claim(session, limit=room, hold_seconds=HOLD_SECONDS)
 
     async def one(item: Any) -> None:
@@ -101,7 +102,7 @@ def next_try(failing_for: float) -> float:
 
 
 async def deliver_waiting(org_id: uuid.UUID, webhook_id: uuid.UUID) -> None:
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         receiver = await repo.receiver(session, webhook_id)
         if receiver is None:
             return
@@ -125,7 +126,7 @@ async def deliver_waiting(org_id: uuid.UUID, webhook_id: uuid.UUID) -> None:
                 WEBHOOK_ATTEMPTS.labels(
                     outcome="unwanted" if status in UNWANTED else "delivered"
                 ).inc()
-                async with session_for_org(org_id) as session:
+                async with session_for_org(org_id, EVERYTHING) as session:
                     await repo.done(session, webhook_id, event.id)
                 if time.monotonic() > stop_at:
                     break
@@ -137,14 +138,14 @@ async def deliver_waiting(org_id: uuid.UUID, webhook_id: uuid.UUID) -> None:
             await _suspend(org_id, webhook_id, f"It was away for three days. {exc}")
             return
         logger.info("webhook %s: %s", webhook_id, exc)
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.try_later(session, webhook_id, seconds=next_try(away), error=str(exc))
     except WebhookRefused as exc:
         # It was acceptable when it was created and is not now: something changed
         # about where this points.
         await _suspend(org_id, webhook_id, str(exc))
     else:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.answered(session, webhook_id, unwanted)
 
 
@@ -192,7 +193,7 @@ async def _send(
 async def _suspend(org_id: uuid.UUID, webhook_id: uuid.UUID, reason: str) -> None:
     WEBHOOK_ATTEMPTS.labels(outcome="suspended").inc()
     logger.warning("webhook %s is suspended: %s", webhook_id, reason)
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         await repo.suspend(session, webhook_id, reason)
         await audit.record_unattributed(
             session,

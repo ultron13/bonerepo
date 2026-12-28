@@ -5,6 +5,7 @@ from collections.abc import Iterator
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.services.refresh import RefreshRejected, issue_family, rotate
 
@@ -59,7 +60,7 @@ def user() -> Iterator[tuple[uuid.UUID, uuid.UUID]]:
 
 async def test_rotation_returns_a_new_token(user: tuple[uuid.UUID, uuid.UUID]) -> None:
     user_id, org_id = user
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         first = await issue_family(session, user_id, org_id)
         second, returned_user, returned_org = await rotate(session, first)
     assert second != first
@@ -71,21 +72,21 @@ async def test_reusing_a_consumed_token_revokes_the_family(
     user: tuple[uuid.UUID, uuid.UUID],
 ) -> None:
     user_id, org_id = user
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         first = await issue_family(session, user_id, org_id)
         middle, _, _ = await rotate(session, first)
         assert middle is not None
         second, _, _ = await rotate(session, middle)
         assert second is not None
 
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         with pytest.raises(RefreshRejected) as theft:
             await rotate(session, first)
     # What somebody is told of. Trying again tells them nothing new.
     assert theft.value.replayed
 
     # The whole family is dead, so the token that was valid a moment ago fails too.
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         with pytest.raises(RefreshRejected) as after:
             await rotate(session, second)
     assert not after.value.replayed
@@ -93,7 +94,7 @@ async def test_reusing_a_consumed_token_revokes_the_family(
 
 async def test_an_unknown_token_is_rejected(user: tuple[uuid.UUID, uuid.UUID]) -> None:
     _, org_id = user
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         with pytest.raises(RefreshRejected):
             await rotate(session, "not-a-real-token")
 
@@ -104,7 +105,7 @@ async def test_a_rotated_token_can_be_rotated_again(
     """The happy path is a chain, not a single hop: an unrevoked family keeps
     issuing as long as the caller always presents the newest token."""
     user_id, org_id = user
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         token = await issue_family(session, user_id, org_id)
         for _ in range(3):
             rotated, _, _ = await rotate(session, token)

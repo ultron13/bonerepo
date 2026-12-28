@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.exporting import influx
 from plimsoll_api.repositories import destinations as repo
@@ -121,7 +122,7 @@ def _overall(requests: list[list[str]]) -> int:
 async def _round(row: Row) -> None:
     """This row's turn, however many others are due."""
     row.due_now()
-    async with session_for_org(None) as session:
+    async with session_for_org(None, EVERYTHING) as session:
         due = await repo.claim(session, limit=1000, hold_seconds=5)
     for item in due:
         if item.run_id == row.run:
@@ -185,10 +186,10 @@ async def test_a_receiver_that_was_away_is_caught_up_with(
 
 
 async def test_two_workers_do_not_take_the_same_one(row: Row) -> None:
-    async with session_for_org(None) as session:
+    async with session_for_org(None, EVERYTHING) as session:
         await repo.claim(session, limit=1000, hold_seconds=1)
     row.due_now()
-    async with session_for_org(None) as one, session_for_org(None) as other:
+    async with session_for_org(None, EVERYTHING) as one, session_for_org(None, EVERYTHING) as other:
         first = await repo.claim(one, limit=1000, hold_seconds=60)
         second = await repo.claim(other, limit=1000, hold_seconds=60)
     taken = [item.run_id for item in [*first, *second] if item.run_id == row.run]
@@ -198,7 +199,7 @@ async def test_two_workers_do_not_take_the_same_one(row: Row) -> None:
 async def test_a_run_from_before_the_destination_is_not_sent(row: Row) -> None:
     row.do("UPDATE test_runs SET created_at = now() - interval '2 hours'")
     row.do("DELETE FROM result_exports")
-    async with session_for_org(None) as session:
+    async with session_for_org(None, EVERYTHING) as session:
         due = await repo.claim(session, limit=1000, hold_seconds=1)
     assert row.run not in {item.run_id for item in due}
 

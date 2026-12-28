@@ -57,7 +57,7 @@ def test_every_table_exists() -> None:
 
 def test_every_tenant_table_carries_organization_id() -> None:
     inspector = _inspector()
-    exempt = {"organizations", "project_members"}
+    exempt = {"organizations"}
     for table in EXPECTED_TABLES - exempt:
         columns = {c["name"] for c in inspector.get_columns(table)}
         assert "organization_id" in columns, f"{table} cannot be protected by RLS"

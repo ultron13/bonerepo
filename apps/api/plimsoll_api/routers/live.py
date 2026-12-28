@@ -16,10 +16,10 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from plimsoll_api.config import get_settings
-from plimsoll_api.db.session import session_for_org
 from plimsoll_api.messaging import get_bus, live_channel
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.permissions import Permission, permissions_for
+from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.tokens import AccessClaims, TokenError, decode_access_token
 from plimsoll_contracts.runs import TERMINAL_RUN_STATUSES
 
@@ -91,7 +91,7 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
         await websocket.close(code=4401)
         return
 
-    async with session_for_org(claims.organization_id) as session:
+    async with session_for(claims) as session:
         run = await repo.get(session, run_id)
     if run is None:
         # The run row is the authorisation boundary, and row-level security
@@ -108,14 +108,18 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
             async for event in events:
                 await websocket.send_text(json.dumps(event))
 
+    ending = {"code": 1000}
+
     async def watch_status() -> None:
         """Announce the ending, which no publisher does."""
         last = run.status
         while last not in TERMINAL_RUN_STATUSES:
             await asyncio.sleep(STATUS_POLL_SECONDS)
-            async with session_for_org(claims.organization_id) as session:
+            async with session_for(claims) as session:
                 current = await repo.get(session, run_id)
             if current is None:
+                # Gone, or no longer theirs to see.
+                ending["code"] = 4404
                 return
             if current.status != last:
                 last = current.status
@@ -138,4 +142,4 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
     with contextlib.suppress(RuntimeError, WebSocketDisconnect):
-        await websocket.close(code=1000)
+        await websocket.close(code=ending["code"])

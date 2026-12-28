@@ -25,6 +25,7 @@ import uuid
 from fastapi import APIRouter, Header
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import organizations as repo
@@ -68,7 +69,7 @@ async def create_organization(
 
     # Scoped to the organisation being created, because every tenant table is
     # FORCEd -- including for the row that establishes the tenant.
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         if await repo.slug_taken(session, body.slug):
             raise PlimsollError(
                 ErrorCode.CONFLICT, f"An organisation already uses the slug {body.slug!r}."

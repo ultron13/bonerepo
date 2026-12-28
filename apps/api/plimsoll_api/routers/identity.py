@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Response
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
@@ -29,7 +30,7 @@ router = APIRouter(
 
 
 async def _slug_for(org_id: Any) -> str:
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         import sqlalchemy as sa
 
         return str(

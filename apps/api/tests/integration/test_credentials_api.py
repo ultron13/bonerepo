@@ -5,6 +5,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 
 pytestmark = pytest.mark.integration
@@ -46,7 +47,7 @@ def test_no_endpoint_returns_the_secret(admin_client: httpx.Client) -> None:
 
 async def test_the_stored_ciphertext_is_not_the_plaintext(admin_client: httpx.Client) -> None:
     created = _create(admin_client, _name())
-    async with session_for_org(_organization(admin_client)) as session:
+    async with session_for_org(_organization(admin_client), EVERYTHING) as session:
         stored: bytes = await session.scalar(
             sa.text("SELECT ciphertext FROM credentials WHERE id = :id"),
             {"id": uuid.UUID(str(created["id"]))},
@@ -90,7 +91,7 @@ async def test_a_credential_in_use_cannot_be_deleted(admin_client: httpx.Client)
     project = _project(admin_client)
 
     org = _organization(admin_client)
-    async with session_for_org(org) as session:
+    async with session_for_org(org, EVERYTHING) as session:
         await session.execute(
             sa.text(
                 "INSERT INTO script_repos "

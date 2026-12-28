@@ -16,9 +16,11 @@ from collections.abc import Coroutine
 from typing import Any
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.messaging import get_bus
 from plimsoll_api.repositories import users as users_repo
+from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
 
@@ -56,7 +58,7 @@ async def finish() -> None:
 async def sign_in_refused(email: str, address: str, action: str) -> None:
     """Nothing, when there is no such account: there is nobody whose trail it is in,
     and the address typed may be a password in the wrong box."""
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         account = await users_repo.lookup_for_login(session, email)
     if account is None:
         return
@@ -80,7 +82,7 @@ async def sso_refused(org_id: uuid.UUID, address: str) -> None:
 async def _refused(
     org_id: uuid.UUID, action: str, address: str, *, user_id: uuid.UUID | None = None
 ) -> None:
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         # The account is what it was done to. Who did it is the question.
         await audit.record_unattributed(
             session,
@@ -100,7 +102,7 @@ async def caller_refused(
     entity_id: uuid.UUID | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> None:
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         await audit.record(
             session,
             principal=principal,

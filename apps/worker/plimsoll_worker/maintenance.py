@@ -24,6 +24,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import NOTHING
 from plimsoll_api.db.session import session_for_org
 
 logger = logging.getLogger(__name__)
@@ -67,7 +68,7 @@ async def purge_dead_sessions() -> int:
     of one DELETE; the function can do exactly this and nothing else, and the
     grace periods are inside it rather than passed to it.
     """
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         removed = await session.scalar(sa.text("SELECT maintenance_purge_dead_sessions()"))
     return int(removed or 0)
 
@@ -75,7 +76,7 @@ async def purge_dead_sessions() -> int:
 async def purge_receipts() -> int:
     """Metric receipts old enough that no message naming them can still come,
     and idempotency keys past their promise."""
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         return int(await session.scalar(sa.text("SELECT maintenance_purge_receipts()")) or 0)
 
 
@@ -88,7 +89,7 @@ async def purge_metrics() -> int:
     """Metric windows past their retention, a batch to a transaction."""
     removed = 0
     for _ in range(PURGE_BATCHES):
-        async with session_for_org(None) as session:
+        async with session_for_org(None, NOTHING) as session:
             batch = int(await session.scalar(sa.text("SELECT maintenance_purge_metrics()")) or 0)
         removed += batch
         if batch == 0:

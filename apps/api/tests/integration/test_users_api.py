@@ -14,6 +14,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import users_admin as repo
@@ -241,7 +242,7 @@ async def test_the_last_administrator_cannot_be_deactivated() -> None:
     """
     org_id, admin_id = _make_org_with_one_admin()
     try:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             with pytest.raises(PlimsollError) as refused:
                 await service.deactivate(session, admin_id)
             assert refused.value.code is ErrorCode.VALIDATION_FAILED
@@ -251,7 +252,7 @@ async def test_the_last_administrator_cannot_be_deactivated() -> None:
             with pytest.raises(PlimsollError):
                 await service.change_role(session, admin_id, "VIEWER")
 
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             still = await repo.get(session, admin_id)
             assert still is not None and still.status == "ACTIVE"
             assert still.org_role == "ORG_ADMIN"
@@ -263,7 +264,7 @@ async def test_an_administrator_can_be_deactivated_once_another_exists() -> None
     """The guard is about the last one, not about administrators generally."""
     org_id, admin_id = _make_org_with_one_admin()
     try:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             second, _ = await service.invite(
                 session,
                 org_id,
@@ -273,13 +274,13 @@ async def test_an_administrator_can_be_deactivated_once_another_exists() -> None
             )
             await session.commit()
 
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             deactivated = await service.deactivate(session, admin_id)
             assert deactivated.status == "SUSPENDED"
             await session.commit()
 
         # And now the second one is the last, so it is protected in turn.
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             with pytest.raises(PlimsollError):
                 await service.deactivate(session, second.id)
     finally:

@@ -19,6 +19,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import runs
@@ -127,7 +128,7 @@ async def test_two_workers_at_the_same_moment_start_one_run(
     which = Scheduled(uuid.uuid4(), datetime.now(UTC))
 
     async def start() -> Any:
-        async with session_for_org(admin_org) as session:
+        async with session_for_org(admin_org, EVERYTHING) as session:
             return await runs.create(session, principal, uuid.UUID(test_id), snapshot, which)
 
     results = await asyncio.gather(start(), start(), return_exceptions=True)

@@ -7,6 +7,8 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.db.session import whole_organization
+
 _SELECT = (
     "SELECT s.id, s.performance_test_id, s.cron, s.run_at, s.timezone, s.enabled, s.runs_as, "
     "  s.next_run_at, s.last_run_id, s.last_error, s.last_error_at, s.created_at, "
@@ -48,7 +50,8 @@ async def for_test(session: AsyncSession, test_id: uuid.UUID) -> list[sa.Row[Any
 
 
 async def count(session: AsyncSession) -> int:
-    return int(await session.scalar(sa.text("SELECT count(*) FROM schedules")) or 0)
+    async with whole_organization(session):
+        return int(await session.scalar(sa.text("SELECT count(*) FROM schedules")) or 0)
 
 
 async def delete(session: AsyncSession, schedule_id: uuid.UUID) -> None:

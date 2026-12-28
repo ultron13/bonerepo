@@ -10,12 +10,12 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.exc import IntegrityError
 
 from plimsoll_api.config import get_settings
-from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.exporting import influx
 from plimsoll_api.repositories import destinations as repo
 from plimsoll_api.security.permissions import Permission, requires
+from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.secrets import get_key_provider
 from plimsoll_api.services import audit
 from plimsoll_contracts.destinations import Destination, DestinationInput
@@ -87,7 +87,7 @@ async def create_destination(body: DestinationInput, principal: CurrentPrincipal
         ciphertext, key_ref = get_key_provider().encrypt(
             body.token.encode(), token_context(principal.organization_id, destination_id)
         )
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         try:
             row = await repo.insert(
                 session,
@@ -124,7 +124,7 @@ async def list_destinations(session: TenantSession) -> Page[Destination]:
 async def test_destination(destination_id: uuid.UUID, principal: CurrentPrincipal) -> Destination:
     """Tries it now, and says how it went in `lastError`. Not a failure of this
     request: it did what it was asked."""
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         row = await repo.get(session, destination_id)
     if row is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such destination.")
@@ -133,7 +133,7 @@ async def test_destination(destination_id: uuid.UUID, principal: CurrentPrincipa
         await _try(row.url, token_of(principal.organization_id, row))
     except influx.ExportFailed as exc:
         error = str(exc)
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         await repo.record(session, destination_id, error)
         row = await repo.get(session, destination_id)
     if row is None:

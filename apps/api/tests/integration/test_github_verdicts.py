@@ -10,6 +10,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.repositories import verdicts
 from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
@@ -96,7 +97,7 @@ async def test_a_commit_is_told_that_it_goes_on_and_then_how_it_ended(
     assert kept["verdictError"] is None and kept["verdictSentAt"]
     # The earlier run has nothing more to say of a commit that a later one has judged.
     org = admin_client.get("/api/v1/auth/me").json()["organizationId"]
-    async with session_for_org(uuid.UUID(org)) as session:
+    async with session_for_org(uuid.UUID(org), EVERYTHING) as session:
         first = await verdicts.to_tell(session, uuid.UUID(good["id"]))
         second = await verdicts.to_tell(session, uuid.UUID(bad["id"]))
     assert first and first.superseded and second and not second.superseded
@@ -119,7 +120,7 @@ async def test_a_token_that_is_refused_is_said_and_a_better_one_still_tells(
     changed = admin_client.patch(path, json={"verdictCredentialId": better}).json()
     assert changed["verdictError"] is None
     org = uuid.UUID(admin_client.get("/api/v1/auth/me").json()["organizationId"])
-    async with session_for_org(org) as session:
+    async with session_for_org(org, EVERYTHING) as session:
         # As a minute would, or four.
         await session.execute(
             sa.text("UPDATE run_verdicts SET due_at = now() WHERE run_id = :run"),

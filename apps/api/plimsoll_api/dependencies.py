@@ -7,11 +7,13 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import NOTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.observability import AUTH_FAILURES, REFUSED
 from plimsoll_api.repositories import api_keys as api_keys_repo
 from plimsoll_api.security.api_keys import fingerprint, looks_like_a_key
+from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.throttle import OverRate, refuse_if_over_rate
 from plimsoll_api.security.tokens import AccessClaims, TokenError, decode_access_token
 from plimsoll_api.services import security_events
@@ -48,7 +50,7 @@ async def _principal_for_key(presented: str) -> AccessClaims:
     cannot already be scoped to one. Every session after this one is.
     """
     presented_hash = fingerprint(presented)
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         found = await api_keys_repo.find_usable(session, presented_hash)
         if found is None:
             AUTH_FAILURES.labels(reason="api_key").inc()
@@ -101,7 +103,7 @@ async def tenant_session(principal: CurrentPrincipal) -> AsyncIterator[AsyncSess
 
     The organisation comes from the verified token, never from the request.
     """
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         yield session
 
 
@@ -110,7 +112,7 @@ async def anonymous_session() -> AsyncIterator[AsyncSession]:
 
     Only the pre-authentication lookups reach anything through it.
     """
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         yield session
 
 

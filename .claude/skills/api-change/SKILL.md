@@ -17,8 +17,8 @@ Layers, each with one job:
 ## Steps
 
 1. Write the contract. snake_case in Python, camelCase alias on the wire.
-2. Guard the route with `dependencies=[Depends(requires(Permission.X))]`. New permissions go in `security/permissions.py`, and a test in `test_write_authorisation.py` proves a lower role is refused.
-3. Use `TenantSession`. It scopes the transaction to the caller's organisation. Never read `organization_id` from a request.
+2. Guard the route with `dependencies=[Depends(requires(Permission.X))]`. New permissions go in `security/roles.py`, and a test in `test_write_authorisation.py` proves a lower role is refused.
+3. Use `TenantSession`, or `session_for(principal)` where a transaction must be short. Both scope it to the caller's organisation and to the projects they can see. `session_for_org(org, EVERYTHING)` in a request shows somebody what is not theirs: only for the worker, for sign-in, and for what an administrator alone may ask. Never read `organization_id` from a request.
 4. Return a DTO, never an ORM row.
 5. Lists use `page_of` / `position_from` with `limit + 1`. A client must follow the cursor, not assume the first page is everything.
 6. Anything that changes state writes an audit entry in the same transaction.
@@ -26,6 +26,8 @@ Layers, each with one job:
 
 ## Traps
 
+- **A number for the whole organisation** is counted inside `whole_organization(session)`. A closed project's runs are hidden from the person who asks and still use up the ceiling.
+- `apps/api/tests/integration/test_project_reach.py` asks every route that names a project, test, run, schedule or repository. A list under a project begins with `projects.require`, so a hidden one is 404 and not empty.
 - Another organisation's row answers 404, not 403: 403 confirms that it exists. `test_cross_tenant_api.py` is where to add the case.
 - Commit before publishing to Redis. A worker that reads the message first finds no row (`test_commit_ordering.py`).
 - Starting a run honours `Idempotency-Key` (`services/idempotency.py`). An operation that costs money or traffic when repeated needs the same.

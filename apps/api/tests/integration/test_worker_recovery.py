@@ -21,6 +21,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.repositories import runs as repo
 from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
@@ -32,7 +33,7 @@ DOCKER = shutil.which("docker") or "docker"
 
 async def _forget_the_containers(org_id: uuid.UUID, run_id: str) -> list[str]:
     """Put the run back the way a crash mid-provision would leave it."""
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         refs = list(
             (
                 await session.execute(
@@ -104,7 +105,7 @@ async def test_a_run_abandoned_mid_provision_recovers(
     recovered = await asyncio.to_thread(_settle, admin_client, run_id, {"RUNNING", *TERMINAL})
     assert recovered["status"] in {"RUNNING", *TERMINAL}, recovered
 
-    async with session_for_org(admin_org) as session:
+    async with session_for_org(admin_org, EVERYTHING) as session:
         refs = list(
             (
                 await session.execute(
@@ -134,7 +135,7 @@ async def test_recording_a_container_never_takes_back_what_its_generator_said(
     """A generator can be ready before the worker has written its container
     down. It says so once, so overwriting that strands the run in STARTING."""
     run_id = uuid.UUID(completed_run)
-    async with session_for_org(admin_org) as session:
+    async with session_for_org(admin_org, EVERYTHING) as session:
         await session.execute(
             sa.text(
                 "UPDATE run_generators SET external_ref = NULL, status = :said "

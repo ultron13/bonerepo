@@ -33,6 +33,11 @@ every read, and the tables without a direct policy are exactly the ones a new
 query forgets. The column is stamped at insert from the parent row, never from
 client input.
 
+**Inside an organisation**, a second policy decides which projects somebody can see. It is
+restrictive: it takes away from what the first permits. Each session says for whom it is in
+`app.reach`, and what belongs to a project carries `project_id`, stamped from its parent by
+a trigger. [Access to a project](08-project-access.md#how-it-is-enforced) has the rule.
+
 ## How it fits together
 
 What people make, and what running it leaves behind. Every table here also has
@@ -108,6 +113,7 @@ CREATE TABLE project_members (
     user_id     UUID NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
     role        VARCHAR(50) NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    organization_id UUID NOT NULL,              -- both keys name it: a member is of the same one
     PRIMARY KEY (project_id, user_id)
 );
 ```
@@ -115,8 +121,8 @@ CREATE TABLE project_members (
 Roles: `SUPER_ADMIN`, `ORG_ADMIN`, `PROJECT_ADMIN`, `PERFORMANCE_ENGINEER`,
 `TESTER`, `VIEWER`, `SERVICE_ACCOUNT`. How a role in
 a project and one in the organisation go together is in
-[access to a project](08-project-access.md), which is a design. `project_members` is not
-read yet.
+[access to a project](08-project-access.md), which is being
+built. The database reads `project_members`; nothing writes it yet.
 
 Permissions: `project.read|write`, `script.read|write`, `test.read|write|execute|stop`,
 `results.read`, `reports.create`, `admin.users`, `admin.system`.

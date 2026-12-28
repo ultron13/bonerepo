@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.seed import DEMO_API_HOST, DEMO_TEST_ID
 
 pytestmark = pytest.mark.integration
@@ -331,7 +332,7 @@ async def test_assess_returns_the_commit_it_resolved(
 
     test_id = _test_against_the_published_fixture(admin_client)
 
-    async with session_for_org(admin_org) as session:
+    async with session_for_org(admin_org, EVERYTHING) as session:
         inputs = await preflight.gather(session, uuid.UUID(test_id))
 
     assessment = await preflight.assess(inputs)
@@ -345,7 +346,7 @@ async def test_gather_names_the_repository_behind_each_plan(admin_org: uuid.UUID
     from plimsoll_api.db.session import session_for_org
     from plimsoll_api.services import preflight
 
-    async with session_for_org(admin_org) as session:
+    async with session_for_org(admin_org, EVERYTHING) as session:
         inputs = await preflight.gather(session, DEMO_TEST_ID)
 
     assert inputs.plans[0].script_repo_id is not None

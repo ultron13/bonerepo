@@ -13,14 +13,14 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.repositories import script_repos as repo
 from plimsoll_api.repositories import script_versions as versions_repo
 from plimsoll_api.security.permissions import Permission, requires
-from plimsoll_api.services import audit, script_versions
+from plimsoll_api.security.reach import session_for
+from plimsoll_api.services import audit, projects, script_versions
 from plimsoll_api.services import script_repos as service
 from plimsoll_api.services import verify as verify_service
 from plimsoll_contracts.errors import ErrorCode
@@ -84,6 +84,7 @@ async def list_script_repos(
     limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
     cursor: str | None = None,
 ) -> Page[ScriptRepoResponse]:
+    await projects.require(session, project_id)
     rows = await repo.list_page_for_project(
         session, project_id, limit=limit + 1, after=position_from(cursor)
     )
@@ -134,14 +135,14 @@ async def verify_script_repo(repo_id: uuid.UUID, principal: CurrentPrincipal) ->
     """Requires SCRIPT_WRITE rather than a read permission: it makes the
     platform reach a third-party host on the caller's behalf, which is a side
     effect a read-only principal should not be able to trigger."""
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         row = await service.require(session, repo_id)
         access = await service.access_for(session, row)
         plan_path, ref = row.plan_path, row.default_ref
 
     report = await verify_service.run(access, plan_path, ref)
 
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         await audit.record(
             session,
             principal=principal,
@@ -187,14 +188,14 @@ async def pin_version(
     principal: CurrentPrincipal,
     response: Response,
 ) -> ScriptVersionResponse:
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         row = await service.require(session, repo_id)
         access = await service.access_for(session, row)
         plan_path, ref = row.plan_path, body.ref or row.default_ref
 
     candidate = await script_versions.resolve_for_pin(access, plan_path, ref)
 
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         existing = await versions_repo.by_commit(session, repo_id, candidate.sha, plan_path)
         if existing is not None:
             # Already pinned: the same commit, the same plan, the same row. The

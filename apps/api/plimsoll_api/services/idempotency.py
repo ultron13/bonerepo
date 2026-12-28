@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import idempotency as repo
@@ -26,7 +27,7 @@ async def once[T: BaseModel](
         return await action()
 
     request_hash = hashlib.sha256(request.encode()).hexdigest()
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         first = await repo.claim(session, org_id, key, endpoint, request_hash)
         earlier = None if first else await repo.find(session, key)
     if not first:
@@ -49,9 +50,9 @@ async def once[T: BaseModel](
     try:
         answer = await action()
     except BaseException:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.release(session, key)
         raise
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         await repo.complete(session, key, 201, answer.model_dump(mode="json", by_alias=True))
     return answer

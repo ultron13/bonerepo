@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from plimsoll_api import scheduling
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.notifying import message
@@ -49,7 +50,7 @@ async def start_due(working: set[asyncio.Task[None]]) -> int:
     that is away, makes nobody else's test late."""
     if (room := AT_ONCE - len(working)) <= 0:
         return 0
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         claimed = await repo.claim(session, limit=room)
 
     async def one(item: Any) -> None:
@@ -74,7 +75,7 @@ def _why(exc: PlimsollError) -> str:
 
 async def start_one(org_id: uuid.UUID, schedule_id: uuid.UUID) -> None:
     now = datetime.now(UTC)
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         row = await repo.get(session, schedule_id)
         if row is None or not row.enabled or row.next_run_at is None:
             return
@@ -128,7 +129,7 @@ async def start_one(org_id: uuid.UUID, schedule_id: uuid.UUID) -> None:
             await _switch_off(org_id, row, due, _why(exc))
             return
         logger.warning("schedule %s did not start: %s", schedule_id, _why(exc))
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.try_later(
                 session, schedule_id, due=due, seconds=TRY_AGAIN_SECONDS, error=_why(exc)
             )
@@ -150,7 +151,7 @@ async def _move_on(
         if row.cron is not None
         else []
     )
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         return await repo.move_on(
             session,
             row.id,
@@ -167,7 +168,7 @@ async def _give_up(org_id: uuid.UUID, row: Any, due: datetime, reason: str) -> N
 
 
 async def _switch_off(org_id: uuid.UUID, row: Any, due: datetime, reason: str) -> None:
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         await repo.switch(session, row.id, enabled=False, next_run_at=None, error=reason)
     await _tell(org_id, row, due, reason)
 
@@ -175,7 +176,7 @@ async def _switch_off(org_id: uuid.UUID, row: Any, due: datetime, reason: str) -
 async def _tell(org_id: uuid.UUID, row: Any, due: datetime, reason: str) -> None:
     """Everybody who is told of this project's runs: a run that never was is the one
     nobody notices."""
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         channels = await channels_repo.list_all(session)
         project = await projects_repo.get(session, row.project_id)
     said = message.not_started(
@@ -197,5 +198,5 @@ async def _tell(org_id: uuid.UUID, row: Any, due: datetime, reason: str) -> None
                 break
             except NotSent as exc:
                 error = str(exc)
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await channels_repo.record(session, channel.id, error)

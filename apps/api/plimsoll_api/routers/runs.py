@@ -10,7 +10,6 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from plimsoll_api import storage
 from plimsoll_api.config import get_settings
-from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession, within_rate
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import get_bus, run_channel
@@ -19,7 +18,16 @@ from plimsoll_api.reporting import report as reporting
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
 from plimsoll_api.security.permissions import Permission, requires
-from plimsoll_api.services import baselines, idempotency, results, starting, timeline
+from plimsoll_api.security.reach import session_for
+from plimsoll_api.services import (
+    baselines,
+    idempotency,
+    performance_tests,
+    projects,
+    results,
+    starting,
+    timeline,
+)
 from plimsoll_api.services import runs as service
 from plimsoll_contracts.agent import Command, GeneratorHealth
 from plimsoll_contracts.check import MOST_BYTES, REPORT_NAME, CheckReport
@@ -101,6 +109,11 @@ async def start_run(
         principal, "runs", str(principal.organization_id), get_settings().runs_per_minute
     )
 
+    if idempotency_key is not None:
+        # The answer may be one that was kept for somebody else.
+        async with session_for(principal) as session:
+            await performance_tests.require(session, test_id)
+
     async def start() -> RunResponse:
         return _response(await starting.start(test_id, principal, ref, check=check))
 
@@ -141,6 +154,7 @@ async def list_runs(
     limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
     cursor: str | None = None,
 ) -> Page[RunResponse]:
+    await projects.require(session, project_id)
     rows = await repo.list_page_for_project(
         session, project_id, limit=limit + 1, after=position_from(cursor)
     )
@@ -207,7 +221,7 @@ async def get_run_status(run_id: uuid.UUID, session: TenantSession) -> RunStatus
 )
 async def stop_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunResponse:
     """Wind the run down: the load stops, and what ran still counts."""
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         row = await service.request_stop(session, principal, run_id, cancel=False)
     await get_bus().announce(run_channel(run_id), {"command": Command.STOP.value})
     return _response(row)
@@ -220,7 +234,7 @@ async def stop_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespons
 )
 async def cancel_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunResponse:
     """Abandon the run: it ends now, and its result is not a result."""
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         row = await service.request_stop(session, principal, run_id, cancel=True)
     await get_bus().announce(run_channel(run_id), {"command": Command.CANCEL.value})
     return _response(row)
@@ -234,7 +248,7 @@ async def cancel_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespo
 async def cancel_every_run(principal: CurrentPrincipal) -> RunsCancelled:
     """For the moment when something is hit that should not be: every run of the
     organisation ends now. Whoever may cancel one may cancel them all."""
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         cancelled = await service.cancel_all(session, principal)
     # Each on its own: one that cannot be told must not keep the rest from being.
     # A generator that hears nothing is removed by the worker, which reads the status.
@@ -394,7 +408,7 @@ async def get_run_report(
     """One file about a finished run, for people who cannot sign in, or for a spreadsheet."""
     # Setting a page is seconds of work, and nobody needs many.
     await within_rate(principal, "reports", str(principal.organization_id), REPORTS_PER_MINUTE)
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         facts = await reporting.gather(session, run_id)
     if kind == "csv":
         body, media = reporting.as_csv(facts).encode(), "text/csv; charset=utf-8"

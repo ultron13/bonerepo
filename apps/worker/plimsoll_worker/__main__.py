@@ -23,6 +23,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.logging import configure_logging
 from plimsoll_api.messaging import (
@@ -212,7 +213,7 @@ class Orchestrator:
             return self.runtime(str(pinned["runtime"]))
         # A run created before the pool was pinned. The live pool is the only
         # thing left to ask, which is exactly the weakness being removed.
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             pool = await pools_repo.get(
                 session, uuid.UUID(run.configuration_snapshot["workload"]["generatorPoolId"])
             )
@@ -220,7 +221,7 @@ class Orchestrator:
 
     async def reconcile(self, run_id: uuid.UUID, org_id: uuid.UUID) -> bool:
         """Returns whether the run is finished with. One tick, one decision."""
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             run = await repo.get(session, run_id)
             if run is None:
                 # Its transaction rolled back, or it never committed. Nothing
@@ -280,7 +281,7 @@ class Orchestrator:
         elif decision is Decision.MARK_LOST:
             await self._mark_lost(run.id, org_id, view)
         elif decision is Decision.CONTINUE_DEGRADED:
-            async with session_for_org(org_id) as session:
+            async with session_for_org(org_id, EVERYTHING) as session:
                 await repo.mark_degraded(session, run.id)
         elif decision is Decision.STOP_OVERRUN:
             await self._stop_overrun(run.id, org_id)
@@ -314,7 +315,7 @@ class Orchestrator:
             return
         self._chart_after[run.id] = now + CHART_INTERVAL_SECONDS
         try:
-            async with session_for_org(org_id) as session:
+            async with session_for_org(org_id, EVERYTHING) as session:
                 await timeline.extend(session, run, org_id=org_id, now=datetime.now(UTC))
         except Exception:
             logger.exception("the charts of run %s are behind", run.id)
@@ -342,7 +343,7 @@ class Orchestrator:
         )
 
     async def _provision(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> None:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             # ALLOCATING as well as QUEUED: re-entering is how a run
             # abandoned part-way through recovers, and the conditional update
             # still refuses a second worker running concurrently.
@@ -413,7 +414,7 @@ class Orchestrator:
             await self._fail(run, org_id, "The generators could not be created.")
             raise
 
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             for handle in handles:
                 await repo.attach_external_ref(session, run.id, handle.ordinal, handle.external_ref)
             await repo.transition(
@@ -444,7 +445,7 @@ class Orchestrator:
             run_id,
             len(orphans),
         )
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             for handle in orphans:
                 await repo.attach_external_ref(session, run_id, handle.ordinal, handle.external_ref)
         return {handle.ordinal for handle in orphans}
@@ -452,7 +453,7 @@ class Orchestrator:
     async def _stage(self, run: sa.Row[Any], org_id: uuid.UUID) -> BundleRef:
         """Git access is assembled inside a transaction; the fetch happens
         outside one -- a clone must never hold a database connection open."""
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             plans = []
             for plan in run.configuration_snapshot["plans"]:
                 repo_row = await script_repos.require(session, uuid.UUID(plan["scriptRepoId"]))
@@ -464,7 +465,7 @@ class Orchestrator:
                     }
                 )
         reference = await stage(run.id, plans)
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.record_bundle_digest(session, run.id, reference.sha256)
         return reference
 
@@ -492,7 +493,7 @@ class Orchestrator:
         # what this replaced -- a pool edited after the run was accepted used
         # to change what executed -- so it stays only for runs already queued
         # when this landed.
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             pool = await pools_repo.get(session, uuid.UUID(snapshot["workload"]["generatorPoolId"]))
         if pool is None:
             raise RuntimeError(f"Run {run.id} names a generator pool that no longer exists.")
@@ -506,7 +507,7 @@ class Orchestrator:
     async def _command(
         self, run_id: uuid.UUID, org_id: uuid.UUID, status: RunStatus, command: Command
     ) -> None:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             moved = await repo.transition(
                 session,
                 run_id,
@@ -525,7 +526,7 @@ class Orchestrator:
     async def _stop_overrun(self, run_id: uuid.UUID, org_id: uuid.UUID) -> None:
         """Past its duration and still going. Invariant 5 applies to us too: the
         transition is conditional, so asking twice stops it once."""
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             moved = await repo.transition(
                 session, run_id, expected=[RunStatus.RUNNING], to=RunStatus.STOPPING
             )
@@ -541,7 +542,7 @@ class Orchestrator:
         if run.status != RunStatus.RUNNING or percent is None:
             return None
         seconds = int(workload["stopOnErrorsSeconds"])
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             rows = await metrics_repo.recent_errors(
                 session, run.id, seconds=lookback_seconds(seconds)
             )
@@ -561,7 +562,7 @@ class Orchestrator:
             percent=int(workload["stopOnErrorsPercent"]),
             seconds=int(workload["stopOnErrorsSeconds"]),
         )
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             moved = await repo.transition(
                 session,
                 run.id,
@@ -581,7 +582,7 @@ class Orchestrator:
             await self._bus.announce(run_channel(run.id), {"command": Command.STOP.value})
 
     async def _mark_lost(self, run_id: uuid.UUID, org_id: uuid.UUID, view: RunView) -> None:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             for generator in view.generators:
                 if is_silent(generator, view.now):
                     await repo.set_generator_status(
@@ -600,7 +601,7 @@ class Orchestrator:
         already gone is the outcome this wanted.
         """
         self._chart_after.pop(run.id, None)
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             rows = await repo.generators_for(session, run.id)
         handles = [
             GeneratorHandle(ordinal=row.ordinal, external_ref=row.external_ref)
@@ -622,7 +623,7 @@ class Orchestrator:
             SlaRuleSpec.model_validate(rule)
             for rule in run.configuration_snapshot.get("slaRules", [])
         ]
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             measured = await results_service.measured(session, run.id)
             generators = await repo.generators_for(session, run.id)
         verdict = evaluate(
@@ -651,7 +652,7 @@ class Orchestrator:
         pinned = run.configuration_snapshot.get("baseline")
         if not pinned:
             return None, None
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             before = await repo.get(session, uuid.UUID(pinned["runId"]))
         old = baselines.side_of(before) if before is not None else None
         said = None
@@ -674,7 +675,7 @@ class Orchestrator:
         """
 
         async def count() -> tuple[int, bool]:
-            async with session_for_org(org_id) as session:
+            async with session_for_org(org_id, EVERYTHING) as session:
                 told = [row.samples_measured for row in await repo.generators_for(session, run.id)]
                 stored = await metrics_repo.samples_stored(session, run.id)
             # None from a generator that was lost, which is already counted as such,
@@ -757,13 +758,13 @@ class Orchestrator:
             summary["sla"]["rules"].insert(0, _stopped_rule(run, stopped))
 
         try:
-            async with session_for_org(org_id) as session:
+            async with session_for_org(org_id, EVERYTHING) as session:
                 await timeline.finish(session, run, org_id=org_id)
         except Exception:
             # What was drawn on the way is still there, and the verdict is not in it.
             logger.exception("the charts of run %s could not be finished", run.id)
 
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             moved = await repo.conclude(
                 session,
                 run.id,
@@ -798,7 +799,7 @@ class Orchestrator:
 
     async def _fail(self, run: sa.Row[Any], org_id: uuid.UUID, reason: str) -> None:
         handles = await self._reap(run, org_id)
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             moved = await repo.conclude(
                 session,
                 run.id,
@@ -928,7 +929,7 @@ async def _reconcile_forever(
             now = asyncio.get_running_loop().time()
             if now >= next_sweep:
                 next_sweep = now + SWEEP_SECONDS
-                async with session_for_org(None) as session:
+                async with session_for_org(None, NOTHING) as session:
                     unfinished = await repo.unfinished(session)
                 for row in unfinished:
                     if row.run_id not in tracked:
@@ -1170,7 +1171,7 @@ async def _write_owned(bus: RedisStreamBus, org_id: uuid.UUID, owned: list[Deliv
     to the one message that is at fault.
     """
     try:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await claim_runs(session, owned)
             fresh = await unseen(session, org_id, owned)
             stored = await write(session, merge_batch(windows_in(fresh)))

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.repositories import runs
 from plimsoll_api.services import timeline
@@ -64,11 +65,11 @@ class Made:
         )
 
     async def shown(self, transaction: str | None = None) -> RunTimeline:
-        async with session_for_org(self.org) as session:
+        async with session_for_org(self.org, EVERYTHING) as session:
             return await timeline.for_run(session, self.run, transaction)
 
     async def extend(self, now: datetime) -> datetime | None:
-        async with session_for_org(self.org) as session:
+        async with session_for_org(self.org, EVERYTHING) as session:
             run = await runs.get(session, self.run)
             return await timeline.extend(session, run, org_id=self.org, now=now)
 
@@ -133,7 +134,7 @@ async def test_what_was_drawn_stays_and_the_end_is_the_same_picture(made: Made) 
         if reached >= first + timedelta(seconds=300):
             break
 
-    async with session_for_org(made.org) as session:
+    async with session_for_org(made.org, EVERYTHING) as session:
         await timeline.finish(session, await runs.get(session, made.run), org_id=made.org)
     # Long after, when its windows are gone.
     made.do("DELETE FROM performance_metrics WHERE run_id = :run")
@@ -149,7 +150,7 @@ async def test_what_came_late_is_in_the_end(made: Made) -> None:
     made.windows(first, first + timedelta(seconds=55), 1)
     await made.extend(first + timedelta(seconds=200))
     made.do("UPDATE performance_metrics SET entity_id = 'T9' WHERE time = :at", at=first)
-    async with session_for_org(made.org) as session:
+    async with session_for_org(made.org, EVERYTHING) as session:
         await timeline.finish(session, await runs.get(session, made.run), org_id=made.org)
     assert (await made.shown()).transactions == ["T1", "T9"]
 
@@ -157,7 +158,7 @@ async def test_what_came_late_is_in_the_end(made: Made) -> None:
 async def test_a_run_of_somebody_else_has_no_charts(made: Made) -> None:
     from plimsoll_api.errors import PlimsollError
 
-    async with session_for_org(uuid.uuid4()) as session:
+    async with session_for_org(uuid.uuid4(), EVERYTHING) as session:
         with pytest.raises(PlimsollError):
             await timeline.for_run(session, made.run, None)
         seen = await session.scalar(sa.text("SELECT count(*) FROM run_timelines"))
@@ -177,7 +178,7 @@ async def test_an_eight_hour_run_opens_in_under_three_seconds(made: Made) -> Non
     began = time.monotonic()
     live = await made.shown()
     during = time.monotonic() - began
-    async with session_for_org(made.org) as session:
+    async with session_for_org(made.org, EVERYTHING) as session:
         await timeline.finish(session, await runs.get(session, made.run), org_id=made.org)
     began = time.monotonic()
     after = await made.shown("T3")
