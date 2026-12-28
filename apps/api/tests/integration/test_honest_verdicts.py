@@ -71,3 +71,19 @@ def test_a_target_that_stops_answering_does_not_pass(admin_client: httpx.Client)
         f"/api/v1/tests/{run['performanceTestId']}/baseline", json={"runId": run["id"]}
     )
     assert refused.status_code == 422 and "never answered" in refused.text
+
+
+def test_the_steps_of_a_request_are_not_requests(admin_client: httpx.Client) -> None:
+    """JMeter writes where a request was sent on to, and what a page consists of, as results
+    of their own: "Browse-0", "Browse-1". The request itself has their time and their fate."""
+    _run, results = _ended(admin_client, _of(admin_client, "nested"))
+    counted = {
+        item["transaction"]: (item["count"], item["errorCount"], item["controller"])
+        for item in results["transactions"]
+    }
+    assert set(counted) == {"Checkout journey", "Browse", "Checkout"}, counted
+    browse, checkout = counted["Browse"], counted["Checkout"]
+    assert browse[1] <= browse[0] / 10
+    # A picture of the page is missing, every time: one failure and not two.
+    assert checkout[1] == checkout[0] > 0
+    assert results["overall"]["count"] == browse[0] + checkout[0]

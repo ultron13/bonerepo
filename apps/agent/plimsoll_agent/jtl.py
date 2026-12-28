@@ -29,6 +29,7 @@ class Sample:
     users: int | None = None
     # Which user of its thread group it was, from one.
     user: int | None = None
+    thread: str = ""
 
 
 def _user(thread: str) -> int | None:
@@ -94,6 +95,7 @@ class JtlReader:
                     if record.get("allThreads", "").isdigit()
                     else None,
                     user=_user(record.get("threadName", "")),
+                    thread=record.get("threadName", ""),
                 )
             except ValueError:
                 # A torn or malformed row. The JTL in object storage remains

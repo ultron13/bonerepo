@@ -14,6 +14,7 @@ import time
 from collections import Counter
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 LATENCY_PROFILE_MS: dict[str, tuple[int, int]] = {
@@ -116,3 +117,16 @@ async def stalls() -> dict[str, str]:
 async def never() -> None:
     """A target that takes a request and says nothing more."""
     await asyncio.Event().wait()
+
+
+@app.get("/moved")
+async def moved() -> RedirectResponse:
+    return RedirectResponse("/browse")
+
+
+@app.get("/page")
+async def page() -> HTMLResponse:
+    """With two pictures in it, one of which is not there."""
+    return HTMLResponse(
+        '<html><body data-is="transaction"><img src="/healthz"><img src="/gone"></body></html>'
+    )

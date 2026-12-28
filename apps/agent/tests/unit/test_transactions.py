@@ -1,4 +1,4 @@
-"""A transaction is not the request that it is called after."""
+"""What a result is a result of: a transaction, a request, or a step of one."""
 
 from plimsoll_agent.aggregation import Folder
 from plimsoll_agent.jtl import JtlReader
@@ -9,15 +9,19 @@ HEAD = "timeStamp,elapsed,label,responseCode,responseMessage,threadName,success,
 SUM = '"Number of samples in transaction : 2, number of failing samples : 0"'
 
 
-def _row(label: str, *, sum_of: bool = False) -> str:
-    return f"1800000000000,80,{label},200,{SUM if sum_of else 'OK'},Shoppers 1-1,true,10,1\n"
+def _row(
+    label: str, *, sum_of: bool = False, at: int = 0, took: int = 80, by: str = "Shoppers 1-1"
+) -> str:
+    said = SUM if sum_of else "OK"
+    return f"{1800000000000 + at},{took},{label},200,{said},{by},true,10,1\n"
 
 
 def _counted(requests: list[str], *rows: str) -> dict[str, tuple[bool, int]]:
     """By name: whether it is a transaction, and how many."""
     folder, transactions = Folder("run", 0), Transactions(requests)
     for sample in JtlReader().feed(HEAD + "".join(rows)):
-        folder.record(transactions.told_apart(sample))
+        if (counted := transactions.told_apart(sample)) is not None:
+            folder.record(counted)
     return {item.transaction: (item.controller, item.count) for item in folder.drain_all()}
 
 
@@ -29,6 +33,43 @@ def test_one_that_is_called_as_a_request_is_told_apart_from_it() -> None:
         "Pay": (False, 1),
         "Buy": (True, 1),
     }
+
+
+def test_the_steps_of_a_request_are_not_requests() -> None:
+    other = "Shoppers 1-2"
+    rows = (
+        _row("Buy", sum_of=True),
+        _row("Pay", took=80),
+        _row("Pay-0", took=30),
+        # Another user writes at the same moment.
+        _row("Pay", by=other),
+        _row("Pay-1", at=30, took=50),
+        _row("Pay-1-0", at=30, took=10),
+        _row("Pay-0", by=other),
+        # A picture that is fetched beside the others and was sent on itself.
+        _row("Pay-0", by="ResDownload-Thread-7"),
+        # Of nothing that this user asked for.
+        _row("Look-1", at=90),
+    )
+    assert _counted(["Pay"], *rows) == {
+        "Buy": (True, 1),
+        "Pay": (False, 2),
+        "Look-1": (False, 1),
+    }
+
+
+def test_a_request_that_is_called_like_a_step_is_one() -> None:
+    """It begins when the one before it is over. A step begins sooner."""
+    rows = (_row("Page"), _row("Page-0", took=80), _row("Page-1", at=80), _row("Page-2", at=160))
+    assert _counted(["Page", "Page-1", "Page-2"], *rows) == {
+        "Page": (False, 1),
+        "Page-1": (False, 1),
+        "Page-2": (False, 1),
+    }
+    assert set(_counted(["Page", "Page-${n}"], *rows)) == {"Page", "Page-1", "Page-2"}
+    # And its own step is not.
+    steps = (_row("Page"), _row("Page-0"), _row("Page-1", at=20, took=60))
+    assert _counted(["Page", "Page-1"], *steps) == {"Page": (False, 1)}
 
 
 PLAN = """<jmeterTestPlan><hashTree>

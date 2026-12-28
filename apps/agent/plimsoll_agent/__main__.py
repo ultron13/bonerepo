@@ -151,9 +151,11 @@ async def _fold_while_running(
     handle = None
 
     def absorb(text: str) -> None:
-        for sample in reader.feed(text):
+        for written in reader.feed(text):
+            if (sample := transactions.told_apart(written)) is None:
+                continue
             sample = replace(
-                transactions.told_apart(sample),
+                sample,
                 at=sample.at + link.clock.correction,
                 message=scrubber.text(sample.message),
             )
