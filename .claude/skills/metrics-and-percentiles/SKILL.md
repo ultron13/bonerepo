@@ -9,6 +9,7 @@ JTL → per-window HDR histogram in the agent → Redis stream → worker merges
 
 - **Never average percentiles**, across generators, windows or transactions. Merge the sketches, then read the percentile once.
 - **Transaction controllers are groups, not requests.** They appear as rows flagged `controller` and are left out of the overall figure, or every request inside one counts twice. "Generate parent sample" changes nothing here: JMeter 5.6.3 writes the requests after the transaction, whatever its manual suggests. An audit took the manual's word and reported a fault that was not there. Ask JMeter itself: `apps/api/tests/integration/test_honest_verdicts.py`.
+- **A step is not a request.** JMeter writes the hops of a redirect and the resources of a page after their request, as "Name-0", "Name-1". `apps/agent/plimsoll_agent/transactions.py` leaves them out. Do not turn `subresults` off instead: the requests of a parent transaction are subresults too.
 - **What is in no result is not known to be good.** JMeter writes nothing for a request that never got an answer. The agent says `unanswered` when it had to end an engine that was silent and not done.
 - **The overall row comes from the merged distribution** of all requests, not from the transaction rows.
 - **Ingest exactly once in effect.** Streams redeliver; `metric_receipts` is what stops a repeat from counting.

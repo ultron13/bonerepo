@@ -23,7 +23,8 @@ RESULT_OPTIONS = [
     "successful=true",
     "thread_counts=true",
     "thread_name=true",
-    # The requests of a transaction that is their parent, which come after it.
+    # The requests of a transaction that is their parent, which come after it. The steps of
+    # a request come with them, and the agent leaves those out.
     "subresults=true",
 ]
 # After the last arrival. JMeter cuts off whoever is under way when its schedule ends,

@@ -26,7 +26,7 @@ number you can believe.
 | --- | --- |
 | **HTTP Request Defaults** | Where the service is, once. And a *response timeout*: without one a request that never gets an answer is in no result, and its user asks for nothing more. A run whose users still wait half a minute after its end fails, whatever its limits say |
 | **Thread Group** | How many users. It says `${__P(threads,1)}`, `${__P(rampup,1)}` and `${__P(duration,60)}`, and the loop count is *Infinite* |
-| **HTTP Request** | What is asked for. Its name is what you will see in the results |
+| **HTTP Request** | What is asked for. Its name is what you will see in the results. With the redirects it follows and the resources it fetches it is one request, as long as all of them took |
 | **Response Assertion** | A word that only the right answer has. An error page that arrives with status 200 is otherwise a success, and often a fast one |
 | **Uniform Random Timer** | People read before they click. This one waits between one and three seconds |
 

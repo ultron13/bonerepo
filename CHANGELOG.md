@@ -45,6 +45,13 @@ the first three to all, and does not know the last.
   "Everybody got an answer", even with no limits. This needs the new generator image, and
   earlier versions have the fault. Set a response timeout in the plan, and each counts as an
   error that your limits judge.
+- **A request that was sent on elsewhere was counted once for every step**, and so was a page
+  once more for everything on it that your plan fetches. JMeter writes those steps as results,
+  "Sign in-0" and "Sign in-1". They are left out of the numbers now, and stay in the raw
+  results. The request itself has the time of all of them, and fails if one that matters does.
+  If your plans follow redirects or fetch embedded resources, expect fewer requests, a lower
+  throughput and other percentiles than before, often a higher error rate, and set your
+  baselines and limits again. Earlier versions have the fault.
 - A Transaction Controller called the same as a request was counted as that request. It is
   shown as "Name (group)" now, and a limit on the name is about the request.
 - A test can only use the repositories of its own project. One made over the API with another
