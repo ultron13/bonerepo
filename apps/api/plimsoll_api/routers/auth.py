@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, Cookie, Request, Response
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import AnonymousSession, CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
@@ -85,7 +86,7 @@ async def refresh_tokens(
 
     # The token is opaque, so the organisation is resolved first through the
     # pre-authentication lookup. Everything after runs inside that scope.
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         org_id = await organization_for(session, plimsoll_refresh)
     if org_id is None:
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, "The refresh token is not recognised.")
@@ -94,7 +95,7 @@ async def refresh_tokens(
     # token revokes its family, and raising here would roll that back.
     rejected: RefreshRejected | None = None
     profile = None
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         try:
             new_token, user_id, rotated_org = await rotate(session, plimsoll_refresh)
         except RefreshRejected as exc:
@@ -142,10 +143,10 @@ async def logout(
     """Ends the session on the server, not only in this browser: a copied cookie
     has to stop working too. Repeating it is a no-op."""
     if plimsoll_refresh is not None:
-        async with session_for_org(None) as session:
+        async with session_for_org(None, NOTHING) as session:
             org_id = await organization_for(session, plimsoll_refresh)
         if org_id is not None:
-            async with session_for_org(org_id) as session:
+            async with session_for_org(org_id, EVERYTHING) as session:
                 user_id = await revoke(session, plimsoll_refresh)
                 if user_id is not None:
                     await audit.record_for_user(

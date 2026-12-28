@@ -16,6 +16,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from plimsoll_api import storage
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.messaging import ERRORS_KIND, METRICS_INGESTION, get_bus, run_channel
 from plimsoll_api.repositories import runs as repo
@@ -92,7 +93,7 @@ def _receipt(claims: AgentClaims, sequence: int | None, index: int) -> str:
 
 
 async def _desired(claims: AgentClaims) -> tuple[str, Command]:
-    async with session_for_org(claims.organization_id) as session:
+    async with session_for_org(claims.organization_id, EVERYTHING) as session:
         run = await repo.get(session, claims.run_id)
         generators = await repo.generators_for(session, claims.run_id)
     if run is None:
@@ -119,7 +120,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
             if kind == "register":
                 # The frame's own ordinal is not read: the token says which
                 # generator this is, and the token is the only authority here.
-                async with session_for_org(claims.organization_id) as session:
+                async with session_for_org(claims.organization_id, EVERYTHING) as session:
                     await repo.register_generator(session, claims.run_id, claims.ordinal)
                     run = await repo.get(session, claims.run_id)
                     generators = await repo.generators_for(session, claims.run_id)
@@ -145,7 +146,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                     # It would send the plan's own load.
                     lacks = TOO_OLD.format(what="check a plan")
                 if lacks:
-                    async with session_for_org(claims.organization_id) as session:
+                    async with session_for_org(claims.organization_id, EVERYTHING) as session:
                         await repo.report_from_agent(
                             session,
                             claims.run_id,
@@ -157,7 +158,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                     return
                 # Decrypted here and held only as long as the frame takes to
                 # send. The agent keeps them in memory and never writes them.
-                async with session_for_org(claims.organization_id) as session:
+                async with session_for_org(claims.organization_id, EVERYTHING) as session:
                     stored = await credentials.variables(session)
                 # Only what this plan reads. Runs created before that was recorded
                 # still get everything.
@@ -204,7 +205,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
 
             elif kind == "heartbeat":
                 beat = Heartbeat.model_validate(raw)
-                async with session_for_org(claims.organization_id) as session:
+                async with session_for_org(claims.organization_id, EVERYTHING) as session:
                     await repo.touch_heartbeat(session, claims.run_id, claims.ordinal)
                 desired, command = await _desired(claims)
                 await websocket.send_text(
@@ -273,7 +274,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
 
             elif kind == "state":
                 report = StateReport.model_validate(raw)
-                async with session_for_org(claims.organization_id) as session:
+                async with session_for_org(claims.organization_id, EVERYTHING) as session:
                     await repo.report_from_agent(
                         session,
                         claims.run_id,

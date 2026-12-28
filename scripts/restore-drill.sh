@@ -86,5 +86,21 @@ else
   failures=$((failures + 1))
 fi
 
+# The version before knows of no closed project, and would show each to everybody.
+# Its refusal is an exit code as well, so the words are kept before they are looked at:
+# with pipefail, a pipe into grep would call the right answer a failure.
+query "$SCRATCH" "UPDATE projects SET access = 'MEMBERS' WHERE id = (SELECT min(id::text)::uuid FROM projects)" >/dev/null
+refusal="$($COMPOSE exec -T \
+  -e PLIMSOLL_MIGRATION_DATABASE_URL="postgresql+asyncpg://plimsoll_owner:plimsoll_owner_dev@postgres:5432/$SCRATCH" \
+  api sh -c "alembic -c apps/api/alembic.ini downgrade 0026_run_verdicts" 2>&1 </dev/null || true)"
+still_closed="$(query "$SCRATCH" "SELECT count(*) FROM projects WHERE access = 'MEMBERS'")"
+if [[ "$refusal" == *"Going back would open these projects"* ]] && [ "$still_closed" = "1" ]; then
+  printf '  ok       %-12s a closed project is not opened by going back\n' "closed"
+else
+  printf '  MISMATCH %-12s going back opens a closed project\n' "closed"
+  printf '%s\n' "$refusal" | tail -5
+  failures=$((failures + 1))
+fi
+
 [ "$failures" -eq 0 ] || { echo "Restore drill failed with $failures mismatch(es)." >&2; exit 1; }
 echo "Restore drill passed."

@@ -43,8 +43,8 @@ def test_only_the_lookup_role_is_let_across_organisations() -> None:
             sa.text(
                 "SELECT policyname, roles::text, qual FROM pg_policies "
                 "WHERE schemaname = 'public' AND qual NOT LIKE '%app.current_org_id%' "
-                # Checked through the project it belongs to, which has its own.
-                "AND tablename <> 'project_members'"
+                # These only take away, beside the organisation's own.
+                "AND NOT (policyname = 'reach' AND permissive = 'RESTRICTIVE')"
             )
         ).all()
         member = connection.execute(

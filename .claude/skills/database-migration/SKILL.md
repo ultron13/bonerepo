@@ -13,6 +13,7 @@ Migrations live in `apps/api/plimsoll_api/migrations/versions/`, numbered. Creat
 - A policy with both `USING` and `WITH CHECK`. Without the second, a tenant can write rows into another.
 - Grants to `plimsoll_app`, no wider than the code needs. Audit and policy history are append-only: no `UPDATE`, no `DELETE`.
 - A case in `test_tenant_isolation.py`.
+- **What belongs to a project** has a `project_id` and the policy `reach`: restrictive, and asks `projects`. A table that knows only its test or run gets the column from the trigger `project_of_parent`. `test_project_reach.py` fails for a table that has no policy and no reason why not.
 
 ## Three roles
 

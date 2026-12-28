@@ -9,13 +9,13 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.exc import IntegrityError
 
 from plimsoll_api.config import get_settings
-from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.notifying import send as sending
 from plimsoll_api.notifying.message import Message
 from plimsoll_api.repositories import notifications as repo
 from plimsoll_api.security.permissions import Permission, requires
+from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.secrets import get_key_provider
 from plimsoll_api.services import audit, projects
 from plimsoll_contracts.errors import ErrorCode
@@ -81,7 +81,7 @@ async def create_channel(body: ChannelInput, principal: CurrentPrincipal) -> Cha
     """Refused unless a first message arrives: one that is set up wrong is otherwise
     found out about after the night that mattered."""
     if body.project_id is not None:
-        async with session_for_org(principal.organization_id) as session:
+        async with session_for(principal) as session:
             await projects.require(session, body.project_id)
     try:
         await _try(body.kind, body.target)
@@ -92,7 +92,7 @@ async def create_channel(body: ChannelInput, principal: CurrentPrincipal) -> Cha
     ciphertext, key_ref = get_key_provider().encrypt(
         body.target.strip().encode(), target_context(principal.organization_id, channel_id)
     )
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         try:
             row = await repo.insert(
                 session,
@@ -130,7 +130,7 @@ async def list_channels(session: TenantSession) -> Page[Channel]:
 @router.post("/{channel_id}/test", response_model=Channel)
 async def test_channel(channel_id: uuid.UUID, principal: CurrentPrincipal) -> Channel:
     """Sends a message now, and says how it went in `lastError`."""
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         row = await repo.get(session, channel_id)
     if row is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such channel.")
@@ -139,7 +139,7 @@ async def test_channel(channel_id: uuid.UUID, principal: CurrentPrincipal) -> Ch
         await _try(ChannelKind(row.kind), target_of(row))
     except sending.NotSent as exc:
         error = str(exc)
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         await repo.record(session, channel_id, error)
         row = await repo.get(session, channel_id)
     if row is None:

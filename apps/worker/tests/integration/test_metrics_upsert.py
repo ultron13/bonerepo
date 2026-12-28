@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.messaging import Delivery
 from plimsoll_contracts.metrics import encode_sketch, from_bytes, new_sketch, percentile
@@ -41,7 +42,7 @@ def _window(run_id: uuid.UUID, values: list[int], transaction: str = "Browse") -
 
 
 async def _stored(run_id: uuid.UUID) -> list[sa.Row[Any]]:
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         return list(
             (
                 await session.execute(
@@ -56,9 +57,9 @@ async def test_two_batches_for_one_window_leave_one_row() -> None:
     """A second generator arriving in a later read must widen the window, not
     duplicate it."""
     run_id = uuid.uuid4()
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         await write(session, merge_batch([_window(run_id, [100] * 10)]))
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         await write(session, merge_batch([_window(run_id, [500] * 10)]))
 
     rows = await _stored(run_id)
@@ -71,9 +72,9 @@ async def test_two_batches_for_one_window_leave_one_row() -> None:
 async def test_the_stored_sketch_holds_both_contributions() -> None:
     """Replacing rather than merging would silently discard a generator."""
     run_id = uuid.uuid4()
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         await write(session, merge_batch([_window(run_id, [100] * 1000)]))
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         await write(session, merge_batch([_window(run_id, [5000] * 1000)]))
 
     merged = from_bytes((await _stored(run_id))[0].sketch)
@@ -88,7 +89,7 @@ async def test_separate_windows_are_still_separate_rows() -> None:
     first = _window(run_id, [100])
     later = _window(run_id, [100])
     later["windowStart"] = (WINDOW + timedelta(seconds=5)).isoformat()
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         await write(session, merge_batch([first]))
         await write(session, merge_batch([later]))
 
@@ -101,7 +102,7 @@ async def test_a_frame_that_arrives_twice_is_counted_once() -> None:
     run_id = uuid.uuid4()
     window = {**_window(run_id, [100] * 10), "receipt": f"{run_id}:0:1:0"}
     for delivery_id in ("1-0", "2-0"):
-        async with session_for_org(ORG) as session:
+        async with session_for_org(ORG, EVERYTHING) as session:
             fresh = await unseen(session, ORG, [Delivery(delivery_id, "metrics", window)])
             await write(session, merge_batch(windows_in(fresh)))
     assert (await _stored(run_id))[0].tags["count"] == 10
@@ -189,7 +190,7 @@ async def test_users_are_known_by_generator_however_they_arrive() -> None:
     first = {**_window(run_id, [100]), "users": "10"}
     second = {**first, "ordinal": "1", "users": "4"}
     again = {**first, "users": "12"}
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         await write(session, merge_batch([first, second]))
         await write(session, merge_batch([again, _window(run_id, [100])]))
     [row] = await _stored(run_id)

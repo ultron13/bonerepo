@@ -16,6 +16,7 @@ import pytest
 import sqlalchemy as sa
 from starlette.types import Message, Receive, Scope, Send
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.main import create_app
 
@@ -26,7 +27,7 @@ ADMIN = {"email": "admin@demo.plimsoll.dev", "password": "plimsoll-demo-password
 
 async def _refresh_family_is_committed(raw_token: str) -> bool:
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
-    async with session_for_org(None) as session:
+    async with session_for_org(None, EVERYTHING) as session:
         organization_id = await session.scalar(
             sa.text("SELECT auth_org_for_refresh(:hash)"), {"hash": token_hash}
         )

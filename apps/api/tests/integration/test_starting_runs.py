@@ -43,9 +43,11 @@ def test_the_same_key_for_something_else_is_a_mistake(
 ) -> None:
     key = f"build-{uuid.uuid4()}"
     started.append(_start(admin_client, key).json()["id"])
-    other = _start(admin_client, key, f"/api/v1/tests/{uuid.uuid4()}/runs")
+    other = _start(admin_client, key, f"/api/v1/tests/{_short_test(admin_client)}/runs")
     assert other.status_code == 409
     assert other.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
+    # Of a test that is not there, or not theirs to see, nothing is said about the key.
+    assert _start(admin_client, key, f"/api/v1/tests/{uuid.uuid4()}/runs").status_code == 404
 
 
 def test_a_refused_request_does_not_use_up_its_key(admin_client: httpx.Client) -> None:

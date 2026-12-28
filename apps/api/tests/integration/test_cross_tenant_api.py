@@ -206,15 +206,14 @@ def test_naming_another_organisations_row_is_a_miss_not_a_read(
         "/api/v1/projects/{project}/script-repos",
     ],
 )
-def test_a_collection_under_another_organisations_parent_is_empty(
+def test_a_collection_under_another_organisations_parent_is_not_found(
     admin_client: httpx.Client, neighbour: dict[str, str], path: str
 ) -> None:
-    """Empty rather than 404, and that is the more careful answer: it is the
-    same thing a project with no tests returns, so it does not confirm that
-    the parent exists either."""
+    """As a project that never existed, so it does not confirm that this one does."""
     response = admin_client.get(path.format(**neighbour))
-    assert response.status_code == 200, response.text
-    assert response.json()["items"] == []
+    never = admin_client.get(path.format(project=uuid.uuid4()))
+    assert (response.status_code, never.status_code) == (404, 404), response.text
+    assert response.json()["error"]["message"] == never.json()["error"]["message"]
 
 
 def test_another_organisations_run_cannot_be_commanded(

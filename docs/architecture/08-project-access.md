@@ -1,7 +1,9 @@
 # 8. Access to a project
 
-> **A design that is accepted, and not built yet.** [ADR-0014](../adr/0014-project-roles.md)
-> has the decision. Until it is built, everybody in an organisation sees all of its projects.
+> **Accepted, and being built.** [ADR-0014](../adr/0014-project-roles.md) has the decision.
+> The first of [four steps](#the-order-of-the-work) is on `main`: the rule in the database.
+> Nothing can close a project yet, so everybody in an organisation still sees all of its
+> projects.
 
 ## What it is for
 
@@ -55,8 +57,9 @@ Every request opens its transaction for an organisation. It now also says for wh
 | `all` | The organisation's administrators, and the worker | Every project of the organisation |
 | `org:<user>` | Somebody with a role in the organisation | Open projects, and their own |
 | `guest:<user>` | A guest | Their own |
-| `key:<key>` | An API key that is for some projects | Those |
+| `key:<key>` | An API key that is for some projects: with step 2 | Those |
 | *not set* | Old code during an upgrade, or a mistake | Open projects only |
+| Anything else | Before anybody is known | None |
 
 The last line is why a mistake is not a leak: code that says nothing never sees a closed
 project. In Python the argument has no default, so the type checker finds who says nothing.
@@ -142,8 +145,8 @@ to 15 minutes, as now. Membership of a project is read each time, and counts at 
 Each is a pull request of its own. **All of them are in one release**: a project that can be
 closed while its secrets are shared would promise what it does not keep.
 
-1. **Reach.** The rule in the database, and every session says for whom it is. Every project
-   is open, so nothing looks different.
+1. **Reach.** Built. The rule in the database, and every session says for whom it is. Every
+   project is open, so nothing looks different.
 2. **Secrets and keys for a project.**
 3. **Members.** The four roles, guests, closing a project, and the pages for it.
 4. **Groups from single sign-on.** This one can come a release later.

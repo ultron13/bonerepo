@@ -9,11 +9,13 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import RUNS_EXECUTION, get_bus
 from plimsoll_api.observability import REFUSED
 from plimsoll_api.repositories import runs as repo
+from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import (
     baselines,
@@ -37,7 +39,7 @@ async def start(
     check: bool = False,
     scheduled: service.Scheduled | None = None,
 ) -> Any:
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         inputs = await preflight.gather(session, test_id, ref, check=check)
         document = await performance_tests.require(session, test_id)
         workload = WorkloadSpec.model_validate(document.row.configuration)
@@ -71,7 +73,7 @@ async def start(
             {"checks": [check.model_dump(mode="json") for check in assessment.report.checks]},
         )
 
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         # Asked again, alone: another run may have started while Git was read.
         await limits.claim(
             session,
@@ -102,7 +104,8 @@ async def start(
         )
     # Any broker failure is the same failure: the run is not going to be picked up.
     except Exception as exc:
-        async with session_for_org(principal.organization_id) as session:
+        # Whoever asked may have lost sight of it since, and the run must not wait for ever.
+        async with session_for_org(principal.organization_id, EVERYTHING) as session:
             await repo.transition(session, row.id, expected=["QUEUED"], to="FAILED", ended=True)
             await repo.set_summary(session, row.id, {"error": "The run could not be queued."})
         raise PlimsollError(

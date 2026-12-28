@@ -7,6 +7,7 @@ import logging
 import uuid
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.notifying import message
 from plimsoll_api.notifying.send import NotSent, send
@@ -22,7 +23,7 @@ ATTEMPTS = 5
 
 
 async def notify_due() -> int:
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         claimed = await repo.claim(session, limit=AT_ONCE, attempts=ATTEMPTS)
     for item in claimed:
         try:
@@ -34,14 +35,14 @@ async def notify_due() -> int:
 
 
 async def _tell(org_id: uuid.UUID, channel_id: uuid.UUID, run_id: uuid.UUID, attempt: int) -> None:
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         channel = await repo.get(session, channel_id)
         run = await repo.run_with_names(session, run_id)
     if channel is None or run is None:
         return
     if run.is_check:
         # Somebody is writing a plan, and looking at it. Nobody else has to know.
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.finish(session, channel_id, run_id)
         return
     said = message.about(
@@ -57,8 +58,8 @@ async def _tell(org_id: uuid.UUID, channel_id: uuid.UUID, run_id: uuid.UUID, att
         except NotSent as exc:
             error = str(exc)
             logger.warning("channel %s was not told of run %s: %s", channel_id, run_id, exc)
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.record(session, channel_id, error)
     if error is None or attempt >= ATTEMPTS:
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.finish(session, channel_id, run_id)

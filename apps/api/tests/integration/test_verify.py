@@ -5,6 +5,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 
 pytestmark = pytest.mark.integration
@@ -98,7 +99,7 @@ async def test_verifying_is_audited(admin_client: httpx.Client, admin_org: uuid.
     repo = _repo(admin_client)
     _verify(admin_client, repo["id"])
 
-    async with session_for_org(admin_org) as session:
+    async with session_for_org(admin_org, EVERYTHING) as session:
         rows: int = await session.scalar(
             sa.text(
                 "SELECT count(*) FROM audit_logs "

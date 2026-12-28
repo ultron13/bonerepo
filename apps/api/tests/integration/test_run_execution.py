@@ -12,6 +12,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.repositories import metrics as metrics_repo
 from plimsoll_api.repositories import runs as runs_repo
@@ -108,7 +109,7 @@ def test_every_generator_registers_and_heartbeats(admin_client: httpx.Client) ->
 
 
 async def _measured_and_stored(org_id: uuid.UUID, run_id: str) -> tuple[int, int]:
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         generators = await runs_repo.generators_for(session, uuid.UUID(run_id))
         stored = await metrics_repo.samples_stored(session, uuid.UUID(run_id))
     assert all(row.samples_measured is not None for row in generators), generators
@@ -134,7 +135,7 @@ async def test_a_run_is_only_as_good_as_the_measurements_that_arrived(
 
     # One generator took seven more than anybody has. Judged again, as it would
     # have been the first time.
-    async with session_for_org(admin_org) as session:
+    async with session_for_org(admin_org, EVERYTHING) as session:
         await session.execute(
             sa.text(
                 "UPDATE run_generators SET samples_measured = samples_measured + 7 "

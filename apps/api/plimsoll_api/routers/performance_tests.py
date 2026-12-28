@@ -4,12 +4,12 @@ import uuid
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.repositories import performance_tests as repo
 from plimsoll_api.security.permissions import Permission, requires
-from plimsoll_api.services import audit, baselines, preflight
+from plimsoll_api.security.reach import session_for
+from plimsoll_api.services import audit, baselines, preflight, projects
 from plimsoll_api.services import performance_tests as service
 from plimsoll_contracts.comparison import Baseline, BaselineInput
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
@@ -69,6 +69,7 @@ async def list_tests(
     limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
     cursor: str | None = None,
 ) -> Page[TestResponse]:
+    await projects.require(session, project_id)
     rows = await repo.list_page_for_project(
         session, project_id, limit=limit + 1, after=position_from(cursor)
     )
@@ -133,12 +134,12 @@ async def validate_test(test_id: uuid.UUID, principal: CurrentPrincipal) -> Pref
     TEST_WRITE rather than a read permission, because it makes the platform
     reach a third-party Git host on the caller's behalf.
     """
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         inputs = await preflight.gather(session, test_id)
 
     report = await preflight.run(inputs)
 
-    async with session_for_org(principal.organization_id) as session:
+    async with session_for(principal) as session:
         await audit.record(
             session,
             principal=principal,

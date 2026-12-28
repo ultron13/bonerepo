@@ -14,6 +14,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from tests.integration.conftest import API_URL
 
@@ -173,7 +174,7 @@ def test_a_person_is_not_a_key(admin_client: httpx.Client) -> None:
 async def aging_key(admin_client: httpx.Client, admin_org: uuid.UUID) -> dict[str, object]:
     """As if it had been made most of a year ago."""
     created = _create(admin_client, expiresInDays=365)
-    async with session_for_org(admin_org) as session:
+    async with session_for_org(admin_org, EVERYTHING) as session:
         await session.execute(
             sa.text(
                 "UPDATE api_keys SET created_at = created_at - interval '350 days', "

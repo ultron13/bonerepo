@@ -17,6 +17,7 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import AnonymousSession
 from plimsoll_api.errors import PlimsollError
@@ -126,7 +127,7 @@ async def callback(
     flow: dict[str, Any] = json.loads(raw)
     org_id = uuid.UUID(flow["organizationId"])
 
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         provider = await repo.get_for_org(session)
         if provider is None or not provider.enabled:
             raise PlimsollError(

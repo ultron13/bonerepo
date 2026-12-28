@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.exporting import influx
 from plimsoll_api.repositories import destinations as repo
@@ -43,7 +44,7 @@ LONGEST_PAUSE_SECONDS = 300
 
 async def export_due() -> int:
     """One round. Returns how many exports were worked on."""
-    async with session_for_org(None) as session:
+    async with session_for_org(None, NOTHING) as session:
         due = await repo.claim(session, limit=AT_ONCE, hold_seconds=HOLD_SECONDS)
     await asyncio.gather(
         *(_export(row.organization_id, row.destination_id, row.run_id) for row in due)
@@ -52,14 +53,14 @@ async def export_due() -> int:
 
 
 async def _export(org_id: uuid.UUID, destination_id: uuid.UUID, run_id: uuid.UUID) -> None:
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         destination = await repo.get(session, destination_id)
         progress = await repo.progress(session, destination_id, run_id)
     if destination is None or progress is None:
         return
     if progress.is_check:
         # One user's single pass is not a measurement, and would be drawn as one.
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             await repo.advance(session, destination_id, run_id, due_in=0, finished=True)
         return
     try:
@@ -74,7 +75,7 @@ async def _export(org_id: uuid.UUID, destination_id: uuid.UUID, run_id: uuid.UUI
     logger.warning("run %s was not sent to %s: %s", run_id, destination_id, problem)
     attempts = progress.attempts + 1
     pause = min(EVERY_SECONDS * 2**attempts, LONGEST_PAUSE_SECONDS)
-    async with session_for_org(org_id) as session:
+    async with session_for_org(org_id, EVERYTHING) as session:
         await repo.record(session, destination_id, problem)
         await repo.advance(session, destination_id, run_id, due_in=pause, attempts=attempts)
 
@@ -101,7 +102,7 @@ async def _send(org_id: uuid.UUID, destination: Any, run_id: uuid.UUID, progress
     allowed = get_settings().result_export_allow_private_addresses
     while True:
         through: datetime = min(after + SLICE, until)
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             rows = await repo.windows(session, run_id, after=after, through=through)
             only_controllers = await repo.reports_only_controllers(session, run_id)
         # Decoding sketches is arithmetic, and enough of it to be noticed.
@@ -113,7 +114,7 @@ async def _send(org_id: uuid.UUID, destination: Any, run_id: uuid.UUID, progress
         if lines:
             await influx.send(destination.url, token, lines, allow_private=allowed)
         done = through >= until
-        async with session_for_org(org_id) as session:
+        async with session_for_org(org_id, EVERYTHING) as session:
             if lines:
                 await repo.record(session, destination.id, None)
             await repo.advance(

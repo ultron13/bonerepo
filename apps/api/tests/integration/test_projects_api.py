@@ -5,6 +5,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 
 pytestmark = pytest.mark.integration
@@ -92,7 +93,7 @@ def test_a_viewer_may_read_but_not_write(
 
 async def test_creating_a_project_writes_an_audit_row(admin_client: httpx.Client) -> None:
     created = _create(admin_client, _unique_key())
-    async with session_for_org(_organization(admin_client)) as session:
+    async with session_for_org(_organization(admin_client), EVERYTHING) as session:
         rows: int = await session.scalar(
             sa.text(
                 "SELECT count(*) FROM audit_logs "

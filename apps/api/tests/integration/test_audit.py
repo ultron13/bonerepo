@@ -5,6 +5,7 @@ import uuid
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
@@ -19,7 +20,7 @@ def _principal() -> AccessClaims:
 
 
 async def _count(action: str, entity_id: uuid.UUID) -> int:
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         count: int = await session.scalar(
             sa.text(
                 "SELECT count(*) FROM audit_logs WHERE action = :action AND entity_id = :entity"
@@ -31,7 +32,7 @@ async def _count(action: str, entity_id: uuid.UUID) -> int:
 
 async def test_a_recorded_action_is_readable_after_commit() -> None:
     entity = uuid.uuid4()
-    async with session_for_org(ORG) as session:
+    async with session_for_org(ORG, EVERYTHING) as session:
         await audit.record(
             session,
             principal=_principal(),
@@ -47,7 +48,7 @@ async def test_a_recorded_action_is_readable_after_commit() -> None:
 async def test_a_rolled_back_change_leaves_no_audit_row() -> None:
     entity = uuid.uuid4()
     with pytest.raises(RuntimeError):
-        async with session_for_org(ORG) as session:
+        async with session_for_org(ORG, EVERYTHING) as session:
             await audit.record(
                 session,
                 principal=_principal(),

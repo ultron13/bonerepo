@@ -23,7 +23,10 @@ from plimsoll_api.db.base import Base
 
 class Project(Base):
     __tablename__ = "projects"
-    __table_args__ = (UniqueConstraint("organization_id", "project_key"),)
+    __table_args__ = (
+        UniqueConstraint("organization_id", "project_key"),
+        UniqueConstraint("organization_id", "id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         PgUUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -36,6 +39,8 @@ class Project(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     environment: Mapped[str | None] = mapped_column(String(50), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, server_default="ACTIVE")
+    # ORGANIZATION: whoever has a role in it. MEMBERS: those and nobody else.
+    access: Mapped[str] = mapped_column(String(20), nullable=False, server_default="ORGANIZATION")
     tags: Mapped[list[str]] = mapped_column(
         ARRAY(Text), nullable=False, server_default=text("'{}'")
     )
@@ -65,6 +70,7 @@ class ProjectMember(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+    organization_id: Mapped[uuid.UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
     role: Mapped[str] = mapped_column(String(50), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

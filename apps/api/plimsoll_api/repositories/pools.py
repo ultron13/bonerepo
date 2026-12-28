@@ -15,6 +15,8 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.db.session import whole_organization
+
 _SELECT = (
     "SELECT id, name, runtime, config, region, max_generators, max_vus_per_generator, "
     "       supported_engines, status, created_at "
@@ -136,26 +138,28 @@ async def capacity(session: AsyncSession, pool_id: uuid.UUID) -> int | None:
 
 async def committed_users(session: AsyncSession, pool_id: uuid.UUID) -> int:
     """Virtual users held by generators of runs that have not finished."""
-    value: int | None = await session.scalar(
-        sa.text(
-            "SELECT COALESCE(SUM(rg.assigned_users), 0) FROM run_generators rg "  # noqa: S608
-            "JOIN test_runs r ON r.id = rg.run_id WHERE rg.pool_id = :id " + _UNFINISHED
-        ),
-        {"id": pool_id},
-    )
+    async with whole_organization(session):
+        value: int | None = await session.scalar(
+            sa.text(
+                "SELECT COALESCE(SUM(rg.assigned_users), 0) FROM run_generators rg "  # noqa: S608
+                "JOIN test_runs r ON r.id = rg.run_id WHERE rg.pool_id = :id " + _UNFINISHED
+            ),
+            {"id": pool_id},
+        )
     return value or 0
 
 
 async def committed_generators(session: AsyncSession, pool_id: uuid.UUID) -> int:
     """Generators, not users: ten users on a generator that could hold five
     hundred still occupy all of it."""
-    value: int | None = await session.scalar(
-        sa.text(
-            "SELECT count(*) FROM run_generators rg "  # noqa: S608
-            "JOIN test_runs r ON r.id = rg.run_id WHERE rg.pool_id = :id " + _UNFINISHED
-        ),
-        {"id": pool_id},
-    )
+    async with whole_organization(session):
+        value: int | None = await session.scalar(
+            sa.text(
+                "SELECT count(*) FROM run_generators rg "  # noqa: S608
+                "JOIN test_runs r ON r.id = rg.run_id WHERE rg.pool_id = :id " + _UNFINISHED
+            ),
+            {"id": pool_id},
+        )
     return value or 0
 
 

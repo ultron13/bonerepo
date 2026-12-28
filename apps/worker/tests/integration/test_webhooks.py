@@ -12,6 +12,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.repositories import webhooks as repo
 from plimsoll_api.security.secrets import get_key_provider
@@ -66,7 +67,7 @@ class Feed:
 
     async def happens(self, *names: str) -> None:
         for name in names:
-            async with session_for_org(self.org) as session:
+            async with session_for_org(self.org, EVERYTHING) as session:
                 await outgoing.queue(session, org_id=self.org, event=f"audit.{name}")
 
     async def work(self) -> Any:
@@ -200,7 +201,7 @@ async def test_one_that_stays_away_is_suspended_and_starts_again_when_told(feed:
 
     await feed.happens("while suspended")
     assert feed.waiting() == 0
-    async with session_for_org(feed.org) as session:
+    async with session_for_org(feed.org, EVERYTHING) as session:
         resumed = await repo.resume(session, feed.id)
     assert resumed is not None and resumed.status == "ACTIVE"
     feed.do("UPDATE webhook_subscriptions SET not_before = 'infinity'")
@@ -227,7 +228,7 @@ async def test_a_name_that_points_inside_ends_it_and_one_that_is_lost_does_not(
 
 async def test_what_is_rolled_back_was_never_announced(feed: Feed) -> None:
     with pytest.raises(RuntimeError):
-        async with session_for_org(feed.org) as session:
+        async with session_for_org(feed.org, EVERYTHING) as session:
             await outgoing.queue(session, org_id=feed.org, event="audit.one")
             raise RuntimeError
     assert feed.waiting() == 0
@@ -236,7 +237,7 @@ async def test_what_is_rolled_back_was_never_announced(feed: Feed) -> None:
 async def test_one_that_is_due_is_taken_by_one_worker_for_a_while(feed: Feed) -> None:
     """In a transaction that is never committed, so that no other worker sees it."""
     await feed.happens("one")
-    async with session_for_org(feed.org) as session:
+    async with session_for_org(feed.org, EVERYTHING) as session:
         await repo.resume(session, feed.id)
         first = await repo.claim(session, limit=100, hold_seconds=60)
         second = await repo.claim(session, limit=100, hold_seconds=60)
