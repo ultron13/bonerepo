@@ -205,3 +205,78 @@ def test_a_plan_that_links_out_of_its_repository_is_refused(tmp_path: Path) -> N
     (tmp_path / "repo" / "plan.jmx").symlink_to(outside)
     with pytest.raises(PlanParseError, match="outside"):
         parse_plan_file(tmp_path / "repo" / "plan.jmx", tmp_path / "repo")
+
+
+SHOP = http("shop.example.com")
+AWAY = '<stringProp name="HTTPSampler.domain">victim.example</stringProp>'
+# Each is loaded by JMeter as something that whoever reads it otherwise does not see.
+OTHERWISE = {
+    "a process that calls itself harmless": '<SystemSampler testclass="DebugSampler"/>',
+    "the same with the full name of a class": (
+        '<SystemSampler testclass="org.apache.jmeter.sampler.DebugSampler"/>'
+    ),
+    "a class that overrules the tag": '<DebugSampler class="SystemSampler"/>',
+    "a tree that is an element": '<DebugSampler/><hashTree class="SystemSampler"/>',
+    "a part that is somewhere else": '<HTTPSamplerProxy reference="../DebugSampler"/>',
+    "one that is off and turns itself on": (
+        f'<HTTPSamplerProxy enabled="false">{AWAY}'
+        '<boolProp name="TestElement.enabled">true</boolProp></HTTPSamplerProxy>'
+    ),
+    "the same with a number": (
+        f'<HTTPSamplerProxy enabled="false">{AWAY}'
+        "<doubleProp><name>TestElement.enabled</name><value>1.0</value></doubleProp>"
+        "</HTTPSamplerProxy>"
+    ),
+    "a host that is an element with a name": (
+        '<HTTPSamplerProxy><elementProp name="HTTPSampler.domain" '
+        'elementType="ConfigTestElement" testname="victim.example"/></HTTPSamplerProxy>'
+    ),
+    "a property by its class": (
+        "<HTTPSamplerProxy><org.apache.jmeter.testelement.property.StringProperty "
+        'name="HTTPSampler.domain">victim.example'
+        "</org.apache.jmeter.testelement.property.StringProperty></HTTPSamplerProxy>"
+    ),
+}
+
+
+@pytest.mark.parametrize("element", OTHERWISE.values(), ids=OTHERWISE.keys())
+def test_a_plan_that_jmeter_would_read_otherwise_is_refused(element: str) -> None:
+    with pytest.raises(PlanParseError, match="not written as JMeter writes one"):
+        parse_plan(plan(f"{SHOP}{element}<hashTree/>"))
+
+
+def test_names_and_values_that_are_encoded_are_refused() -> None:
+    with pytest.raises(PlanParseError, match=r"format of 1\.0"):
+        parse_plan(plan(SHOP).replace('version="1.2"', 'version="1.0"'))
+
+
+def test_what_a_listener_saves_has_a_class_and_is_fine() -> None:
+    listener = (
+        '<ResultCollector testclass="ResultCollector" testname="Tree"><objProp>'
+        '<name>saveConfig</name><value class="SampleSaveConfiguration"><time>true</time></value>'
+        "</objProp></ResultCollector><hashTree/>"
+    )
+    assert parse_plan(plan(SHOP + listener)).refused == []
+
+
+def test_an_element_that_was_renamed_is_what_it_is_now() -> None:
+    old = (
+        '<ConfigTestElement guiclass="org.apache.jmeter.protocol.jdbc.config.gui.DbConfigGui" '
+        'testclass="ConfigTestElement" testname="Old"/><hashTree/>'
+    )
+    assert [item.testclass for item in parse_plan(plan(SHOP + old)).risky] == ["JDBCDataSource"]
+
+
+@pytest.mark.parametrize("path", ["${S}", "h${S}", "http${S}", "HTTPS:/${S}"])
+def test_a_path_that_may_become_an_address_has_to_be_known(path: str) -> None:
+    assert path in _hosts(plan(http("shop.example.com", path)))
+
+
+def test_a_path_that_cannot_is_only_a_path() -> None:
+    for path in ("/${S}", "cart/${S}", "help${S}"):
+        assert _hosts(plan(http("shop.example.com", path))) == ["shop.example.com"]
+
+
+def test_a_variable_is_defined_by_an_argument_of_any_type() -> None:
+    body = user_defined(HOST="victim.example").replace('"Argument"', '"HTTPArgument"')
+    assert parse_plan(plan(http("${HOST}"), body)).defined == {"HOST": "victim.example"}

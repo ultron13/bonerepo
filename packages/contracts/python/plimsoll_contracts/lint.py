@@ -16,8 +16,8 @@ from xml.etree.ElementTree import Element
 
 from pydantic import BaseModel
 
-from plimsoll_contracts.elements import HTTP_SAMPLERS, element_name
-from plimsoll_contracts.tree import name_of, props_of
+from plimsoll_contracts.elements import HTTP_SAMPLERS
+from plimsoll_contracts.tree import class_of, name_of, props_of
 
 NAMED = 3
 LONGEST = 80
@@ -44,10 +44,6 @@ class _Placed:
         return name_of(self.element) or self.kind
 
 
-def _kind(element: Element) -> str:
-    return element_name(element.get("testclass", element.tag))
-
-
 def _placed(tree: Element, group: int | None = None) -> Iterator[_Placed]:
     """What JMeter would run, with the thread group around it."""
     inside, skip = group, False
@@ -60,7 +56,7 @@ def _placed(tree: Element, group: int | None = None) -> Iterator[_Placed]:
         skip = child.get("enabled") == "false"
         if skip:
             continue
-        kind = _kind(child)
+        kind = class_of(child)
         inside = id(child) if kind.endswith("ThreadGroup") else group
         yield _Placed(child, kind, inside)
 
@@ -161,7 +157,7 @@ def _counting(tree: Element, counting: list[str], *, paused: bool = False) -> tu
 
     Whether anything under here asks, and whether anything waits. Each element is looked at
     once, however deep: the plan is a stranger's."""
-    level = [(_Placed(element, _kind(element), None), under) for element, under in _runs(tree)]
+    level = [(_Placed(element, class_of(element), None), under) for element, under in _runs(tree)]
     paused = paused or any(item.kind.endswith("Timer") for item, _ in level)
     asks = waits = False
     for item, under in level:

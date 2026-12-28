@@ -95,6 +95,9 @@ that lets humans and policy act *before* execution:
   are **refused** by preflight and again by the generator, unless an administrator
   has permitted that element by name. Who permitted what is in the audit log.
   `plimsoll_contracts/elements.py` is the list.
+- A plan that is **not written as JMeter writes one** is refused by both. JMeter's loader
+  takes more than its saver writes, and then a plan can be one thing to it and another to
+  whoever checks it. `not_as_saved` in `plimsoll_contracts/tree.py` says what that is.
 - Analysis is defence-in-depth, not the boundary. A plan that passes it still
   runs as hostile input inside an isolated generator.
 
