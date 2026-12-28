@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plimsoll_api.repositories import identity_providers as repo
 from plimsoll_api.repositories import users_admin
 from plimsoll_api.security.oidc import Identity, OidcError
+from plimsoll_api.security.roles import GUEST
 
 ADMIN = "ORG_ADMIN"
 VIEWER = "VIEWER"
@@ -91,6 +92,11 @@ async def sign_in(
 
     if existing.status != "ACTIVE":
         raise OidcError("This account is not active.")
+
+    if existing.org_role == GUEST and role == VIEWER:
+        # Not in the administrators' group, which says nothing of what a guest may see. A
+        # viewer sees every open project.
+        return uuid.UUID(str(existing.id)), GUEST
 
     if existing.org_role != role:
         # Demotion is refused only when it would leave nobody in charge. The

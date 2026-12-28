@@ -27,7 +27,8 @@ from plimsoll_api.repositories import projects as projects_repo
 from plimsoll_api.repositories import schedules as repo
 from plimsoll_api.repositories import users_admin
 from plimsoll_api.routers.notifications import target_of
-from plimsoll_api.security.permissions import Permission, held_by
+from plimsoll_api.security.permissions import Permission, permissions_in
+from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import starting
 from plimsoll_api.services.runs import Scheduled
@@ -102,13 +103,15 @@ async def start_one(org_id: uuid.UUID, schedule_id: uuid.UUID) -> None:
         organization_id=org_id,
         role=person.org_role if person is not None and person.status == "ACTIVE" else "",
     )
-    if Permission.TEST_EXECUTE not in held_by(principal):
+    async with session_for(principal) as session:
+        held = await permissions_in(session, principal, "project_id", row.project_id)
+    if held is None or Permission.TEST_EXECUTE not in held:
         await _switch_off(
             org_id,
             row,
             due,
-            f"{row.runs_as_email}, whose schedule this is, can no longer run tests. "
-            "Somebody who can may turn it on again.",
+            f"{row.runs_as_email}, whose schedule this is, can no longer run tests in this "
+            "project. Somebody who can may turn it on again.",
         )
         return
     try:

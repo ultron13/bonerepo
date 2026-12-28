@@ -1,6 +1,6 @@
 """A closed project, asked for by everybody and in every way there is.
 
-Nothing closes a project through the API yet, so these tests do it as the schema's owner.
+What the database holds, whoever asks. What each role may do is in test_project_members.py.
 """
 
 import asyncio
@@ -32,7 +32,7 @@ OWNER_URL = os.environ.get(
     "PLIMSOLL_TEST_MIGRATION_URL",
     "postgresql+psycopg://plimsoll_owner:plimsoll_owner_dev@localhost:5432/plimsoll",
 )
-GUARDED = {"project_id", "test_id", "run_id", "schedule_id", "repo_id"}
+GUARDED = {"project_id", "test_id", "run_id", "schedule_id", "repo_id", "version_id"}
 
 
 def _as_owner(for_org: str, statement: str, **values: Any) -> None:
@@ -73,20 +73,34 @@ class Closed:
         return {*self.ids.values(), self.key}
 
 
-@pytest.fixture(scope="module")
-def closed() -> Iterator[Closed]:
-    admin = _signed_in(**ADMIN)
-    org = str(admin.get("/api/v1/auth/me").json()["organizationId"])
+def _a_project_with_everything(admin: httpx.Client) -> dict[str, str]:
+    """One of each thing that a route's address can name."""
     test_id = _short_test(admin, seconds=5)
     test = admin.get(f"/api/v1/tests/{test_id}").json()
     project_id = test["projectId"]
     pinned = f"/api/v1/script-repos/{test['plans'][0]['scriptRepoId']}/versions"
-    assert admin.post(pinned, json={"ref": "main"}).status_code == 201
+    version = admin.post(pinned, json={"ref": "main"})
+    assert version.status_code == 201, version.text
     run_id = str(admin.post(f"/api/v1/tests/{test_id}/runs").json()["id"])
     _await_status(admin, run_id, TERMINAL, timeout=300)
     schedule = admin.post(f"/api/v1/tests/{test_id}/schedules", json={"cron": "0 3 1 1 *"})
     assert schedule.status_code == 201, schedule.text
+    return {
+        "project_id": project_id,
+        "test_id": test_id,
+        "run_id": run_id,
+        "schedule_id": str(schedule.json()["id"]),
+        "repo_id": str(test["plans"][0]["scriptRepoId"]),
+        "version_id": str(version.json()["id"]),
+    }
 
+
+@pytest.fixture(scope="module")
+def closed() -> Iterator[Closed]:
+    admin = _signed_in(**ADMIN)
+    org = str(admin.get("/api/v1/auth/me").json()["organizationId"])
+    ids = _a_project_with_everything(admin)
+    project_id = ids["project_id"]
     people = []
     for _ in range(2):
         email = f"reach-{uuid.uuid4().hex[:8]}@example.com"
@@ -96,13 +110,6 @@ def closed() -> Iterator[Closed]:
         ).json()
         people.append((invited["id"], _signed_in(email, invited["temporaryPassword"])))
     (_, outsider), (member_id, member) = people
-    ids = {
-        "project_id": project_id,
-        "test_id": test_id,
-        "run_id": run_id,
-        "schedule_id": str(schedule.json()["id"]),
-        "repo_id": test["plans"][0]["scriptRepoId"],
-    }
     key = admin.get(f"/api/v1/projects/{project_id}").json()["projectKey"]
     _as_owner(
         org,
@@ -120,7 +127,7 @@ def closed() -> Iterator[Closed]:
             key=key,
             outsider=outsider,
             member=member,
-            **ids,
+            **{name: value for name, value in ids.items() if name != "version_id"},
             member_id=member_id,
             ids=ids,
         )

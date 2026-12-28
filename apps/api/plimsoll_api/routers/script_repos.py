@@ -62,7 +62,7 @@ def _response(row: Any) -> ScriptRepoResponse:
     "/api/v1/projects/{project_id}/script-repos",
     response_model=ScriptRepoResponse,
     status_code=201,
-    dependencies=[Depends(requires(Permission.SCRIPT_WRITE))],
+    dependencies=[Depends(requires(Permission.SCRIPT_WRITE, of="project_id"))],
 )
 async def create_script_repo(
     project_id: uuid.UUID,
@@ -76,7 +76,7 @@ async def create_script_repo(
 @router.get(
     "/api/v1/projects/{project_id}/script-repos",
     response_model=Page[ScriptRepoResponse],
-    dependencies=[Depends(requires(Permission.SCRIPT_READ))],
+    dependencies=[Depends(requires(Permission.SCRIPT_READ, of="project_id"))],
 )
 async def list_script_repos(
     project_id: uuid.UUID,
@@ -94,7 +94,7 @@ async def list_script_repos(
 @router.get(
     "/api/v1/script-repos/{repo_id}",
     response_model=ScriptRepoResponse,
-    dependencies=[Depends(requires(Permission.SCRIPT_READ))],
+    dependencies=[Depends(requires(Permission.SCRIPT_READ, of="repo_id"))],
 )
 async def get_script_repo(repo_id: uuid.UUID, session: TenantSession) -> ScriptRepoResponse:
     return _response(await service.require(session, repo_id))
@@ -103,7 +103,7 @@ async def get_script_repo(repo_id: uuid.UUID, session: TenantSession) -> ScriptR
 @router.patch(
     "/api/v1/script-repos/{repo_id}",
     response_model=ScriptRepoResponse,
-    dependencies=[Depends(requires(Permission.SCRIPT_WRITE))],
+    dependencies=[Depends(requires(Permission.SCRIPT_WRITE, of="repo_id"))],
 )
 async def update_script_repo(
     repo_id: uuid.UUID,
@@ -117,7 +117,7 @@ async def update_script_repo(
 @router.delete(
     "/api/v1/script-repos/{repo_id}",
     status_code=204,
-    dependencies=[Depends(requires(Permission.SCRIPT_WRITE))],
+    dependencies=[Depends(requires(Permission.SCRIPT_WRITE, of="repo_id"))],
 )
 async def delete_script_repo(
     repo_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
@@ -129,7 +129,7 @@ async def delete_script_repo(
 @router.post(
     "/api/v1/script-repos/{repo_id}/verify",
     response_model=VerifyReport,
-    dependencies=[Depends(requires(Permission.SCRIPT_WRITE))],
+    dependencies=[Depends(requires(Permission.SCRIPT_WRITE, of="repo_id"))],
 )
 async def verify_script_repo(repo_id: uuid.UUID, principal: CurrentPrincipal) -> VerifyReport:
     """Requires SCRIPT_WRITE rather than a read permission: it makes the
@@ -180,7 +180,7 @@ def _version_response(row: Any) -> ScriptVersionResponse:
 @router.post(
     "/api/v1/script-repos/{repo_id}/versions",
     response_model=ScriptVersionResponse,
-    dependencies=[Depends(requires(Permission.SCRIPT_WRITE))],
+    dependencies=[Depends(requires(Permission.SCRIPT_WRITE, of="repo_id"))],
 )
 async def pin_version(
     repo_id: uuid.UUID,
@@ -227,7 +227,7 @@ async def pin_version(
 @router.get(
     "/api/v1/script-repos/{repo_id}/versions",
     response_model=Page[ScriptVersionResponse],
-    dependencies=[Depends(requires(Permission.SCRIPT_READ))],
+    dependencies=[Depends(requires(Permission.SCRIPT_READ, of="repo_id"))],
 )
 async def list_versions(
     repo_id: uuid.UUID,
@@ -245,7 +245,7 @@ async def list_versions(
 @router.get(
     "/api/v1/script-versions/{version_id}",
     response_model=ScriptVersionResponse,
-    dependencies=[Depends(requires(Permission.SCRIPT_READ))],
+    dependencies=[Depends(requires(Permission.SCRIPT_READ, of="version_id"))],
 )
 async def get_version(version_id: uuid.UUID, session: TenantSession) -> ScriptVersionResponse:
     row = await versions_repo.get(session, version_id)

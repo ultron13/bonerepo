@@ -9,6 +9,7 @@ import { Comparison } from "@/components/comparison";
 import { CheckFindings } from "@/components/check";
 import { Card, Empty, Field, Status } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useProject } from "@/lib/projects";
 import {
   TERMINAL,
   type Artifact,
@@ -228,6 +229,7 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
     queryKey: ["run", runId, status.data?.status],
     queryFn: () => api.get<Run>(`/api/v1/runs/${runId}`),
   });
+  const project = useProject(run.data?.projectId);
   const metrics = useQuery({
     queryKey: ["metrics", runId, status.data?.status],
     queryFn: () => api.get<RunMetrics>(`/api/v1/runs/${runId}/metrics`),
@@ -265,7 +267,7 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
             {run.data?.check ? "Check" : "Run"} {run.data ? `#${run.data.runNumber}` : ""}
           </h1>
         </div>
-        {running ? (
+        {running && !project.may("test.execute") ? null : running ? (
           <button
             className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
             // A wind-down that hangs still has to have a way out of it.

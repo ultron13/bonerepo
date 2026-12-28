@@ -282,6 +282,10 @@ the group controls promotion and nothing controls demotion. The last active
 administrator is still protected — otherwise a group edit at the provider could
 leave an organisation with nobody able to fix the configuration that caused it.
 
+**A guest stays a guest.** Everybody else who is not in `adminGroup` is made a viewer at each
+sign-in, whatever role they were given here. Give them more in the projects they work on: a
+role in a project is not touched.
+
 Accounts created this way have no password. `password_hash` is NULL, and
 authentication refuses that, so there is no local credential to guess rather
 than an unknown one.
@@ -461,5 +465,5 @@ The worker starts them. There is nothing to set up, and no extra service.
   not. A test meant for the night should not begin in the morning.
 - **The one before has not ended**: it is not started beside it.
 - **Whose it is**: whoever made it, or last turned it on, with what they may do on the
-  day. When they leave, it turns itself off and says so. An API key cannot make one.
+  day, in that project. When they leave or lose it, it turns itself off and says so. An API key cannot make one.
 - **Deleting a test** ends its schedules.

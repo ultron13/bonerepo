@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Form, Input } from "@/components/form";
 import { Card, Empty } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { Page as Paged, Project } from "@/lib/types";
+import type { Me, Page as Paged, Project } from "@/lib/types";
 
 function NewProject() {
   const queries = useQueryClient();
@@ -46,6 +46,11 @@ export default function ProjectsPage() {
     queryFn: () => api.get<Paged<Project>>("/api/v1/projects?limit=100"),
   });
 
+  // A new one is in the organisation, so it goes by the role there.
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/v1/auth/me") });
+  const mayCreate =
+    me.data?.orgRole === "ORG_ADMIN" || me.data?.orgRole === "PERFORMANCE_ENGINEER";
+
   return (
     <main className="space-y-6">
       <div className="flex items-baseline justify-between">
@@ -67,15 +72,26 @@ export default function ProjectsPage() {
                   {project.projectKey}
                 </Link>
                 <span className="ml-3 text-sm text-slate-300">{project.name}</span>
+                {project.access === "MEMBERS" ? (
+                  <span className="ml-3 text-xs text-muted">Members only</span>
+                ) : null}
               </li>
             ))}
           </ul>
         ) : (
-          <Empty>No projects yet. Create one below.</Empty>
+          <Empty>
+            {projects.isError
+              ? projects.error.message
+              : !projects.data
+                ? "Loading…"
+                : mayCreate
+                  ? "No projects yet. Create one below."
+                  : "You are in no project yet. Whoever administers one can add you."}
+          </Empty>
         )}
       </Card>
 
-      <NewProject />
+      {mayCreate ? <NewProject /> : null}
     </main>
   );
 }

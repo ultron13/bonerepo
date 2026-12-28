@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from plimsoll_api.main import create_app
+from tests.integration.test_project_reach import _a_project_with_everything
 
 pytestmark = pytest.mark.integration
 
@@ -49,9 +50,11 @@ def _write_operations() -> list[tuple[str, str]]:
     ]
 
 
-def _concrete(path: str) -> str:
-    """Path parameters get a syntactically valid value; authorisation is
-    checked before the handler runs, so the target need not exist."""
+def _concrete(path: str, ids: dict[str, str]) -> str:
+    """What is in a project is really there: something that is not would be 404 for
+    anybody, and say nothing of the role. The rest needs a valid value and no more."""
+    for name, value in ids.items():
+        path = path.replace(f"{{{name}}}", value)
     while "{" in path:
         start, end = path.index("{"), path.index("}")
         path = path[:start] + PLACEHOLDER + path[end + 1 :]
@@ -70,10 +73,13 @@ def test_the_enumeration_finds_the_write_routes() -> None:
     assert ("put", "/api/v1/target-policy") in operations
 
 
-def test_a_viewer_is_refused_by_every_write(viewer_client: httpx.Client) -> None:
+def test_a_viewer_is_refused_by_every_write(
+    viewer_client: httpx.Client, admin_client: httpx.Client
+) -> None:
+    ids = _a_project_with_everything(admin_client)
     allowed = []
     for method, path in _write_operations():
-        response = viewer_client.request(method.upper(), _concrete(path), json={})
+        response = viewer_client.request(method.upper(), _concrete(path, ids), json={})
         if response.status_code != 403:
             allowed.append(f"{method.upper()} {path} -> {response.status_code}")
     assert allowed == [], f"writes a VIEWER was not refused: {allowed}"

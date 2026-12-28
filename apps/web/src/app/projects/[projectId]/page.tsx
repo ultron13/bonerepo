@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 
 import { Form, Input, Select } from "@/components/form";
+import { Members } from "@/components/members";
 import { Card, Empty, Status } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useProject } from "@/lib/projects";
 import type {
   Credential,
   GeneratorPool,
@@ -30,7 +32,9 @@ function Reporting({
   repo,
   tokens,
   projectId,
+  mayWrite,
 }: {
+  mayWrite: boolean;
   repo: ScriptRepo;
   tokens: Credential[];
   projectId: string;
@@ -48,15 +52,17 @@ function Reporting({
         Results in GitHub: {on ? (repo.verdictError ? "not arriving" : "on") : "off"}
       </summary>
       <div className="mt-2 max-w-md space-y-2">
-        <Select
-          label={`Token for ${repo.name}`}
-          value={repo.verdictCredentialId ?? ""}
-          onChange={(id) => change.mutate(id)}
-          options={[
-            { value: "", label: "Do not report" },
-            ...tokens.map((item) => ({ value: item.id, label: item.name })),
-          ]}
-        />
+        {mayWrite ? (
+          <Select
+            label={`Token for ${repo.name}`}
+            value={repo.verdictCredentialId ?? ""}
+            onChange={(id) => change.mutate(id)}
+            options={[
+              { value: "", label: "Do not report" },
+              ...tokens.map((item) => ({ value: item.id, label: item.name })),
+            ]}
+          />
+        ) : null}
         <p>
           Shows the result of each run on the commit it tested, and so in its pull request. The
           token needs the right to write commit statuses, and no other. Whoever can read the
@@ -76,7 +82,7 @@ function Reporting({
   );
 }
 
-function Repositories({ projectId }: { projectId: string }) {
+function Repositories({ projectId, mayWrite }: { projectId: string; mayWrite: boolean }) {
   const queries = useQueryClient();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -133,16 +139,19 @@ function Repositories({ projectId }: { projectId: string }) {
                 <Reporting
                   repo={repo}
                   projectId={projectId}
+                  mayWrite={mayWrite}
                   tokens={forGit.filter((item) => item.kind === "GIT_TOKEN")}
                 />
               </div>
-              <button
-                className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
-                onClick={() => verify.mutate(repo.id)}
-                disabled={verify.isPending}
-              >
-                {verify.isPending ? "Verifying…" : "Verify"}
-              </button>
+              {mayWrite ? (
+                <button
+                  className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                  onClick={() => verify.mutate(repo.id)}
+                  disabled={verify.isPending}
+                >
+                  {verify.isPending ? "Verifying…" : "Verify"}
+                </button>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -172,6 +181,7 @@ function Repositories({ projectId }: { projectId: string }) {
         </div>
       ) : null}
 
+      {mayWrite ? (
       <Form submit="Connect repository" onSubmit={() => create.mutateAsync().then(() => undefined)}>
         <Input label="Name" value={name} onChange={setName} placeholder="Checkout plans" />
         <Input
@@ -200,11 +210,20 @@ function Repositories({ projectId }: { projectId: string }) {
           />
         ) : null}
       </Form>
+      ) : null}
     </Card>
   );
 }
 
-function Tests({ projectId }: { projectId: string }) {
+function Tests({
+  projectId,
+  mayWrite,
+  mayRun,
+}: {
+  projectId: string;
+  mayWrite: boolean;
+  mayRun: boolean;
+}) {
   const queries = useQueryClient();
   const router = useRouter();
   const [name, setName] = useState("");
@@ -307,13 +326,15 @@ function Tests({ projectId }: { projectId: string }) {
               >
                 {test.name}
               </Link>
-              <button
-                className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
-                onClick={() => start.mutate(test.id)}
-                disabled={start.isPending}
-              >
-                {start.isPending ? "Starting…" : "Run"}
-              </button>
+              {mayRun ? (
+                <button
+                  className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+                  onClick={() => start.mutate(test.id)}
+                  disabled={start.isPending}
+                >
+                  {start.isPending ? "Starting…" : "Run"}
+                </button>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -334,7 +355,7 @@ function Tests({ projectId }: { projectId: string }) {
         </div>
       ) : null}
 
-      {ready ? (
+      {!mayWrite ? null : ready ? (
         <Form submit="Create test" onSubmit={() => create.mutateAsync().then(() => undefined)}>
           <Input label="Name" value={name} onChange={setName} placeholder="Checkout at 500 users" />
           <div className="grid grid-cols-3 gap-3">
@@ -506,6 +527,7 @@ function LimitsForm({
 
 export default function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params);
+  const project = useProject(projectId);
 
   return (
     <main className="space-y-6">
@@ -513,11 +535,31 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         <Link className="text-sm text-accent hover:underline" href="/projects">
           ← Projects
         </Link>
-        <h1 className="mt-1 text-xl font-semibold text-slate-100">Project</h1>
+        <h1 className="mt-1 text-xl font-semibold text-slate-100">
+          {project.data?.name ?? "Project"}
+          {project.data?.access === "MEMBERS" ? (
+            <span className="ml-3 text-xs font-normal text-muted">Members only</span>
+          ) : null}
+        </h1>
       </div>
-      <Repositories projectId={projectId} />
-      <Tests projectId={projectId} />
-      <Limits projectId={projectId} />
+      {project.isError ? (
+        <Card>
+          <Empty>{project.error.message}</Empty>
+        </Card>
+      ) : !project.data ? (
+        <Empty>Loading…</Empty>
+      ) : (
+        <>
+          <Repositories projectId={projectId} mayWrite={project.may("script.write")} />
+          <Tests
+            projectId={projectId}
+            mayWrite={project.may("test.write")}
+            mayRun={project.may("test.execute")}
+          />
+          <Limits projectId={projectId} />
+          {project.may("project.admin") ? <Members projectId={projectId} /> : null}
+        </>
+      )}
     </main>
   );
 }

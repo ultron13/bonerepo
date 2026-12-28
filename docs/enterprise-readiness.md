@@ -222,8 +222,7 @@ the tenant boundary; a token that can create an empty organisation cannot read
 anybody's data. Unset means refused, verified by unsetting it and watching a
 correct-looking value be turned away with nothing created.
 
-**Still open:** `PROJECT_ADMIN` from the data model, which needs a project to
-be scoped to and no route resolves one yet.
+Roles in a project came after 0.1.6: [access to a project](architecture/08-project-access.md).
 
 ### 7b. Refresh tokens were unreachable from the browser — closed
 
@@ -473,9 +472,7 @@ cluster and completes a load test through it on every change, with a handful of 
 **Nothing here provisions** the cluster, the database, or the object store. The Helm
 chart installs the control plane onto what you have.
 
-**`PROJECT_ADMIN` from the data model does not exist.** Organisation roles run
-from `VIEWER` to `ORG_ADMIN`; project-scoped roles need a project resolved on
-every route, and none does. `SUPER_ADMIN` is deliberately absent: an
+**`SUPER_ADMIN` from the data model does not exist.** It is deliberately absent: an
 instance-wide role would need a path around row-level security, and creating
 organisations is an operator's token instead.
 

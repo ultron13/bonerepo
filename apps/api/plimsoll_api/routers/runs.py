@@ -17,7 +17,7 @@ from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.reporting import report as reporting
 from plimsoll_api.repositories import run_errors as errors_repo
 from plimsoll_api.repositories import runs as repo
-from plimsoll_api.security.permissions import Permission, requires
+from plimsoll_api.security.permissions import ANY_PROJECT, WHAT_THEY_SEE, Permission, requires
 from plimsoll_api.security.reach import session_for
 from plimsoll_api.services import (
     baselines,
@@ -91,7 +91,7 @@ def _response(row: Any) -> RunResponse:
     "/api/v1/tests/{test_id}/runs",
     response_model=RunResponse,
     status_code=201,
-    dependencies=[Depends(requires(Permission.TEST_EXECUTE))],
+    dependencies=[Depends(requires(Permission.TEST_EXECUTE, of="test_id"))],
 )
 async def start_run(
     test_id: uuid.UUID,
@@ -131,7 +131,7 @@ async def start_run(
 @router.get(
     "/api/v1/runs",
     response_model=Page[RunResponse],
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of=WHAT_THEY_SEE))],
 )
 async def list_recent_runs(
     session: TenantSession,
@@ -146,7 +146,7 @@ async def list_recent_runs(
 @router.get(
     "/api/v1/projects/{project_id}/runs",
     response_model=Page[RunResponse],
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="project_id"))],
 )
 async def list_runs(
     project_id: uuid.UUID,
@@ -164,7 +164,7 @@ async def list_runs(
 @router.get(
     "/api/v1/runs/{run_id}",
     response_model=RunResponse,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def get_run(run_id: uuid.UUID, session: TenantSession) -> RunResponse:
     response = _response(await service.require(session, run_id))
@@ -189,7 +189,7 @@ def _health(said: dict[str, Any] | None) -> dict[str, float]:
 @router.get(
     "/api/v1/runs/{run_id}/status",
     response_model=RunStatusResponse,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def get_run_status(run_id: uuid.UUID, session: TenantSession) -> RunStatusResponse:
     row = await service.require(session, run_id)
@@ -217,7 +217,7 @@ async def get_run_status(run_id: uuid.UUID, session: TenantSession) -> RunStatus
 @router.post(
     "/api/v1/runs/{run_id}/stop",
     response_model=RunResponse,
-    dependencies=[Depends(requires(Permission.TEST_EXECUTE))],
+    dependencies=[Depends(requires(Permission.TEST_EXECUTE, of="run_id"))],
 )
 async def stop_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunResponse:
     """Wind the run down: the load stops, and what ran still counts."""
@@ -230,7 +230,7 @@ async def stop_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespons
 @router.post(
     "/api/v1/runs/{run_id}/cancel",
     response_model=RunResponse,
-    dependencies=[Depends(requires(Permission.TEST_EXECUTE))],
+    dependencies=[Depends(requires(Permission.TEST_EXECUTE, of="run_id"))],
 )
 async def cancel_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunResponse:
     """Abandon the run: it ends now, and its result is not a result."""
@@ -243,13 +243,14 @@ async def cancel_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespo
 @router.post(
     "/api/v1/runs/cancel-all",
     response_model=RunsCancelled,
-    dependencies=[Depends(requires(Permission.TEST_EXECUTE))],
+    dependencies=[Depends(requires(Permission.TEST_EXECUTE, of=ANY_PROJECT))],
 )
 async def cancel_every_run(principal: CurrentPrincipal) -> RunsCancelled:
     """For the moment when something is hit that should not be: every run that the caller
-    can see ends now. Whoever may cancel one may cancel them all."""
+    may stop ends now. Whoever may cancel one may cancel them all. It says how many
+    go on, so that nobody thinks that everything stopped."""
     async with session_for(principal) as session:
-        cancelled = await service.cancel_all(session, principal)
+        cancelled, left = await service.cancel_all(session, principal)
     # Each on its own: one that cannot be told must not keep the rest from being.
     # A generator that hears nothing is removed by the worker, which reads the status.
     told = await asyncio.gather(
@@ -261,12 +262,12 @@ async def cancel_every_run(principal: CurrentPrincipal) -> RunsCancelled:
     )
     if failures := sum(isinstance(result, BaseException) for result in told):
         logger.warning("could not tell %d cancelled runs at once", failures)
-    return RunsCancelled(cancelled=cancelled)
+    return RunsCancelled(cancelled=cancelled, left=left)
 
 
 @router.get(
     "/api/v1/runs/{run_id}/artifacts",
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def list_artifacts(run_id: uuid.UUID, session: TenantSession) -> dict[str, Any]:
     """Reading results is a read: TEST_READ is enough."""
@@ -283,7 +284,7 @@ async def list_artifacts(run_id: uuid.UUID, session: TenantSession) -> dict[str,
 
 @router.get(
     "/api/v1/runs/{run_id}/artifacts/{name}",
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def download_artifact(
     run_id: uuid.UUID,
@@ -322,7 +323,7 @@ async def download_artifact(
 @router.get(
     "/api/v1/runs/{run_id}/check",
     response_model=CheckReport,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def check_report(run_id: uuid.UUID, session: TenantSession) -> CheckReport:
     """What one user met on the way through the plan. Written by the generator, so it is
@@ -351,7 +352,7 @@ async def check_report(run_id: uuid.UUID, session: TenantSession) -> CheckReport
 @router.get(
     "/api/v1/runs/{run_id}/metrics",
     response_model=RunMetricsResponse,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def get_run_metrics(run_id: uuid.UUID, session: TenantSession) -> RunMetricsResponse:
     """Per-transaction percentiles, derived once from merged sketches.
@@ -364,7 +365,7 @@ async def get_run_metrics(run_id: uuid.UUID, session: TenantSession) -> RunMetri
 @router.get(
     "/api/v1/runs/{run_id}/timeline",
     response_model=RunTimeline,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def get_run_timeline(
     run_id: uuid.UUID,
@@ -379,7 +380,7 @@ async def get_run_timeline(
 @router.get(
     "/api/v1/runs/{run_id}/comparison",
     response_model=RunComparison | None,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def get_run_comparison(
     run_id: uuid.UUID,
@@ -398,7 +399,7 @@ async def get_run_comparison(
     "/api/v1/runs/{run_id}/report",
     response_class=Response,
     responses={200: {"content": {"text/html": {}, "application/pdf": {}, "text/csv": {}}}},
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def get_run_report(
     run_id: uuid.UUID,
@@ -430,7 +431,7 @@ async def get_run_report(
 @router.get(
     "/api/v1/runs/{run_id}/errors",
     response_model=RunErrorsResponse,
-    dependencies=[Depends(requires(Permission.TEST_READ))],
+    dependencies=[Depends(requires(Permission.TEST_READ, of="run_id"))],
 )
 async def get_run_errors(run_id: uuid.UUID, session: TenantSession) -> RunErrorsResponse:
     """Failures grouped by what they are, most frequent first."""

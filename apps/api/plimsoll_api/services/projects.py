@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.db.session import whole_organization
 from plimsoll_api.errors import PlimsollError
+from plimsoll_api.repositories import members, organizations
 from plimsoll_api.repositories import projects as repo
+from plimsoll_api.security.roles import Permission, held_by, held_everywhere, held_in_project
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import audit
 from plimsoll_contracts.errors import ErrorCode
@@ -22,28 +26,41 @@ async def create(session: AsyncSession, principal: AccessClaims, body: ProjectCr
         raise PlimsollError(
             ErrorCode.PERMISSION_DENIED, "An API key for some projects cannot make another."
         )
+    access = await organizations.new_projects(session)
     try:
-        row = await repo.insert(
-            session,
-            org_id=principal.organization_id,
-            created_by=principal.user_id,
-            name=body.name,
-            project_key=body.project_key,
-            description=body.description,
-            environment=body.environment,
-            tags=body.tags,
-        )
+        # A closed one is nobody's to see until it has a member, and the database refuses a
+        # row that whoever writes it could not read. The next statement makes them one.
+        async with whole_organization(session):
+            row = await repo.insert(
+                session,
+                org_id=principal.organization_id,
+                created_by=principal.user_id,
+                name=body.name,
+                project_key=body.project_key,
+                description=body.description,
+                environment=body.environment,
+                tags=body.tags,
+                access=access,
+            )
     except IntegrityError as exc:
         raise PlimsollError(
             ErrorCode.CONFLICT, f"A project with key {body.project_key} already exists."
         ) from exc
+    if principal.user_id is not None:
+        await members.add(
+            session,
+            org_id=principal.organization_id,
+            project_id=row.id,
+            user_id=principal.user_id,
+            role="PROJECT_ADMIN",
+        )
     await audit.record(
         session,
         principal=principal,
         action="project.created",
         entity_type="project",
         entity_id=row.id,
-        metadata={"projectKey": body.project_key},
+        metadata={"projectKey": body.project_key, "access": access},
     )
     return row
 
@@ -56,6 +73,17 @@ async def require(session: AsyncSession, project_id: uuid.UUID) -> Any:
     if row is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such project.")
     return row
+
+
+async def permissions(
+    session: AsyncSession, principal: AccessClaims, rows: Sequence[Any]
+) -> dict[uuid.UUID, frozenset[Permission]]:
+    """What this principal may do in each of these projects."""
+    held = held_by(principal)
+    if held_everywhere(principal) or principal.user_id is None:
+        return {row.id: held for row in rows}
+    roles = await members.roles_of(session, principal.user_id, [row.id for row in rows])
+    return {row.id: held_in_project(held, row.access, roles.get(row.id)) for row in rows}
 
 
 async def update(

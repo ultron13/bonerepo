@@ -61,6 +61,8 @@ erDiagram
     PERFORMANCE_TESTS ||--o{ SLA_RULES : "is judged by"
     PERFORMANCE_TESTS ||--o{ SCHEDULES : "is started by"
     USERS ||--o{ SCHEDULES : "answers for"
+    PROJECTS ||--o{ PROJECT_MEMBERS : has
+    USERS ||--o{ PROJECT_MEMBERS : "is, with a role"
     PERFORMANCE_TESTS ||--o| BASELINES : "is compared with"
 
     PERFORMANCE_TESTS ||--o{ TEST_RUNS : makes
@@ -120,12 +122,11 @@ CREATE TABLE project_members (
 ```
 
 Roles: `SUPER_ADMIN`, `ORG_ADMIN`, `PROJECT_ADMIN`, `PERFORMANCE_ENGINEER`,
-`TESTER`, `VIEWER`, `SERVICE_ACCOUNT`. How a role in
-a project and one in the organisation go together is in
-[access to a project](08-project-access.md), which is being
-built. The database reads `project_members`; nothing writes it yet.
+`TESTER`, `VIEWER`, `GUEST`, `SERVICE_ACCOUNT`. The first and the last are not in use. How a
+role in a project and one in the organisation go together is in
+[access to a project](08-project-access.md).
 
-Permissions: `project.read|write`, `script.read|write`, `test.read|write|execute|stop`,
+Permissions: `project.read|write|admin`, `script.read|write`, `test.read|write|execute|stop`,
 `results.read`, `reports.create`, `admin.users`, `admin.system`.
 
 ## Projects

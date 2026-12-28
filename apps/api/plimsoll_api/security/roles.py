@@ -14,6 +14,8 @@ from plimsoll_api.security.tokens import AccessClaims
 class Permission(StrEnum):
     PROJECT_READ = "project.read"
     PROJECT_WRITE = "project.write"
+    # Who is in a project, and whether anybody else can see it.
+    PROJECT_ADMIN = "project.admin"
     SCRIPT_READ = "script.read"
     SCRIPT_WRITE = "script.write"
     TEST_READ = "test.read"
@@ -34,11 +36,10 @@ READ_PERMISSIONS = frozenset(
 # edit a threshold can make a failing run pass, which is the one thing a gate
 # must not be able to do -- so TESTER executes and writes nothing.
 #
-# `SUPER_ADMIN`, `PROJECT_ADMIN` and `SERVICE_ACCOUNT` are in the data model
-# and deliberately absent here. The first is an instance-wide role and this
-# map is organisation-wide; the second needs a project to be scoped to, which
-# no route resolves yet; the third is what an API key already is, and its
-# scopes are read instead of a role.
+# `SUPER_ADMIN` and `SERVICE_ACCOUNT` are in the data model and deliberately
+# absent here. The first is an instance-wide role and this map is
+# organisation-wide; the second is what an API key already is, and its scopes
+# are read instead of a role.
 ROLE_PERMISSIONS: dict[str, frozenset[Permission]] = {
     "ORG_ADMIN": frozenset(Permission),
     "PERFORMANCE_ENGINEER": READ_PERMISSIONS
@@ -52,12 +53,39 @@ ROLE_PERMISSIONS: dict[str, frozenset[Permission]] = {
     ),
     "TESTER": READ_PERMISSIONS | frozenset({Permission.TEST_EXECUTE}),
     "VIEWER": READ_PERMISSIONS,
+    # Nothing in the organisation. What they may do is in the projects they are in.
+    "GUEST": frozenset(),
 }
+GUEST = "GUEST"
+
+# The same three as in the organisation, and one that decides who else is there. None
+# holds `admin.system`: targets, ceilings, secrets and keys limit a project or reach
+# further than it.
+PROJECT_ROLE_PERMISSIONS: dict[str, frozenset[Permission]] = {
+    "PROJECT_ADMIN": ROLE_PERMISSIONS["PERFORMANCE_ENGINEER"] | {Permission.PROJECT_ADMIN},
+    **{name: ROLE_PERMISSIONS[name] for name in ("PERFORMANCE_ENGINEER", "TESTER", "VIEWER")},
+}
+OPEN, CLOSED = "ORGANIZATION", "MEMBERS"
 
 
 def permissions_for(role: str) -> frozenset[Permission]:
     """An unrecognised role holds nothing, so a widened enum fails closed."""
     return ROLE_PERMISSIONS.get(role, frozenset())
+
+
+def held_in_project(
+    in_organization: frozenset[Permission], access: str, project_role: str | None
+) -> frozenset[Permission]:
+    """What a person may do in one project. An open one adds what they may do anywhere;
+    a closed one goes by their role there and nothing else."""
+    there = PROJECT_ROLE_PERMISSIONS.get(project_role or "", frozenset())
+    return there | in_organization if access == OPEN else there
+
+
+def held_everywhere(principal: AccessClaims) -> bool:
+    """Whether no project changes what they may do. An administrator holds everything. A
+    key holds its scopes in each project it reaches, and the database decides which."""
+    return principal.scopes is not None or principal.role == "ORG_ADMIN"
 
 
 def held_by(principal: AccessClaims) -> frozenset[Permission]:

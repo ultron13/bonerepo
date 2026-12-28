@@ -33,6 +33,10 @@ export interface Project {
   name: string;
   projectKey: string;
   status: string;
+  /** MEMBERS: its members, and the organisation's administrators. */
+  access: "ORGANIZATION" | "MEMBERS";
+  /** What whoever asks may do in it. The server decides again when they do it. */
+  permissions: Permission[];
 }
 
 export interface SlaRule {
@@ -412,7 +416,44 @@ export interface VerifyReport {
 }
 
 export type OrgRole =
-  "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+  "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
+
+export type ProjectRole = "PROJECT_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+
+export type Permission =
+  | "project.read"
+  | "project.write"
+  | "project.admin"
+  | "script.read"
+  | "script.write"
+  | "test.read"
+  | "test.write"
+  | "test.execute"
+  | "admin.system";
+
+export interface Member {
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  status: "ACTIVE" | "SUSPENDED";
+  createdAt: string;
+}
+
+/** Whether a project is open, and what closing it does. */
+export interface AccessChange {
+  access: Project["access"];
+  /** How many see it only because it is open, and the first of their names. */
+  loses: number;
+  losesNames: string[];
+  schedulesStop: string[];
+  goesOn: {
+    kind: "API_KEY" | "WEBHOOK" | "NOTIFICATION" | "DESTINATION" | "GITHUB";
+    /** Null for a guest, who is not told what else there is. */
+    name: string | null;
+  }[];
+  sharedSecrets: string[];
+}
 
 export interface User {
   id: string;
@@ -484,4 +525,8 @@ export interface ApiKey {
 export interface ApiKeyCreated extends ApiKey {
   /** Returned once, at creation. There is no endpoint that shows it again. */
   secret: string;
+}
+
+export interface OrganizationSettings {
+  newProjects: Project["access"];
 }

@@ -6,6 +6,8 @@ import re
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from plimsoll_contracts.projects import ProjectAccess
+
 # The slug is what somebody types to reach their identity provider, so it has
 # to survive a URL and be readable in one.
 SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -40,3 +42,10 @@ class OrganizationCreated(BaseModel):
     admin_email: str = Field(serialization_alias="adminEmail")
     # Shown once. There is no path that returns it again.
     admin_temporary_password: str = Field(serialization_alias="adminTemporaryPassword")
+
+
+class OrganizationSettings(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True, extra="forbid")
+
+    # Who sees a project when it is made. Those that are here already stay as they are.
+    new_projects: ProjectAccess = Field(alias="newProjects")

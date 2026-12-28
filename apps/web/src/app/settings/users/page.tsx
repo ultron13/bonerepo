@@ -7,9 +7,14 @@ import { useState } from "react";
 import { Form, Input, Select } from "@/components/form";
 import { Card, Empty, Status } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { OrgRole, Page as Paged, User, UserInvited } from "@/lib/types";
+import type { OrganizationSettings, OrgRole, Page as Paged, User, UserInvited } from "@/lib/types";
 
 const ROLES: { value: OrgRole; label: string; short: string }[] = [
+  {
+    value: "GUEST",
+    short: "Guest",
+    label: "Guest — sees only the projects they are added to",
+  },
   {
     value: "VIEWER",
     short: "Viewer",
@@ -55,6 +60,35 @@ function Invited({
         Dismiss
       </button>
     </div>
+  );
+}
+
+/** For the ones to come. Each that is here is opened or closed on its own page. */
+function NewProjects() {
+  const queries = useQueryClient();
+  const settings = useQuery({
+    queryKey: ["organization-settings"],
+    queryFn: () => api.get<OrganizationSettings>("/api/v1/organization-settings"),
+  });
+  const save = useMutation({
+    mutationFn: (newProjects: string) =>
+      api.put<OrganizationSettings>("/api/v1/organization-settings", { newProjects }),
+    onSuccess: (now) => queries.setQueryData(["organization-settings"], now),
+  });
+  if (!settings.data) return null;
+  return (
+    <Card title="New projects">
+      <Select
+        label="Who can see a project when it is made"
+        value={settings.data.newProjects}
+        onChange={(value) => save.mutate(value)}
+        options={[
+          { value: "ORGANIZATION", label: "Everybody in the organisation, except guests" },
+          { value: "MEMBERS", label: "Only whoever makes it, until they add others" },
+        ]}
+      />
+      {save.isError ? <p className="mt-3 text-sm text-fail">{save.error.message}</p> : null}
+    </Card>
   );
 }
 
@@ -204,6 +238,7 @@ export default function UsersPage() {
           />
         </Form>
       </Card>
+      <NewProjects />
     </main>
   );
 }

@@ -1,10 +1,9 @@
 # 8. Access to a project
 
 > **Accepted, and being built.** [ADR-0014](../adr/0014-project-roles.md) has the decision.
-> The first two of [four steps](#the-order-of-the-work) are built: the rule in the
-> database, and secrets and API keys for a project.
-> Nothing can close a project yet, so everybody in an organisation still sees all of its
-> projects.
+> The first three of [four steps](#the-order-of-the-work) are built: the rule in the
+> database, secrets and API keys for a project, and members with their roles. Groups from
+> single sign-on are left.
 
 ## What it is for
 
@@ -41,7 +40,12 @@ flowchart TB
     M -->|no| N["404: no such project"]
 ```
 
-- **Whoever makes a project** administers it.
+- **Whoever makes a project** administers it. One that was there before the upgrade has no
+  administrator of its own until the organisation's name one.
+- **Somebody is added by their address**, and has to be in the organisation already. The list
+  of everybody stays with its administrators.
+- **A guest** sees the projects they are in and is told nothing of the others: not what the
+  shared secrets are called, and in what closing does, no names of people, keys or channels.
 - **The last project administrator can leave.** The organisation's administrators can always
   name another.
 - **Closing a project** shows first who will lose sight of it, and what goes on sending its
@@ -71,7 +75,13 @@ its report, a file and the live view all begin with a row that is there or is no
 What somebody may *do* is asked in the API. A route names what it needs and which part of
 its address says where: `requires(Permission.TEST_WRITE, of="test_id")`. A test walks every
 route, and fails for one that names a test, a run, a schedule, a repository or a project and
-does not say so.
+does not say so. A list is for whoever is signed in (`WHAT_THEY_SEE`), and holds what they
+can see. Something that is not of one project and that members need, such as the generator
+pools, asks for a role in any (`ANY_PROJECT`).
+
+It costs one more question to the database for each request of a person. With 1,200 projects,
+reading a test took 15 ms for a viewer and 7 ms for an administrator, whose role is the same
+everywhere and is not asked for.
 
 ### What was tried
 
@@ -127,7 +137,9 @@ and the page says so. A key for a project cannot list, start or stop anything ou
 cannot hold `admin.system`, with which it could make itself a wider one, and cannot make a
 project, which it would not see.
 
-**Single sign-on.** A group can be given a role in a project. As for administrators today,
+**Single sign-on.** Each sign-in makes somebody an administrator or a viewer, by one group.
+A guest stays a guest: a viewer sees every open project, and not being in a group says
+nothing of that. With step 4, a group can be given a role in a project. As for administrators today,
 the group is right in both directions: whoever leaves it loses the role at the next
 sign-in. A role that a person gave by hand is left alone.
 
@@ -140,7 +152,8 @@ sign-in. A role that a person gave by hand is left alone.
   it saw, for as long as no project has been closed.
 - Going back to an older version **opens every closed project**. The way back therefore
   stops while one is closed, and says which. It stops in the same way for a secret or an API
-  key that is for a project, which the version before would give to all.
+  key that is for a project, which the version before would give to all, and while there is
+  a guest, whom it does not know.
 - **During the upgrade** a server of 0.1.6 beside the new ones refuses a key that is for some
   projects, and does not find their secrets. It cannot tell, and would let them into
   everything. Make the first of them when the upgrade is over.
@@ -157,21 +170,21 @@ closed while its secrets are shared would promise what it does not keep.
    project is open, so nothing looks different.
 2. **Secrets and keys for a project.** Built. What was stored before is for every project,
    and stays so.
-3. **Members.** The four roles, guests, closing a project, and the pages for it.
+3. **Members.** Built. The four roles, guests, closing a project, and the pages for it.
 4. **Groups from single sign-on.** This one can come a release later.
 
 ## Done means
 
-- [ ] For **every** route that names a test, a run, a schedule, a repository or a project,
+- [x] For **every** route that names a test, a run, a schedule, a repository or a project,
   somebody without access gets 404, and a member with too little a role gets 403
-- [ ] No list, count, search or error names anything of a project that cannot be seen
-- [ ] Two people who ask for the last place in a pool, one from a closed project: one gets it
-- [ ] Somebody who is removed gets 404 at the next request, and the live view closes within
+- [x] No list, count, search or error names anything of a project that cannot be seen
+- [x] Two people who ask for the last place in a pool, one from a closed project: one gets it
+- [x] Somebody who is removed gets 404 at the next request, and the live view closes within
   five seconds
 - [x] A plan cannot use another project's secret, by name or by id
-- [ ] A session that does not say for whom it is sees no closed project
-- [ ] A database of 0.1.6 upgraded: every user reaches exactly what they reached before
-- [ ] The newest runs take under 50 ms with 1,000 projects and 200,000 runs, for anybody
+- [x] A session that does not say for whom it is sees no closed project
+- [x] A database of 0.1.6 upgraded: every user reaches exactly what they reached before
+- [x] The newest runs take under 50 ms with 1,000 projects and 200,000 runs, for anybody
 
 ## Not in this
 

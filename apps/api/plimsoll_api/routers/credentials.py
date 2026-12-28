@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, Query, Response
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.repositories import credentials as repo
-from plimsoll_api.security.permissions import Permission, requires
+from plimsoll_api.security.permissions import ANY_PROJECT, Permission, requires
+from plimsoll_api.security.roles import GUEST
 from plimsoll_api.services import credentials as service
 from plimsoll_api.services import projects
 from plimsoll_contracts.credentials import CredentialCreate, CredentialResponse
@@ -42,20 +43,26 @@ async def create_credential(
 @router.get(
     "",
     response_model=Page[CredentialResponse],
-    dependencies=[Depends(requires(Permission.SCRIPT_READ))],
+    dependencies=[Depends(requires(Permission.SCRIPT_READ, of=ANY_PROJECT))],
 )
 async def list_credentials(
+    principal: CurrentPrincipal,
     session: TenantSession,
     limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
     cursor: str | None = None,
     project_id: Annotated[uuid.UUID | None, Query(alias="projectId")] = None,
 ) -> Page[CredentialResponse]:
     """Those of projects that the caller can see, and the shared ones. With `projectId`,
-    the ones that this project can use."""
+    the ones that this project can use. A guest is not told what the shared ones are
+    called: that is about other projects."""
     if project_id is not None:
         await projects.require(session, project_id)
     rows = await repo.list_page(
-        session, limit=limit + 1, after=position_from(cursor), usable_in=project_id
+        session,
+        limit=limit + 1,
+        after=position_from(cursor),
+        usable_in=project_id,
+        shared=principal.role != GUEST,
     )
     return page_of(rows, limit, _response)
 

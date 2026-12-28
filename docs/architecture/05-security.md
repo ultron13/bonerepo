@@ -78,7 +78,8 @@ over everything together.
   figures.
 - **A new project** can reach all that the organisation permits. Turn on "nothing until it
   is given targets" where that would be a way round the limits of another.
-- **Stop every run** is one request, `POST /runs/cancel-all`, for whoever may run tests.
+- **Stop every run** is one request, `POST /runs/cancel-all`. It stops what whoever asks may stop, and
+  says how many go on.
 - Users are not requests. A plan without pauses sends as many as it can.
 
 ## Plan static analysis
@@ -105,6 +106,12 @@ that lets humans and policy act *before* execution:
 | CI and automation | API keys, `plim_live_*` / `plim_test_*` |
 | Generator agents | Short-lived, run-scoped token, single run, expires with it |
 | Enterprise | OIDC (v0.3); SAML and LDAP (v1.0) |
+
+**Roles** are in the organisation (administrator, performance engineer, tester, viewer, and
+guest, who holds nothing) and in a project (project administrator, engineer, tester, viewer).
+In an open project the two add up. In a closed one only the role in the project counts, but
+for the organisation's administrators. [Access to a project](08-project-access.md) has the
+table.
 
 Passwords use **Argon2id**. API keys are stored as SHA-256 hashes and displayed
 once; a leaked key is revoked, never recovered. Refresh tokens rotate on use, and

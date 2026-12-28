@@ -46,6 +46,8 @@ TERMINAL_GENERATOR_STATUSES = frozenset(
 class RunsCancelled(BaseModel):
     # Those this request ended. None the second time it is asked.
     cancelled: list[uuid.UUID]
+    # How many of the organisation go on, because whoever asked may not stop them.
+    left: int = 0
 
 
 class GeneratorView(BaseModel):

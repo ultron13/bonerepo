@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.repositories import pools as repo
-from plimsoll_api.security.permissions import Permission, requires
+from plimsoll_api.security.permissions import ANY_PROJECT, Permission, requires
 from plimsoll_api.services import pools as service
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 from plimsoll_contracts.pools import PoolCreate, PoolResponse, PoolUpdate, ProbeResult
@@ -45,7 +45,9 @@ async def create_pool(
 
 
 @router.get(
-    "", response_model=Page[PoolResponse], dependencies=[Depends(requires(Permission.PROJECT_READ))]
+    "",
+    response_model=Page[PoolResponse],
+    dependencies=[Depends(requires(Permission.PROJECT_READ, of=ANY_PROJECT))],
 )
 async def list_pools(
     session: TenantSession,
@@ -59,7 +61,7 @@ async def list_pools(
 @router.get(
     "/{pool_id}",
     response_model=PoolResponse,
-    dependencies=[Depends(requires(Permission.PROJECT_READ))],
+    dependencies=[Depends(requires(Permission.PROJECT_READ, of=ANY_PROJECT))],
 )
 async def get_pool(pool_id: uuid.UUID, session: TenantSession) -> PoolResponse:
     return _response(await service.require(session, pool_id))

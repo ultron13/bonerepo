@@ -170,7 +170,7 @@ def test_one_request_ends_every_run_and_can_be_repeated(
     assert set(started) <= set(ended.json()["cancelled"])
     for run_id in started:
         assert admin_client.get(f"/api/v1/runs/{run_id}").json()["status"] == "CANCELLED"
-    assert admin_client.post("/api/v1/runs/cancel-all").json() == {"cancelled": []}
+    assert admin_client.post("/api/v1/runs/cancel-all").json() == {"cancelled": [], "left": 0}
 
 
 def test_who_is_limited_cannot_lift_it(
