@@ -21,6 +21,8 @@ class Outcome(Enum):
     # Ended by force when it should have been over, with users who still waited for an
     # answer. Everything that was answered is in its results.
     UNANSWERED = auto()
+    # It had written nearly as much as it may.
+    FULL = auto()
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,8 @@ class ExecutionContext:
     duration_seconds: int
     # Load as a rate. Then `threads` is the most who may be under way at once.
     arrivals: tuple[Stage, ...] = ()
+    # How much may be on the disk before it is stopped. None is no limit.
+    most_on_disk: int | None = None
     # Resolved values, held in memory only. They are not in `command`, which a
     # process list shows and an engine may log: see `private_input`.
     variables: dict[str, str] = field(default_factory=dict)

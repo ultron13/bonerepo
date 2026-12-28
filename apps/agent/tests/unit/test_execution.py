@@ -192,3 +192,18 @@ async def test_a_number_of_users_is_the_plans_to_keep(
     _write(engine, "sleep 0.2")
     outcome = await execute(_context(tmp_path), asyncio.Event(), lambda: 1000)
     assert outcome is Outcome.COMPLETED
+
+
+async def test_one_that_fills_the_disk_is_stopped_and_keeps_its_results(
+    engine: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(execution, "DISK_SECONDS", 0.05)
+    monkeypatch.setattr(execution, "WRITTEN_TO", tmp_path)
+    _write(engine, f"head -c 300000 /dev/zero > {tmp_path}/out/results.jtl; sleep 9")
+    context = replace(_context(tmp_path), most_on_disk=200_000)
+    async with asyncio.timeout(5):
+        assert await execute(context, asyncio.Event()) is Outcome.FULL
+    assert (tmp_path / "out" / "results.jtl").stat().st_size == 300_000
+    _write(engine, "sleep 0.3")
+    context = replace(context, most_on_disk=2_000_000)
+    assert await execute(context, asyncio.Event()) is Outcome.COMPLETED

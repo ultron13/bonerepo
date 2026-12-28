@@ -5,7 +5,7 @@ import binascii
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEVELOPMENT = "development"
@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     # allow. Off lets a run's generators connect anywhere, for a machine whose Docker
     # cannot apply the limits. Refused outside development.
     generator_network_limits: bool = True
+
+    # What one generator may write before it is ended: its results, its log and whatever a
+    # plan saves. In megabytes or gigabytes, as 500m or 10g.
+    generator_disk_limit: str = Field(default="10g", pattern=r"^[1-9][0-9]{0,6}[mMgG]$")
 
     # The mail server that notifications go through. None, and email is refused.
     smtp_host: str = ""

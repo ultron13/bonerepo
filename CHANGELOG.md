@@ -13,6 +13,11 @@ version may change an interface.
   edited by hand could be one thing to JMeter and another to the checks before a run. Such a
   plan is refused now, and the reason names the element. Whatever JMeter saved is fine; if
   yours is refused, open it in JMeter and save it again.
+- **A generator can no longer fill the disk of its machine.** It may write 10 GB: its results,
+  its log and whatever a plan saves. One that comes near is stopped, keeps what it measured
+  and says why; one that goes past it is ended, alone. Before, it took the disk from
+  everything beside it. For very long tests at a high rate, share the load among more
+  generators or raise `PLIMSOLL_GENERATOR_DISK_LIMIT` (`generators.diskLimit` in the chart).
 
 ## 0.1.7 (2026-12-28)
 
