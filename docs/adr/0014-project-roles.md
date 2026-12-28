@@ -1,6 +1,6 @@
 # ADR-0014 — Who may see a project, and what they may do there
 
-**Status:** Proposed · **Date:** 2026-12-28
+**Status:** Accepted · **Date:** 2026-12-28
 
 ## Context
 

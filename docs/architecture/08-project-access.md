@@ -1,8 +1,7 @@
 # 8. Access to a project
 
-> **A design. Nothing here is built yet.** [ADR-0014](../adr/0014-project-roles.md) has the
-> decision and is waiting for the owner. Until then everybody in an organisation sees all of
-> its projects.
+> **A design that is accepted, and not built yet.** [ADR-0014](../adr/0014-project-roles.md)
+> has the decision. Until it is built, everybody in an organisation sees all of its projects.
 
 ## What it is for
 
@@ -168,11 +167,12 @@ Ceilings on user-hours in a month, approval before a run, signing off a result, 
 audit log that a project administrator can read. Each builds on this, and is its own item in
 the [roadmap](../roadmap.md).
 
-## For the owner to decide
+## Decided
 
-| Question | Recommended | Otherwise |
-| --- | --- | --- |
-| What happens to projects on upgrade? | All stay open | All are closed, and somebody has to let people in |
-| How do new projects begin? | Open, with a switch for the organisation | For members only |
-| Can the organisation's administrators see closed projects? | Yes, always | Only after adding themselves, which the audit log shows |
-| Do secrets wait for a later release? | No, the same one | Projects can be closed sooner, and their secrets stay shared |
+By the owner, on 2026-12-28:
+
+- **On upgrade every project stays open.** Closing them would lock people out of their work.
+- **New projects begin open**, with a switch for the organisation.
+- **The organisation's administrators see every project, always.** They could add
+  themselves in any case.
+- **Secrets for a project come in the same release** as closing one, and not later.
