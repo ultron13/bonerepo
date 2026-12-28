@@ -51,7 +51,7 @@ def _context(table: str, row: Any, bound: bool) -> bytes:
         return token_context(row.organization_id, row.id)
     if table == "notification_channels":
         return target_context(row.organization_id, row.id)
-    return credential_context(row.organization_id, row.name) if bound else b""
+    return credential_context(row.organization_id, row.name, row.project_id) if bound else b""
 
 
 async def rotate() -> int:
@@ -77,11 +77,11 @@ async def rotate() -> int:
                 # a role that sees no rows would report that there was nothing to
                 # do, and step three would then lose every secret there is.
                 await session.execute(sa.text(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY"))
-                name = "name" if bound else "NULL"
+                bound_to = "name, project_id" if bound else "NULL AS name, NULL AS project_id"
                 rows = (
                     await session.execute(
                         sa.text(
-                            f"SELECT id, organization_id, {name} AS name, "  # noqa: S608
+                            f"SELECT id, organization_id, {bound_to}, "  # noqa: S608
                             f"{ciphertext_column} AS ciphertext, {reference_column} AS key_ref "
                             f"FROM {table} WHERE {ciphertext_column} IS NOT NULL FOR UPDATE"
                         )

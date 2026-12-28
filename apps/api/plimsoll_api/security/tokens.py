@@ -33,6 +33,8 @@ class AccessClaims:
     role: str
     api_key_id: uuid.UUID | None = None
     scopes: frozenset[str] | None = None
+    # A key that is for some projects. Which ones, the database knows.
+    for_projects: bool = False
 
 
 def issue_access_token(user_id: uuid.UUID, org_id: uuid.UUID, role: str) -> str:

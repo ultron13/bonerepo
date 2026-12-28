@@ -17,6 +17,11 @@ UPDATABLE = {"name", "description", "environment", "tags"}
 
 
 async def create(session: AsyncSession, principal: AccessClaims, body: ProjectCreate) -> Any:
+    if principal.for_projects:
+        # It would make a project that it cannot see.
+        raise PlimsollError(
+            ErrorCode.PERMISSION_DENIED, "An API key for some projects cannot make another."
+        )
     try:
         row = await repo.insert(
             session,

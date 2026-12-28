@@ -68,6 +68,7 @@ async def _principal_for_key(presented: str) -> AccessClaims:
         role="API_KEY",
         api_key_id=found.id,
         scopes=frozenset(found.scopes),
+        for_projects=found.for_projects,
     )
 
 

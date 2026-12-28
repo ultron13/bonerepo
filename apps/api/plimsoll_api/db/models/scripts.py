@@ -25,7 +25,11 @@ class Credential(Base):
     """Encrypted at rest and never returned by the API, only referenced by ID."""
 
     __tablename__ = "credentials"
-    __table_args__ = (UniqueConstraint("organization_id", "name"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "project_id", "name", postgresql_nulls_not_distinct=True
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         PgUUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -33,6 +37,8 @@ class Credential(Base):
     organization_id: Mapped[uuid.UUID] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("organizations.id"), nullable=False
     )
+    # The one project that may use it. Null is every project.
+    project_id: Mapped[uuid.UUID | None] = mapped_column(PgUUID(as_uuid=True), nullable=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     # GIT_SSH_KEY | GIT_TOKEN | GITHUB_APP | VARIABLE | KUBECONFIG
     kind: Mapped[str] = mapped_column(String(50), nullable=False)

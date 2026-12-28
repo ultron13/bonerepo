@@ -159,7 +159,7 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                 # Decrypted here and held only as long as the frame takes to
                 # send. The agent keeps them in memory and never writes them.
                 async with session_for_org(claims.organization_id, EVERYTHING) as session:
-                    stored = await credentials.variables(session)
+                    stored = await credentials.variables(session, run.project_id)
                 # Only what this plan reads. Runs created before that was recorded
                 # still get everything.
                 wanted = plan.get("variables")

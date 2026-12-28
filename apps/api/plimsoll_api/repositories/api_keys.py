@@ -9,7 +9,10 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-_COLUMNS = "id, name, prefix, scopes, last_used_at, expires_at, revoked_at, created_by, created_at "
+_COLUMNS = (
+    "id, name, prefix, scopes, project_ids, last_used_at, expires_at, revoked_at, created_by, "
+    "created_at "
+)
 
 
 async def insert(
@@ -20,6 +23,7 @@ async def insert(
     key_hash: str,
     prefix: str,
     scopes: list[str],
+    project_ids: list[uuid.UUID] | None,
     expires_at: datetime | None,
     created_by: uuid.UUID | None,
 ) -> sa.Row[Any]:
@@ -27,8 +31,9 @@ async def insert(
         await session.execute(
             sa.text(
                 "INSERT INTO api_keys "
-                "(id, organization_id, name, key_hash, prefix, scopes, expires_at, created_by) "
-                "VALUES (:id, :org, :name, :hash, :prefix, :scopes, :expires, :by) "
+                "(id, organization_id, name, key_hash, prefix, scopes, project_ids, "
+                " expires_at, created_by) "
+                "VALUES (:id, :org, :name, :hash, :prefix, :scopes, :projects, :expires, :by) "
                 "RETURNING " + _COLUMNS
             ),
             {
@@ -38,6 +43,7 @@ async def insert(
                 "hash": key_hash,
                 "prefix": prefix,
                 "scopes": scopes,
+                "projects": project_ids,
                 "expires": expires_at,
                 "by": created_by,
             },
@@ -56,7 +62,9 @@ async def find_usable(session: AsyncSession, key_hash: str) -> sa.Row[Any] | Non
     """
     return (
         await session.execute(
-            sa.text("SELECT id, organization_id, scopes FROM auth_api_key(:hash)"),
+            sa.text(
+                "SELECT id, organization_id, scopes, for_projects FROM auth_find_api_key(:hash)"
+            ),
             {"hash": key_hash},
         )
     ).first()

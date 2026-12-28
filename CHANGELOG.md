@@ -7,6 +7,15 @@ version may change an interface.
 
 ## Unreleased
 
+### Added
+
+- **A secret for one project.** No plan or repository of another project can use it, and a plan
+  finds its own project's before a shared one of the same name.
+- **An API key for some projects**, which sees, starts and stops nothing else.
+
+What is stored already is for every project, and stays so. Going back to 0.1.6 is refused
+while there is a secret or a key for a project, because 0.1.6 would give it to all.
+
 ### Changed
 
 - The database can now keep a project to its members. Nothing closes one yet, so everybody

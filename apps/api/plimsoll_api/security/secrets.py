@@ -34,10 +34,15 @@ class KeyProvider(Protocol):
     def decrypt(self, ciphertext: bytes, key_ref: str, context: bytes = b"") -> bytes: ...
 
 
-def credential_context(organization_id: uuid.UUID, name: str) -> bytes:
-    """What a ciphertext is bound to. Moved to another organisation's row, or
-    renamed, it no longer decrypts."""
-    return f"credential:{organization_id}:{name}".encode()
+def credential_context(
+    organization_id: uuid.UUID, name: str, project_id: uuid.UUID | None = None
+) -> bytes:
+    """What a ciphertext is bound to. Moved to another organisation's row or another
+    project's, shared, or renamed, it no longer decrypts."""
+    # Before the name, which may hold any character: a shared secret cannot be called
+    # something that reads like a project's.
+    where = f"{organization_id}/{project_id}" if project_id else f"{organization_id}"
+    return f"credential:{where}:{name}".encode()
 
 
 def _load(encoded_key: str, name: str) -> bytes:

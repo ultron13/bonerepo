@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Form, Input, Select } from "@/components/form";
 import { Card, Empty } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useProjects } from "@/lib/projects";
 import type { Credential, Page as Paged, TargetPolicy } from "@/lib/types";
 
 const KINDS = [
@@ -211,6 +212,8 @@ function Secrets() {
   const [name, setName] = useState("");
   const [kind, setKind] = useState("VARIABLE");
   const [secret, setSecret] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const projects = useProjects();
   const credentials = useQuery({
     queryKey: ["credentials"],
     queryFn: () => api.get<Paged<Credential>>("/api/v1/credentials?limit=200"),
@@ -218,7 +221,8 @@ function Secrets() {
   const refresh = () => queries.invalidateQueries({ queryKey: ["credentials"] });
 
   const create = useMutation({
-    mutationFn: () => api.post("/api/v1/credentials", { name, kind, secret }),
+    mutationFn: () =>
+      api.post("/api/v1/credentials", { name, kind, secret, projectId: projectId || null }),
     onSuccess: refresh,
   });
   const remove = useMutation({
@@ -230,7 +234,8 @@ function Secrets() {
     <Card title="Secrets">
       <p className="mb-4 text-sm text-muted">
         Stored encrypted and never shown again. A plan reads a variable as{" "}
-        <span className="font-mono">{"${NAME}"}</span>.
+        <span className="font-mono">{"${NAME}"}</span>. One for a project can be used from there and
+        nowhere else, and comes before a shared one of the same name.
       </p>
       {credentials.data && credentials.data.items.length > 0 ? (
         <ul className="mb-6 divide-y divide-line">
@@ -239,7 +244,8 @@ function Secrets() {
               <span className="font-mono text-sm text-slate-200">
                 {item.name}
                 <span className="ml-3 text-xs text-muted">
-                  {KINDS.find((option) => option.value === item.kind)?.label}
+                  {KINDS.find((option) => option.value === item.kind)?.label} ·{" "}
+                  {item.projectId ? `Only ${projects.nameOf(item.projectId)}` : "Every project"}
                 </span>
               </span>
               <button
@@ -272,6 +278,13 @@ function Secrets() {
       >
         <Input label="Name" value={name} onChange={setName} placeholder="API_TOKEN" />
         <Select label="Kind" value={kind} onChange={setKind} options={KINDS} />
+        <Select
+          label="Who can use it"
+          value={projectId}
+          onChange={setProjectId}
+          options={[{ value: "", label: "Every project" }, ...projects.options]}
+        />
+        {projects.error ? <p className="text-sm text-fail">{projects.error.message}</p> : null}
         <Input label="Value" value={secret} onChange={setSecret} type="password" />
       </Form>
     </Card>

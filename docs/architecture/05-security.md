@@ -133,6 +133,9 @@ authenticated principal.
 ## Secrets
 
 - Plans reference variables (`${DB_PASSWORD}`); they never contain credentials.
+- One can be made for a project. It is then found from there and nowhere else, and before a
+  shared one of the same name. An API key can be made for some projects in the same way
+  ([access to a project](08-project-access.md)).
 - Resolution happens at run start, injected into the generator **in memory** —
   not written to disk, not baked into an image, not passed on a command line
   where `ps` would show it and JMeter would log it. The engine reads them once,

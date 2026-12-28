@@ -113,10 +113,15 @@ DELETE /credentials/{id}
 ```
 
 A credential is written once and never read back: the response carries id,
-name, kind, and creation time, and no endpoint returns the secret. There is
+name, kind, project, and creation time, and no endpoint returns the secret. There is
 deliberately no `GET /credentials/{id}` — a per-credential read is where a
 "reveal" parameter would eventually be added. Deleting one that a script
 repository still references returns `RESOURCE_IN_USE`.
+
+`projectId` makes it for that project alone: no plan or repository of another can use it, by
+its name or by its id. A plan finds its own project's variable before a shared one of the
+same name. `GET /credentials?projectId=` lists what a project can use: its own and the
+shared ones.
 
 ### Script repositories
 ```http

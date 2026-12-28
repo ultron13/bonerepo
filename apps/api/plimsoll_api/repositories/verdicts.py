@@ -52,7 +52,8 @@ async def to_tell(session: AsyncSession, run_id: uuid.UUID) -> sa.Row[Any] | Non
         await session.execute(
             sa.text(
                 "SELECT v.commit_sha, v.context, v.script_repo_id, s.repo_url, "
-                "  s.verdict_credential_id, r.id, r.run_number, r.status, r.summary, "
+                "  s.verdict_credential_id, s.project_id AS repo_project_id, "
+                "  r.id, r.run_number, r.status, r.summary, "
                 "  r.sla_result, r.degraded, r.ended_at, "
                 "  EXISTS (SELECT FROM run_verdicts o JOIN test_runs n ON n.id = o.run_id "
                 "    WHERE o.script_repo_id = v.script_repo_id AND o.commit_sha = v.commit_sha "

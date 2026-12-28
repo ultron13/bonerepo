@@ -9,10 +9,11 @@ provider refused to look past.
 
 import base64
 import os
+import uuid
 
 import pytest
 
-from plimsoll_api.security.secrets import LocalKeyProvider, SecretError
+from plimsoll_api.security.secrets import LocalKeyProvider, SecretError, credential_context
 
 
 def _key() -> str:
@@ -32,6 +33,16 @@ def test_a_key_reference_names_the_key_that_made_it() -> None:
     assert first.encrypt(b"x")[1] != second.encrypt(b"x")[1]
     # And the same key always produces the same reference.
     assert first.encrypt(b"x")[1] == first.encrypt(b"y")[1]
+
+
+def test_a_shared_secret_cannot_be_named_like_a_project_s() -> None:
+    """The name may hold anything, so what it is bound to must not depend on it."""
+    org, project = uuid.uuid4(), uuid.uuid4()
+    bound = credential_context(org, "TOKEN", project)
+    for name in (f"{project}:TOKEN", f"/{project}:TOKEN", f"TOKEN:{project}", "TOKEN"):
+        assert credential_context(org, name) != bound
+    # What is stored already still opens.
+    assert credential_context(org, "TOKEN") == f"credential:{org}:TOKEN".encode()
 
 
 def test_a_retired_key_still_decrypts_what_it_encrypted() -> None:

@@ -38,6 +38,10 @@ class ApiKey(Base):
     # plim_live_ / plim_test_
     prefix: Mapped[str] = mapped_column(String(20), nullable=False)
     scopes: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    # The only projects it reaches. Null is every project, and an empty list is refused.
+    project_ids: Mapped[list[uuid.UUID] | None] = mapped_column(
+        ARRAY(PgUUID(as_uuid=True)), nullable=True
+    )
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

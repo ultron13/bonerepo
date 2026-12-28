@@ -22,6 +22,11 @@ EVERYTHING = Reach("all")
 NOTHING = Reach("none")
 
 
+def key(api_key_id: uuid.UUID) -> Reach:
+    """The projects that the key was made for."""
+    return Reach(f"key:{api_key_id}")
+
+
 def person(user_id: uuid.UUID) -> Reach:
     """Open projects, and those they are a member of."""
     return Reach(f"org:{user_id}")

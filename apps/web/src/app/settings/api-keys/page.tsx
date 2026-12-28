@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Form, Input, Select } from "@/components/form";
 import { Card, Empty } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { useProjects } from "@/lib/projects";
 import type { ApiKey, ApiKeyCreated, Page as Paged } from "@/lib/types";
 
 /**
@@ -105,6 +106,9 @@ function NewKey() {
   const [name, setName] = useState("");
   const [access, setAccess] = useState("RUN");
   const [days, setDays] = useState("365");
+  const [everywhere, setEverywhere] = useState(true);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const projects = useProjects();
   // Here and nowhere else: a mutation would keep the secret in the query
   // client's cache after this page is gone.
   const [created, setCreated] = useState<ApiKeyCreated | null>(null);
@@ -120,14 +124,17 @@ function NewKey() {
           submit="Create key"
           onSubmit={async () => {
             if (!name.trim()) throw new Error("Give the key a name.");
+            if (!everywhere && chosen.length === 0) throw new Error("Choose a project.");
             setCreated(
               await api.post<ApiKeyCreated>("/api/v1/api-keys", {
                 name: name.trim(),
                 scopes: ACCESS.find((option) => option.value === access)?.scopes,
                 expiresInDays: days ? Number(days) : null,
+                projectIds: everywhere ? null : chosen,
               }),
             );
             setName("");
+            setChosen([]);
             void queries.invalidateQueries({ queryKey: ["api-keys"] });
           }}
         >
@@ -139,6 +146,44 @@ function NewKey() {
             hint="Say what will use it, so you know later what revoking it stops."
           />
           <Select label="Access" value={access} onChange={setAccess} options={ACCESS} />
+          <Select
+            label="Reaches"
+            value={everywhere ? "ALL" : "SOME"}
+            onChange={(value) => setEverywhere(value === "ALL")}
+            options={[
+              { value: "ALL", label: "Every project, and those to come" },
+              { value: "SOME", label: "Only some projects" },
+            ]}
+          />
+          {everywhere ? null : (
+            <fieldset className="max-h-60 overflow-y-auto rounded border border-line p-3">
+              <legend className="px-1 text-sm text-muted">Projects</legend>
+              {projects.error ? (
+                <p className="text-sm text-fail">{projects.error.message}</p>
+              ) : projects.options.length === 0 ? (
+                <p className="text-sm text-muted">
+                  {projects.loading ? "Loading…" : "There is no project yet."}
+                </p>
+              ) : null}
+              {projects.options.map(({ value, label }) => (
+                <label key={value} className="flex items-start gap-2 py-1 text-sm text-slate-300">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={chosen.includes(value)}
+                    onChange={(event) =>
+                      setChosen(
+                        event.target.checked
+                          ? [...chosen, value]
+                          : chosen.filter((other) => other !== value),
+                      )
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <Select label="Expires after" value={days} onChange={setDays} options={EXPIRY} />
         </Form>
       )}
@@ -156,6 +201,7 @@ function useKeys() {
 function Keys() {
   const queries = useQueryClient();
   const keys = useKeys();
+  const projects = useProjects();
   const revoke = useMutation({
     mutationFn: (id: string) => api.delete(`/api/v1/api-keys/${id}`),
     onSuccess: () => queries.invalidateQueries({ queryKey: ["api-keys"] }),
@@ -191,7 +237,11 @@ function Keys() {
                 <span className="ml-3 font-mono text-xs text-muted">{key.prefix}…</span>
               </p>
               <p className="mt-1 text-xs text-muted">
-                {accessOf(key.scopes)} · Created {day(key.createdAt)} ·{" "}
+                {accessOf(key.scopes)} ·{" "}
+                {key.projectIds
+                  ? `Only ${key.projectIds.map(projects.nameOf).join(", ")}`
+                  : "Every project"}{" "}
+                · Created {day(key.createdAt)} ·{" "}
                 {key.lastUsedAt ? `Last used ${day(key.lastUsedAt)}` : "Never used"} ·{" "}
                 <Expiry apiKey={key} />
               </p>

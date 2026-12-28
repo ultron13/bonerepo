@@ -1,7 +1,8 @@
 # 8. Access to a project
 
 > **Accepted, and being built.** [ADR-0014](../adr/0014-project-roles.md) has the decision.
-> The first of [four steps](#the-order-of-the-work) is on `main`: the rule in the database.
+> The first two of [four steps](#the-order-of-the-work) are built: the rule in the
+> database, and secrets and API keys for a project.
 > Nothing can close a project yet, so everybody in an organisation still sees all of its
 > projects.
 
@@ -57,7 +58,7 @@ Every request opens its transaction for an organisation. It now also says for wh
 | `all` | The organisation's administrators, and the worker | Every project of the organisation |
 | `org:<user>` | Somebody with a role in the organisation | Open projects, and their own |
 | `guest:<user>` | A guest | Their own |
-| `key:<key>` | An API key that is for some projects: with step 2 | Those |
+| `key:<key>` | An API key that is for some projects | Those |
 | *not set* | Old code during an upgrade, or a mistake | Open projects only |
 | Anything else | Before anybody is known | None |
 
@@ -115,13 +116,16 @@ Each of these is a test before it is code.
 | The key of a project | Making a second `SHOP` says that one exists | Accepted: keys are unique in the organisation, and are in the names of results in GitHub |
 
 **Secrets.** A stored variable can be used by every plan in the organisation, and a Git
-credential by every repository on its host. Both get an optional project. One without a
-project is shared, as all are today. One with a project is found only from there, and is
-found before a shared one of the same name. The page for closing a project lists the shared
+credential by every repository on its host. Both have an optional project. One without a
+project is shared, as all were before. One with a project is found only from there, by name
+and by id, and before a shared one of the same name. What it is encrypted with names the
+project as well, so a row that is moved does not open. With step 3, the page for closing a project lists the shared
 secrets that its plans use.
 
-**API keys** can be made for some projects. One without a list reaches everything, as today,
-and the page says so. A key for a project cannot list, start or stop anything outside it.
+**API keys** can be made for some projects. One without a list reaches everything, as before,
+and the page says so. A key for a project cannot list, start or stop anything outside it. It
+cannot hold `admin.system`, with which it could make itself a wider one, and cannot make a
+project, which it would not see.
 
 **Single sign-on.** A group can be given a role in a project. As for administrators today,
 the group is right in both directions: whoever leaves it loses the role at the next
@@ -135,7 +139,11 @@ sign-in. A role that a person gave by hand is left alone.
 - The migration only adds. Old code goes on working beside the new schema, and sees what
   it saw, for as long as no project has been closed.
 - Going back to an older version **opens every closed project**. The way back therefore
-  stops while one is closed, and says which.
+  stops while one is closed, and says which. It stops in the same way for a secret or an API
+  key that is for a project, which the version before would give to all.
+- **During the upgrade** a server of 0.1.6 beside the new ones refuses a key that is for some
+  projects, and does not find their secrets. It cannot tell, and would let them into
+  everything. Make the first of them when the upgrade is over.
 
 Somebody's role *in the organisation* is in their access token, so a change to it takes up
 to 15 minutes, as now. Membership of a project is read each time, and counts at once.
@@ -147,7 +155,8 @@ closed while its secrets are shared would promise what it does not keep.
 
 1. **Reach.** Built. The rule in the database, and every session says for whom it is. Every
    project is open, so nothing looks different.
-2. **Secrets and keys for a project.**
+2. **Secrets and keys for a project.** Built. What was stored before is for every project,
+   and stays so.
 3. **Members.** The four roles, guests, closing a project, and the pages for it.
 4. **Groups from single sign-on.** This one can come a release later.
 
@@ -159,7 +168,7 @@ closed while its secrets are shared would promise what it does not keep.
 - [ ] Two people who ask for the last place in a pool, one from a closed project: one gets it
 - [ ] Somebody who is removed gets 404 at the next request, and the live view closes within
   five seconds
-- [ ] A plan cannot use another project's secret, by name or by id
+- [x] A plan cannot use another project's secret, by name or by id
 - [ ] A session that does not say for whom it is sees no closed project
 - [ ] A database of 0.1.6 upgraded: every user reaches exactly what they reached before
 - [ ] The newest runs take under 50 ms with 1,000 projects and 200,000 runs, for anybody

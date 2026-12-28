@@ -27,6 +27,8 @@ Layers, each with one job:
 ## Traps
 
 - **A number for the whole organisation** is counted inside `whole_organization(session)`. A closed project's runs are hidden from the person who asks and still use up the ceiling.
+- A secret is opened for a project: `credentials.variables(session, project_id)`, `repo.usable(session, id, project_id)`. Never look one up by its id alone; `apps/api/tests/integration/test_project_secrets.py` asks from the wrong project.
+- `principal.for_projects` is a key that is for some projects. What makes something outside a project has to refuse it.
 - `apps/api/tests/integration/test_project_reach.py` asks every route that names a project, test, run, schedule or repository. A list under a project begins with `projects.require`, so a hidden one is 404 and not empty.
 - Another organisation's row answers 404, not 403: 403 confirms that it exists. `test_cross_tenant_api.py` is where to add the case.
 - Commit before publishing to Redis. A worker that reads the message first finds no row (`test_commit_ordering.py`).

@@ -141,6 +141,7 @@ def _key(left: timedelta | None, *, soon: bool) -> httpx.Response:
         name="shop\npipeline",
         prefix="plim_live_abcdef",
         scopes=["test.read"],
+        project_ids=None,
         last_used_at=None,
         expires_at=now + left if left is not None else None,
         created_at=now - timedelta(days=300),
