@@ -156,7 +156,8 @@ sign-in. A role that a person gave by hand is left alone.
   a guest, whom it does not know.
 - **During the upgrade** a server of 0.1.6 beside the new ones refuses a key that is for some
   projects, and does not find their secrets. It cannot tell, and would let them into
-  everything. Make the first of them when the upgrade is over.
+  everything. Make the first of them when the upgrade is over, and the first guest too: the
+  page of people of 0.1.6 fails when there is one. Tried with both versions on one database.
 
 Somebody's role *in the organisation* is in their access token, so a change to it takes up
 to 15 minutes, as now. Membership of a project is read each time, and counts at once.

@@ -106,6 +106,12 @@ In 0.1.6:
   ([ADR-0013](adr/0013-results-as-commit-statuses.md))
 - [x] [A guide to writing plans](writing-plans.md), whose plans are run by a test
 
+In 0.1.7:
+
+- [x] Members and four roles in a project, guests, and closing a project
+  ([ADR-0014](adr/0014-project-roles.md))
+- [x] Secrets and API keys that are for some projects
+
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
