@@ -177,6 +177,12 @@ Instead:
 Per-transaction drill-down in the UI arrives in v0.2 backed by the raw artifacts,
 not by a transaction table.
 
+### What is one request
+
+What the plan names. JMeter also writes each hop of a redirect and each embedded resource, as
+"Name-0", "Name-1". The agent leaves them out: the request before them has their time, and
+fails with them. They stay in the raw results.
+
 ### What never got an answer
 
 JMeter writes nothing for a request without an answer. An engine that is still there half a

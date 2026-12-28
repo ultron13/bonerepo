@@ -153,6 +153,18 @@ sed -i 's|>/checkout<|>/never<|; /HTTPSampler.response_timeout/d' perf/checkout.
 git commit --quiet -am "Ask for what is never answered"
 git checkout --quiet main
 
+# One request that is sent elsewhere, and one for a page with pictures, which are fetched
+# too and one of which is missing.
+git checkout --quiet -b nested
+FETCH='<boolProp name="HTTPSampler.follow_redirects">true</boolProp>'
+FETCH="$FETCH"'<boolProp name="HTTPSampler.image_parser">true</boolProp>'
+FETCH="$FETCH"'<boolProp name="HTTPSampler.concurrentDwn">true</boolProp>'
+sed -i "s|<stringProp name=\"HTTPSampler.path\">/browse<|$FETCH<stringProp name=\"HTTPSampler.path\">/moved<|
+    s|<stringProp name=\"HTTPSampler.path\">/checkout<|$FETCH<stringProp name=\"HTTPSampler.path\">/page<|" \
+    perf/checkout.jmx
+git commit --quiet -am "Follow a redirect and fetch the pictures of a page"
+git checkout --quiet main
+
 # Annotated, so it names a tag object and not the commit.
 git tag -a v1 -m "First release"
 
@@ -162,7 +174,7 @@ for VISIBILITY in public private; do
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
     git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
         data/partitioned data/unique data/sharded arrivals asserting careless paused \
-        parent hanging
+        parent hanging nested
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true
