@@ -5,6 +5,15 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Security
+
+- **A plan has to be written as JMeter writes it.** JMeter loads more than it saves, and a plan
+  edited by hand could be one thing to JMeter and another to the checks before a run. Such a
+  plan is refused now, and the reason names the element. Whatever JMeter saved is fine; if
+  yours is refused, open it in JMeter and save it again.
+
 ## 0.1.7 (2026-12-28)
 
 ### Added

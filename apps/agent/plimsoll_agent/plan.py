@@ -19,7 +19,7 @@ from xml.etree import ElementTree
 from defusedxml.ElementTree import fromstring
 
 from plimsoll_contracts.data import normal, own_file
-from plimsoll_contracts.elements import element_name
+from plimsoll_contracts.tree import class_of
 
 DERIVED_SUFFIX = ".plimsoll.jmx"
 
@@ -63,7 +63,7 @@ def with_own_files(plan_xml: str, paths: Collection[str]) -> str:
     root = fromstring(plan_xml)
     wanted = {normal(path) for path in paths}
     for element in root.iter():
-        if element_name(element.get("testclass", element.tag)) != "CSVDataSet":
+        if class_of(element) != "CSVDataSet":
             continue
         props = {prop.get("name"): prop for prop in element}
         filename = props.get("filename")
@@ -93,7 +93,7 @@ def once(plan_xml: str, recording: Path) -> str:
         raise ValueError("The plan has no body to add a recorder to.")
     for parent in root.iter("hashTree"):
         for at, element in enumerate(parent):
-            kind = element_name(element.get("testclass", element.tag))
+            kind = class_of(element)
             if not kind.endswith("ThreadGroup") or kind in {"SetupThreadGroup", "PostThreadGroup"}:
                 continue
             on_error = element.find("stringProp[@name='ThreadGroup.on_sample_error']")
