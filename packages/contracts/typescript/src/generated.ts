@@ -618,7 +618,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Credentials */
+        /**
+         * List Credentials
+         * @description Those of projects that the caller can see, and the shared ones. With `projectId`,
+         *     the ones that this project can use.
+         */
         get: operations["list_credentials_api_v1_credentials_get"];
         put?: never;
         /** Create Credential */
@@ -1101,8 +1105,8 @@ export interface paths {
         put?: never;
         /**
          * Cancel Every Run
-         * @description For the moment when something is hit that should not be: every run of the
-         *     organisation ends now. Whoever may cancel one may cancel them all.
+         * @description For the moment when something is hit that should not be: every run that the caller
+         *     can see ends now. Whoever may cancel one may cancel them all.
          */
         post: operations["cancel_every_run_api_v1_runs_cancel_all_post"];
         delete?: never;
@@ -1300,6 +1304,8 @@ export interface components {
             scopes: string[];
             /** Expiresindays */
             expiresInDays?: number | null;
+            /** Projectids */
+            projectIds?: string[] | null;
         };
         /**
          * ApiKeyCreated
@@ -1320,6 +1326,8 @@ export interface components {
             prefix: string;
             /** Scopes */
             scopes: string[];
+            /** Projectids */
+            projectIds: string[] | null;
             /** Lastusedat */
             lastUsedAt: string | null;
             /** Expiresat */
@@ -1347,6 +1355,8 @@ export interface components {
             prefix: string;
             /** Scopes */
             scopes: string[];
+            /** Projectids */
+            projectIds: string[] | null;
             /** Lastusedat */
             lastUsedAt: string | null;
             /** Expiresat */
@@ -1621,6 +1631,8 @@ export interface components {
             secret: string;
             /** Host */
             host?: string | null;
+            /** Projectid */
+            projectId?: string | null;
         };
         /**
          * CredentialKind
@@ -1637,6 +1649,8 @@ export interface components {
             /** Name */
             name: string;
             kind: components["schemas"]["CredentialKind"];
+            /** Projectid */
+            projectId: string | null;
             /**
              * Createdat
              * Format: date-time
@@ -4110,6 +4124,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string | null;
+                projectId?: string | null;
             };
             header?: never;
             path?: never;

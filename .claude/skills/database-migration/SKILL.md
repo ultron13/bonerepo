@@ -14,6 +14,7 @@ Migrations live in `apps/api/plimsoll_api/migrations/versions/`, numbered. Creat
 - Grants to `plimsoll_app`, no wider than the code needs. Audit and policy history are append-only: no `UPDATE`, no `DELETE`.
 - A case in `test_tenant_isolation.py`.
 - **What belongs to a project** has a `project_id` and the policy `reach`: restrictive, and asks `projects`. A table that knows only its test or run gets the column from the trigger `project_of_parent`. `test_project_reach.py` fails for a table that has no policy and no reason why not.
+- **What narrows access stops the way back**, and says what to delete first: the version before would open it. A test that makes such a row removes it, or the restore drill cannot go back. During the upgrade the old code must refuse it, not widen it: `auth_api_key` hides a key for some projects.
 
 ## Three roles
 

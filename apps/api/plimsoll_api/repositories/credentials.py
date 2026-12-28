@@ -23,15 +23,17 @@ async def insert(
     ciphertext: bytes,
     key_ref: str,
     allowed_host: str | None = None,
+    project_id: uuid.UUID | None = None,
 ) -> sa.Row[Any]:
     return (
         await session.execute(
             sa.text(
                 "INSERT INTO credentials "
                 "(id, organization_id, name, kind, ciphertext, key_ref, created_by, "
-                " allowed_host) "
-                "VALUES (:id, :org, :name, :kind, :ciphertext, :key_ref, :by, :host) "
-                "RETURNING id, name, kind, created_at"
+                " allowed_host, project_id) "
+                "VALUES (:id, :org, :name, :kind, :ciphertext, :key_ref, :by, :host, "
+                "        :project) "
+                "RETURNING id, name, kind, project_id, created_at"
             ),
             {
                 "id": uuid.uuid4(),
@@ -42,6 +44,7 @@ async def insert(
                 "key_ref": key_ref,
                 "by": created_by,
                 "host": allowed_host,
+                "project": project_id,
             },
         )
     ).one()
@@ -50,57 +53,57 @@ async def insert(
 async def get(session: AsyncSession, credential_id: uuid.UUID) -> sa.Row[Any] | None:
     return (
         await session.execute(
-            sa.text("SELECT id, name, kind, created_at FROM credentials WHERE id = :id"),
+            sa.text(
+                "SELECT id, name, kind, project_id, created_at FROM credentials WHERE id = :id"
+            ),
             {"id": credential_id},
         )
     ).first()
 
 
 async def list_page(
-    session: AsyncSession, *, limit: int, after: tuple[datetime, uuid.UUID] | None
+    session: AsyncSession,
+    *,
+    limit: int,
+    after: tuple[datetime, uuid.UUID] | None,
+    usable_in: uuid.UUID | None = None,
 ) -> list[sa.Row[Any]]:
-    parameters: dict[str, Any] = {"limit": limit}
-    if after is None:
-        statement = sa.text(
-            "SELECT id, name, kind, created_at FROM credentials "
-            "ORDER BY created_at DESC, id DESC LIMIT :limit"
-        )
-    else:
-        statement = sa.text(
-            "SELECT id, name, kind, created_at FROM credentials "
-            "WHERE (created_at, id) < (:after_at, :after_id) "
-            "ORDER BY created_at DESC, id DESC LIMIT :limit"
-        )
+    """`usable_in`: those of that project, and the shared ones."""
+    where, parameters = ["TRUE"], dict[str, Any](limit=limit)
+    if usable_in is not None:
+        where.append("(project_id IS NULL OR project_id = :project)")
+        parameters["project"] = usable_in
+    if after is not None:
+        where.append("(created_at, id) < (:after_at, :after_id)")
         parameters["after_at"], parameters["after_id"] = after
+    statement = sa.text(
+        "SELECT id, name, kind, project_id, created_at FROM credentials "  # noqa: S608
+        f"WHERE {' AND '.join(where)} ORDER BY created_at DESC, id DESC LIMIT :limit"
+    )
     return list((await session.execute(statement, parameters)).all())
 
 
-async def secret_material(session: AsyncSession, credential_id: uuid.UUID) -> sa.Row[Any] | None:
+async def usable(
+    session: AsyncSession, credential_id: uuid.UUID, project_id: uuid.UUID
+) -> sa.Row[Any] | None:
+    """With its material, if something in this project may use it: another project's is
+    not there, whoever asks."""
     return (
         await session.execute(
             sa.text(
-                "SELECT organization_id, name, ciphertext, key_ref, kind, allowed_host "
-                "FROM credentials WHERE id = :id"
+                "SELECT organization_id, project_id, name, ciphertext, key_ref, kind, "
+                "       allowed_host "
+                "FROM credentials WHERE id = :id "
+                "AND (project_id IS NULL OR project_id = :project)"
             ),
-            {"id": credential_id},
+            {"id": credential_id, "project": project_id},
         )
     ).first()
 
 
-async def by_name(session: AsyncSession, name: str) -> sa.Row[Any] | None:
-    return (
-        await session.execute(
-            sa.text(
-                "SELECT id, organization_id, name, ciphertext, key_ref, kind "
-                "FROM credentials WHERE name = :name"
-            ),
-            {"name": name},
-        )
-    ).first()
-
-
-async def variable_material(session: AsyncSession) -> list[sa.Row[Any]]:
-    """Every VARIABLE credential, for the one caller that needs them all.
+async def variable_material(session: AsyncSession, project_id: uuid.UUID) -> list[sa.Row[Any]]:
+    """Every VARIABLE that a plan of this project may read, one for each name. Its own
+    comes before a shared one.
 
     Preflight resolves a plan's target host from these, and cannot know which
     names a plan references until it has read the plan -- by which time the
@@ -108,9 +111,12 @@ async def variable_material(session: AsyncSession) -> list[sa.Row[Any]]:
     """
     result = await session.execute(
         sa.text(
-            "SELECT organization_id, name, ciphertext, key_ref FROM credentials "
-            "WHERE kind = 'VARIABLE' ORDER BY name"
-        )
+            "SELECT DISTINCT ON (name) organization_id, project_id, name, ciphertext, key_ref "
+            "FROM credentials "
+            "WHERE kind = 'VARIABLE' AND (project_id IS NULL OR project_id = :project) "
+            "ORDER BY name, project_id NULLS LAST"
+        ),
+        {"project": project_id},
     )
     return list(result.all())
 
@@ -125,26 +131,6 @@ async def claim_host(session: AsyncSession, credential_id: uuid.UUID, host: str)
         {"id": credential_id, "host": host},
     )
     return value
-
-
-async def replace_material(
-    session: AsyncSession, credential_id: uuid.UUID, ciphertext: bytes, key_ref: str
-) -> None:
-    await session.execute(
-        sa.text("UPDATE credentials SET ciphertext = :c, key_ref = :k WHERE id = :id"),
-        {"id": credential_id, "c": ciphertext, "k": key_ref},
-    )
-
-
-async def all_material(session: AsyncSession) -> list[sa.Row[Any]]:
-    """For re-encryption only: locked, so a concurrent delete waits."""
-    result = await session.execute(
-        sa.text(
-            "SELECT id, organization_id, name, ciphertext, key_ref FROM credentials "
-            "ORDER BY id FOR UPDATE"
-        )
-    )
-    return list(result.all())
 
 
 async def referencing_repos(session: AsyncSession, credential_id: uuid.UUID) -> list[str]:

@@ -384,7 +384,6 @@ def test_every_table_is_under_the_rule_or_says_why_not() -> None:
         "identity_providers",
     }
     of_the_organisation = {
-        "credentials",
         "generator_pools",
         "idempotency_keys",
         "organizations",

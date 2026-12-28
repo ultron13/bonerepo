@@ -91,8 +91,10 @@ function Repositories({ projectId }: { projectId: string }) {
   });
 
   const credentials = useQuery({
-    queryKey: ["credentials"],
-    queryFn: () => api.get<Paged<Credential>>("/api/v1/credentials?limit=200"),
+    queryKey: ["credentials", projectId],
+    // Another project's would be refused.
+    queryFn: () =>
+      api.get<Paged<Credential>>(`/api/v1/credentials?limit=200&projectId=${projectId}`),
   });
   const forGit = (credentials.data?.items ?? []).filter((item) => item.kind !== "VARIABLE");
 

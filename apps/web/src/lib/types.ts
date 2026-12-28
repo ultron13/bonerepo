@@ -32,6 +32,7 @@ export interface Project {
   id: string;
   name: string;
   projectKey: string;
+  status: string;
 }
 
 export interface SlaRule {
@@ -439,6 +440,8 @@ export interface Credential {
   id: string;
   name: string;
   kind: "GIT_TOKEN" | "GIT_SSH_KEY" | "VARIABLE";
+  /** The one project that may use it. Null is every project. */
+  projectId: string | null;
   createdAt: string;
 }
 
@@ -469,6 +472,8 @@ export interface ApiKey {
   /** The start of the key: enough to recognise it, too little to use. */
   prefix: string;
   scopes: string[];
+  /** The only projects it reaches. Null is every project. */
+  projectIds: string[] | null;
   lastUsedAt: string | null;
   expiresAt: string | null;
   createdAt: string;

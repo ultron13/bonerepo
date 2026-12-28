@@ -16,6 +16,10 @@ class ApiKeyCreate(BaseModel):
     # role would otherwise add.
     scopes: list[str] = Field(min_length=1)
     expires_in_days: int | None = Field(default=None, ge=0, le=3650, alias="expiresInDays")
+    # The only projects it reaches. Left out, it reaches all of them, and those to come.
+    project_ids: list[uuid.UUID] | None = Field(
+        default=None, min_length=1, max_length=100, alias="projectIds"
+    )
 
 
 class ApiKeyResponse(BaseModel):
@@ -26,6 +30,8 @@ class ApiKeyResponse(BaseModel):
     # Enough to recognise the key in a list, far too little to use.
     prefix: str
     scopes: list[str]
+    # Null is every project.
+    project_ids: list[uuid.UUID] | None = Field(serialization_alias="projectIds")
     last_used_at: datetime | None = Field(serialization_alias="lastUsedAt")
     expires_at: datetime | None = Field(serialization_alias="expiresAt")
     created_at: datetime = Field(serialization_alias="createdAt")

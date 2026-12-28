@@ -125,7 +125,7 @@ async def seed() -> None:
                     "INSERT INTO credentials "
                     "(id, organization_id, name, kind, ciphertext, key_ref) "
                     "VALUES (:id, :org, :name, :kind, :ciphertext, :key_ref) "
-                    "ON CONFLICT (organization_id, name) DO NOTHING"
+                    "ON CONFLICT DO NOTHING"
                 ),
                 {
                     "id": uuid.uuid4(),

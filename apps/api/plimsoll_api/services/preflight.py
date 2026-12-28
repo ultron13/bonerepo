@@ -62,8 +62,8 @@ class PreflightInput:
     # What this run would exceed, in words.
     over_limits: list[str] = field(default_factory=list)
     allowed_elements: list[str] = field(default_factory=list)
-    # Variable name -> stored value, for every VARIABLE credential in the
-    # organisation. Values are used to resolve a target host and nothing else.
+    # Variable name -> stored value, for every variable that the test's project
+    # may read. Values are used to resolve a target host and nothing else.
     variables: dict[str, str] = field(default_factory=dict)
     # None means the pool is gone or no longer active, which is a capacity
     # failure rather than a reason to refuse the whole report.
@@ -134,7 +134,7 @@ async def gather(
             seconds=configuration.duration_seconds,
         ),
         allowed_elements=list(policy.allowed_elements) if policy is not None else [],
-        variables=await credentials.variables(session),
+        variables=await credentials.variables(session, project_id),
         free_capacity=free_capacity,
         generators=math.ceil(configuration.virtual_users / max(each, 1)),
         arrivals=configuration.arrivals or [],

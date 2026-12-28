@@ -75,6 +75,12 @@ else
   failures=$((failures + 1))
 fi
 
+# What belongs to one project stops the way back, and is meant to. This is a copy, and the
+# question is another one: whether the owner can still change it.
+query "$SCRATCH" "UPDATE projects SET access = 'ORGANIZATION'" >/dev/null
+query "$SCRATCH" "UPDATE credentials SET name = id::text, project_id = NULL WHERE project_id IS NOT NULL" >/dev/null
+query "$SCRATCH" "UPDATE api_keys SET project_ids = NULL" >/dev/null
+
 # A copy that cannot be migrated is a dead end with last week's data in it.
 if $COMPOSE exec -T \
   -e PLIMSOLL_MIGRATION_DATABASE_URL="postgresql+asyncpg://plimsoll_owner:plimsoll_owner_dev@postgres:5432/$SCRATCH" \

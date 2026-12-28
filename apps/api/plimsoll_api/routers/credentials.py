@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
 
@@ -10,6 +10,7 @@ from plimsoll_api.pagination import page_of, position_from
 from plimsoll_api.repositories import credentials as repo
 from plimsoll_api.security.permissions import Permission, requires
 from plimsoll_api.services import credentials as service
+from plimsoll_api.services import projects
 from plimsoll_contracts.credentials import CredentialCreate, CredentialResponse
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 
@@ -17,7 +18,13 @@ router = APIRouter(prefix="/api/v1/credentials", tags=["credentials"])
 
 
 def _response(row: Any) -> CredentialResponse:
-    return CredentialResponse(id=row.id, name=row.name, kind=row.kind, created_at=row.created_at)
+    return CredentialResponse(
+        id=row.id,
+        name=row.name,
+        kind=row.kind,
+        project_id=row.project_id,
+        created_at=row.created_at,
+    )
 
 
 @router.post(
@@ -41,8 +48,15 @@ async def list_credentials(
     session: TenantSession,
     limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
     cursor: str | None = None,
+    project_id: Annotated[uuid.UUID | None, Query(alias="projectId")] = None,
 ) -> Page[CredentialResponse]:
-    rows = await repo.list_page(session, limit=limit + 1, after=position_from(cursor))
+    """Those of projects that the caller can see, and the shared ones. With `projectId`,
+    the ones that this project can use."""
+    if project_id is not None:
+        await projects.require(session, project_id)
+    rows = await repo.list_page(
+        session, limit=limit + 1, after=position_from(cursor), usable_in=project_id
+    )
     return page_of(rows, limit, _response)
 
 

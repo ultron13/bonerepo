@@ -19,12 +19,16 @@ from plimsoll_contracts.scripts import ScriptRepoCreate, ScriptRepoUpdate
 UPDATABLE = {"name", "plan_path", "default_ref", "credential_id", "verdict_credential_id"}
 
 
-async def _may_report(session: AsyncSession, credential_id: uuid.UUID, repo_url: str) -> None:
+async def _may_report(
+    session: AsyncSession, credential_id: uuid.UUID, repo_url: str, project_id: uuid.UUID
+) -> None:
     try:
         github.api_of(repo_url)
     except github.NotTold as exc:
         raise PlimsollError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
-    await credentials.bind_token_to_host(session, credential_id, repository_host(repo_url))
+    await credentials.bind_to_host(
+        session, credential_id, repository_host(repo_url), project_id, for_results=True
+    )
 
 
 async def create(
@@ -37,9 +41,11 @@ async def create(
     # repository is written against an identifier the caller cannot see.
     await projects_service.require(session, project_id)
     if body.credential_id is not None:
-        await credentials.bind_to_host(session, body.credential_id, repository_host(body.repo_url))
+        await credentials.bind_to_host(
+            session, body.credential_id, repository_host(body.repo_url), project_id
+        )
     if body.verdict_credential_id is not None:
-        await _may_report(session, body.verdict_credential_id, body.repo_url)
+        await _may_report(session, body.verdict_credential_id, body.repo_url, project_id)
 
     row = await repo.insert(
         session,
@@ -87,12 +93,17 @@ async def update(
         return current
     if changes.get("credential_id") is not None:
         await credentials.bind_to_host(
-            session, changes["credential_id"], repository_host(current.repo_url)
+            session,
+            changes["credential_id"],
+            repository_host(current.repo_url),
+            current.project_id,
         )
 
     if "verdict_credential_id" in changes:
         if changes["verdict_credential_id"] is not None:
-            await _may_report(session, changes["verdict_credential_id"], current.repo_url)
+            await _may_report(
+                session, changes["verdict_credential_id"], current.repo_url, current.project_id
+            )
         # It was said of the token before this one.
         changes["verdict_error"] = None
 
@@ -129,14 +140,14 @@ async def access_for(session: AsyncSession, row: Any) -> GitAccess:
     if row.credential_id is None:
         return GitAccess(url=row.repo_url)
 
-    material = await credentials_repo.secret_material(session, row.credential_id)
+    material = await credentials_repo.usable(session, row.credential_id, row.project_id)
     if material is None:
         raise PlimsollError(
             ErrorCode.VALIDATION_FAILED, "The repository's credential no longer exists."
         )
     host = repository_host(row.repo_url)
     if material.allowed_host is None:
-        await credentials.bind_to_host(session, row.credential_id, host)
+        await credentials.bind_to_host(session, row.credential_id, host, row.project_id)
     elif material.allowed_host != host:
         raise PlimsollError(
             ErrorCode.VALIDATION_FAILED,

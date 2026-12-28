@@ -33,7 +33,7 @@ def _organization(client: httpx.Client) -> uuid.UUID:
 def test_a_credential_is_created_without_echoing_the_secret(admin_client: httpx.Client) -> None:
     created = _create(admin_client, _name())
     assert SECRET not in str(created)
-    assert set(created) == {"id", "name", "kind", "createdAt"}
+    assert set(created) == {"id", "name", "kind", "projectId", "createdAt"}
 
 
 def test_no_endpoint_returns_the_secret(admin_client: httpx.Client) -> None:

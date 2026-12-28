@@ -246,8 +246,8 @@ async def cancel_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespo
     dependencies=[Depends(requires(Permission.TEST_EXECUTE))],
 )
 async def cancel_every_run(principal: CurrentPrincipal) -> RunsCancelled:
-    """For the moment when something is hit that should not be: every run of the
-    organisation ends now. Whoever may cancel one may cancel them all."""
+    """For the moment when something is hit that should not be: every run that the caller
+    can see ends now. Whoever may cancel one may cancel them all."""
     async with session_for(principal) as session:
         cancelled = await service.cancel_all(session, principal)
     # Each on its own: one that cannot be told must not keep the rest from being.

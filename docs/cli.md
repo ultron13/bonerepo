@@ -81,6 +81,10 @@ curl -sX POST "$PLIMSOLL_URL/api/v1/api-keys" \
   -d '{"name":"shop pipeline","scopes":["project.read","test.read","test.execute"],"expiresInDays":365}'
 ```
 
+A key for one team's pipeline needs one team's projects. Choose them under "Reaches", or add
+`"projectIds":["..."]`. It then sees, starts and stops nothing else. Without that it reaches
+every project of the organisation.
+
 Either way the key is shown once. The command reads it from
 `PLIMSOLL_API_KEY` only, because arguments are visible to other processes and end
 up in logs. It refuses to send it over plain http to another machine unless told

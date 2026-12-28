@@ -50,6 +50,7 @@ erDiagram
     ORGANIZATIONS ||--o{ TARGET_POLICIES : "one row for each version"
     ORGANIZATIONS ||--o{ GENERATOR_POOLS : has
     ORGANIZATIONS ||--o{ CREDENTIALS : has
+    PROJECTS |o--o{ CREDENTIALS : "may keep to itself"
 
     PROJECTS ||--o{ SCRIPT_REPOS : has
     CREDENTIALS |o--o{ SCRIPT_REPOS : opens
@@ -152,17 +153,20 @@ CREATE TABLE projects (
 CREATE TABLE credentials (
     id               UUID PRIMARY KEY,
     organization_id  UUID NOT NULL REFERENCES organizations(id),
+    project_id       UUID,                   -- the only one that may use it; NULL is every project
     name             VARCHAR(255) NOT NULL,
     kind             VARCHAR(50)  NOT NULL,  -- GIT_SSH_KEY | GIT_TOKEN | GITHUB_APP | VARIABLE | KUBECONFIG
     ciphertext       BYTEA        NOT NULL,
     key_ref          VARCHAR(255) NOT NULL,  -- KMS / Vault key identifier
     created_by       UUID REFERENCES users(id),
     created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    UNIQUE (organization_id, name)
+    FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id),
+    UNIQUE NULLS NOT DISTINCT (organization_id, project_id, name)
 );
 ```
 
-Encrypted at rest and never returned by the API — only referenced by ID.
+Encrypted at rest and never returned by the API — only referenced by ID. The ciphertext is
+bound to the organisation, the project and the name: a row that is moved no longer opens.
 Required from v0.1 because Git-sourced plans need repository credentials
 immediately, rather than deferred to a hardening phase.
 
@@ -402,6 +406,7 @@ CREATE TABLE api_keys (
     key_hash         VARCHAR(128) NOT NULL UNIQUE,  -- SHA-256; raw key never stored
     prefix           VARCHAR(20)  NOT NULL,         -- plim_live_ / plim_test_
     scopes           TEXT[]       NOT NULL,
+    project_ids      UUID[],                        -- the only ones it reaches; NULL is every project, {} is refused
     last_used_at     TIMESTAMPTZ,
     expires_at       TIMESTAMPTZ,
     revoked_at       TIMESTAMPTZ,

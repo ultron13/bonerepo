@@ -14,7 +14,7 @@ from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import api_keys as repo
 from plimsoll_api.security.api_keys import expiring_soon, mint
 from plimsoll_api.security.permissions import Permission, held_by, requires
-from plimsoll_api.services import audit
+from plimsoll_api.services import audit, projects
 from plimsoll_contracts.api_keys import ApiKeyCreate, ApiKeyCreated, ApiKeyResponse
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.pagination import Page
@@ -28,6 +28,7 @@ def _response(row: Any) -> ApiKeyResponse:
         name=row.name,
         prefix=row.prefix,
         scopes=list(row.scopes),
+        project_ids=row.project_ids,
         last_used_at=row.last_used_at,
         expires_at=row.expires_at,
         created_at=row.created_at,
@@ -66,6 +67,18 @@ async def create_api_key(
             f"A key cannot be granted more than you hold: {', '.join(excess)}.",
         )
 
+    project_ids = None if body.project_ids is None else sorted(set(body.project_ids))
+    if project_ids is not None:
+        if Permission.ADMIN_SYSTEM in body.scopes:
+            # It could make itself a key for everything.
+            raise PlimsollError(
+                ErrorCode.VALIDATION_FAILED,
+                f"A key for some projects cannot hold {Permission.ADMIN_SYSTEM}, which is for "
+                "the whole organisation.",
+            )
+        for project_id in project_ids:
+            await projects.require(session, project_id)
+
     secret, key_hash, prefix = mint(get_settings().environment)
     expires_at = (
         datetime.now(UTC) + timedelta(days=body.expires_in_days)
@@ -79,6 +92,7 @@ async def create_api_key(
         key_hash=key_hash,
         prefix=prefix,
         scopes=sorted(set(body.scopes)),
+        project_ids=project_ids,
         expires_at=expires_at,
         created_by=principal.user_id,
     )
@@ -88,7 +102,11 @@ async def create_api_key(
         action="api_key.created",
         entity_type="api_key",
         entity_id=row.id,
-        metadata={"name": body.name, "scopes": sorted(set(body.scopes))},
+        metadata={
+            "name": body.name,
+            "scopes": sorted(set(body.scopes)),
+            "projectIds": None if project_ids is None else [str(it) for it in project_ids],
+        },
     )
     # Built from the row rather than round-tripped through the response
     # model: that dump carries serialisation aliases, which are not the field

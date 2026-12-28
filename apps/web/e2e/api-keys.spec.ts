@@ -72,6 +72,50 @@ test("a pipeline's key is shown once, does only its job, and can be revoked", as
   expect(after.status()).toBe(401);
 });
 
+test("a key and a secret for one project stay in it", async ({ page, request }) => {
+  const signedIn = await request.post(`${API}/api/v1/auth/login`, { data: ADMIN });
+  const { accessToken } = (await signedIn.json()) as { accessToken: string };
+  const headers = { authorization: `Bearer ${accessToken}` };
+  const tag = Math.random().toString(36).slice(2, 8);
+  const made = await request.post(`${API}/api/v1/projects`, {
+    headers,
+    data: { name: `Only ${tag}`, projectKey: `O${tag.toUpperCase()}` },
+  });
+  const project = (await made.json()) as { id: string };
+
+  await signIn(page);
+  await page.getByRole("link", { name: "API keys" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill(`key-${tag}`);
+  await page.getByRole("combobox", { name: "Reaches" }).selectOption("SOME");
+  await page.getByRole("button", { name: "Create key" }).click();
+  await expect(page.getByText("Choose a project.")).toBeVisible();
+  await page.getByRole("checkbox", { name: `Only ${tag}` }).check();
+  await page.getByRole("button", { name: "Create key" }).click();
+  const secret = await page.locator("p.select-all").innerText();
+  const row = page.locator("li").filter({ hasText: `key-${tag}` });
+  await expect(row).toContainText(`Only Only ${tag}`);
+  const listed = await request.get(`${API}/api/v1/projects`, {
+    headers: { authorization: `Bearer ${secret}` },
+  });
+  const { items } = (await listed.json()) as { items: { id: string }[] };
+  expect(items.map((item) => item.id)).toEqual([project.id]);
+  // Left behind, either of the two would stop the migration from being taken back.
+  page.once("dialog", (dialog) => void dialog.accept());
+  await row.getByRole("button", { name: `Revoke key-${tag}` }).click();
+  await expect(row).toHaveCount(0);
+
+  await page.goto("/settings/access");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(`S_${tag}`);
+  await page.getByRole("combobox", { name: "Who can use it" }).selectOption(project.id);
+  await page.getByLabel("Value", { exact: true }).fill("hidden");
+  await page.getByRole("button", { name: "Store secret" }).click();
+  const secretRow = page.locator("li").filter({ hasText: `S_${tag}` });
+  await expect(secretRow).toContainText(`Only Only ${tag}`);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await secretRow.getByRole("button", { name: `Delete S_${tag}` }).click();
+  await expect(secretRow).toHaveCount(0);
+});
+
 test("somebody who is not an administrator is told so", async ({ page, request }) => {
   const signedIn = await request.post(`${API}/api/v1/auth/login`, { data: ADMIN });
   const { accessToken } = (await signedIn.json()) as { accessToken: string };
@@ -106,6 +150,7 @@ test("a key about to expire is marked, and what to do is said", async ({ page })
           id: key.name,
           prefix: "plim_live_abcdef",
           scopes: ["test.read"],
+          projectIds: null,
           lastUsedAt: null,
           createdAt: inDays(-60),
         })),

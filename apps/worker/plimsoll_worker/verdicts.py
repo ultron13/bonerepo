@@ -38,7 +38,7 @@ async def _tell(org_id: uuid.UUID, run_id: uuid.UUID, attempt: int) -> None:
         if run is None:
             return
         secret = (
-            await credentials.secret_for(session, run.verdict_credential_id)
+            await credentials.secret_for(session, run.verdict_credential_id, run.repo_project_id)
             if run.verdict_credential_id
             else None
         )
