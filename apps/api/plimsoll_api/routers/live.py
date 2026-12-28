@@ -18,7 +18,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from plimsoll_api.config import get_settings
 from plimsoll_api.messaging import get_bus, live_channel
 from plimsoll_api.repositories import runs as repo
-from plimsoll_api.security.permissions import Permission, permissions_for
+from plimsoll_api.security.permissions import Permission, permissions_in
 from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.tokens import AccessClaims, TokenError, decode_access_token
 from plimsoll_contracts.runs import TERMINAL_RUN_STATUSES
@@ -44,10 +44,9 @@ def _origin_allowed(websocket: WebSocket) -> bool:
 
 def _claims_from(raw: str) -> AccessClaims | None:
     try:
-        claims = decode_access_token(raw)
+        return decode_access_token(raw)
     except TokenError:
         return None
-    return claims if Permission.TEST_READ in permissions_for(claims.role) else None
 
 
 async def _first_message(websocket: WebSocket) -> AccessClaims | None:
@@ -92,10 +91,12 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
         return
 
     async with session_for(claims) as session:
+        held = await permissions_in(session, claims, "run_id", run_id)
         run = await repo.get(session, run_id)
-    if run is None:
-        # The run row is the authorisation boundary, and row-level security
-        # means another organisation's run reads as absent rather than denied.
+    if run is None or held is None or Permission.TEST_READ not in held:
+        # Asked of the run's project, as every route does: a guest holds nothing in the
+        # organisation. Row-level security means another organisation's run reads as
+        # absent rather than denied. Never 4401, which a page answers with a new token.
         await websocket.close(code=4404)
         return
     await websocket.send_text(_status_event(run_id, run))

@@ -70,6 +70,8 @@ async def choose(
         )
     elif summary.get("stoppedEarly"):
         problem = "That run was stopped because its target was failing."
+    elif summary.get("unanswered"):
+        problem = "In that run, users were never answered, and that is not in its results."
     elif not (summary.get(results.KEPT_RESULTS) or {}).get("totalSamples"):
         problem = "That run kept no results."
     if problem:

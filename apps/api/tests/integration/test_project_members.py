@@ -1,5 +1,7 @@
 """Who may do what in a project, for each role and each way of being there."""
 
+import asyncio
+import json
 import re
 import uuid
 from collections.abc import Iterator
@@ -7,13 +9,18 @@ from dataclasses import dataclass, field
 
 import httpx
 import pytest
+import sqlalchemy as sa
 
+from plimsoll_api.db.reach import EVERYTHING
+from plimsoll_api.db.session import session_for_org
 from plimsoll_api.security.permissions import Permission
 from plimsoll_api.security.roles import PROJECT_ROLE_PERMISSIONS
 from tests.integration.conftest import ADMIN
 from tests.integration.test_api_keys import _as_key
+from tests.integration.test_live_stream import _refusal, _watch
 from tests.integration.test_project_reach import (
     _a_project_with_everything,
+    _bearer,
     _routes,
     _signed_in,
 )
@@ -339,6 +346,53 @@ def test_stop_everything_stops_what_they_may_and_says_that_some_go_on(people: Pe
         assert people.admin.post(path).json()["left"] == 0
     finally:
         people.admin.post(path)
+
+
+def test_a_guest_watches_a_run_of_their_project(
+    ids: dict[str, str], members: dict[str, httpx.Client], people: People
+) -> None:
+    """They hold nothing in the organisation, and the socket asked there."""
+    _, _, nobody = people.one("GUEST")
+    path = f"/api/v1/tests/{ids['test_id']}/runs"
+    run_id = str(members["TESTER"].post(path).json()["id"])
+
+    async def watch() -> str:
+        # Not there for them, rather than a token to renew: a page would ask for ever.
+        assert await _refusal(run_id, _bearer(nobody)) == 4404
+        async with _watch(run_id, _bearer(members["VIEWER"])) as socket:
+            return str(json.loads(await asyncio.wait_for(socket.recv(), 10))["runId"])
+
+    try:
+        assert asyncio.run(watch()) == run_id
+    finally:
+        members["TESTER"].post(f"/api/v1/runs/{run_id}/cancel")
+
+
+async def test_a_test_runs_the_plans_of_its_own_project(
+    people: People, admin_org: uuid.UUID
+) -> None:
+    """Whoever may only read a project could run its plan from one of their own, with its Git
+    secret, and show the results to everybody."""
+    _, _, engineer = people.one("PERFORMANCE_ENGINEER")
+    test_id = _short_test(engineer)
+    test = engineer.get(f"/api/v1/tests/{test_id}").json()
+    [plan] = test["plans"]
+    elsewhere = _new_project(engineer).json()["id"]
+    body = {"name": "Borrowed", "configuration": test["configuration"], "plans": [plan]}
+    refused = engineer.post(f"/api/v1/projects/{elsewhere}/tests", json=body)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["error"]["details"]["scriptRepoIds"] == [plan["scriptRepoId"]]
+
+    # One from before that was refused is told what to do, and does not run.
+    async with session_for_org(admin_org, EVERYTHING) as session:
+        await session.execute(
+            sa.text("UPDATE script_repos SET project_id = :p WHERE id = :id"),
+            {"p": elsewhere, "id": plan["scriptRepoId"]},
+        )
+    for path in ("runs", "validate"):
+        answer = engineer.post(f"/api/v1/tests/{test_id}/{path}")
+        assert answer.status_code == 422, answer.text
+        assert "in a repository of another project" in answer.text
 
 
 def test_a_mistyped_address_is_not_found(members: dict[str, httpx.Client]) -> None:

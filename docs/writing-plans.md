@@ -24,7 +24,7 @@ number you can believe.
 
 | Element | What it is for |
 | --- | --- |
-| **HTTP Request Defaults** | Where the service is, once. And a *response timeout*: without one a request that never gets an answer is in no result, and its user asks for nothing more |
+| **HTTP Request Defaults** | Where the service is, once. And a *response timeout*: without one a request that never gets an answer is in no result, and its user asks for nothing more. A run whose users still wait half a minute after its end fails, whatever its limits say |
 | **Thread Group** | How many users. It says `${__P(threads,1)}`, `${__P(rampup,1)}` and `${__P(duration,60)}`, and the loop count is *Infinite* |
 | **HTTP Request** | What is asked for. Its name is what you will see in the results |
 | **Response Assertion** | A word that only the right answer has. An error page that arrives with status 200 is otherwise a success, and often a fast one |
@@ -138,6 +138,7 @@ number of users stops asking too, and hides most of it.
 | A transaction takes seconds, its requests do not | Its controller counts the pauses: *Include duration of timer* |
 | Fewer requests than you worked out | The service is slower than you assumed. Users wait for it |
 | `INCONCLUSIVE`, the generators were short of processor | Fewer users for each generator, or fewer listeners and scripts in the plan |
+| "Everybody got an answer" is broken | The service stopped answering some or all, and the plan has no response timeout |
 | The test does not start | *Look for problems* lists every reason at once |
 
 More: [data files](architecture/07-script-repos.md#data-files),

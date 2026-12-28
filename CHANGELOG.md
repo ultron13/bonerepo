@@ -38,6 +38,20 @@ the first three to all, and does not know the last.
   that the key was used.
 - The live view of a run that is no longer there closes with 4404, and not as if it had ended.
 
+### Fixed
+
+- **A target that stopped answering could pass.** Requests without an answer are in no
+  result. A run whose users still wait half a minute after its load is over fails now, as
+  "Everybody got an answer", even with no limits. This needs the new generator image, and
+  earlier versions have the fault. Set a response timeout in the plan, and each counts as an
+  error that your limits judge.
+- A Transaction Controller called the same as a request was counted as that request. It is
+  shown as "Name (group)" now, and a limit on the name is about the request.
+- A test can only use the repositories of its own project. One made over the API with another
+  project's is refused when it starts, and says what to do.
+
+**Point your generator pools at the new image when you upgrade.**
+
 ## 0.1.6 (2026-12-27)
 
 ### Added
