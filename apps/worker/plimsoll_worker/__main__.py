@@ -206,12 +206,10 @@ class Orchestrator:
         self._waiting_since: dict[uuid.UUID, float] = {}
         # When the charts of a run are next looked after.
         self._chart_after: dict[uuid.UUID, float] = {}
-<<<<<<< HEAD
         # And its figures.
         self._figures_after: dict[uuid.UUID, float] = {}
-=======
+        # And the disks of its generators.
         self._disk_after: dict[uuid.UUID, float] = {}
->>>>>>> origin/main
         # The API and the object store, as a generator knows them.
         self._control: list[str] = []
 
@@ -657,11 +655,8 @@ class Orchestrator:
         already gone is the outcome this wanted.
         """
         self._chart_after.pop(run.id, None)
-<<<<<<< HEAD
         self._figures_after.pop(run.id, None)
-=======
         self._disk_after.pop(run.id, None)
->>>>>>> origin/main
         async with session_for_org(org_id, EVERYTHING) as session:
             rows = await repo.generators_for(session, run.id)
         handles = [
