@@ -33,10 +33,24 @@ TEST_IS_OVER = "Notifying test listeners of end of test"
 KILL_AFTER_SECONDS = 30
 # How often it is asked how many users are under way, when they keep arriving.
 CROWD_SECONDS = 1.0
+# How often it is asked how much is on the disk, and where that is. Nothing else in a
+# generator can be written to, or on Docker is meant to be.
+DISK_SECONDS = 5.0
+WRITTEN_TO = Path("/tmp")  # noqa: S108
 # Threads of the engine that are nobody's: its collectors, compilers and listeners.
 OWN_THREADS = 100
 # What JMeter calls the ones that fetch a page's pictures beside a user.
 HELPERS = "ResDownload"
+
+
+def on_disk(directory: Path) -> int:
+    """Bytes that its files take, whoever wrote them. They come and go meanwhile."""
+    found = 0
+    for parent, _, names in os.walk(directory, onerror=lambda _: None):
+        for name in names:
+            with contextlib.suppress(OSError):
+                found += os.lstat(os.path.join(parent, name)).st_blocks * 512
+    return found
 
 
 def threads(group: int) -> int:
@@ -138,7 +152,7 @@ async def execute(
         asyncio.to_thread(_tell, writing, executor.private_input(context))
     )
 
-    ended_by_us = crowded = unanswered = False
+    ended_by_us = crowded = unanswered = full = False
     halt = asyncio.Event()
 
     def tell(received: signal.Signals) -> None:
@@ -156,6 +170,14 @@ async def execute(
                 or await asyncio.to_thread(threads, process.pid) > context.threads + OWN_THREADS
             ):
                 crowded = True
+                halt.set()
+
+    async def hold_the_disk(most: int) -> None:
+        nonlocal full
+        while not halt.is_set():
+            await asyncio.sleep(DISK_SECONDS)
+            if await asyncio.to_thread(on_disk, WRITTEN_TO) > most:
+                full = True
                 halt.set()
 
     async def pass_on() -> None:
@@ -179,6 +201,8 @@ async def execute(
     watchers = [asyncio.create_task(wind_down()), asyncio.create_task(pass_on())]
     if context.arrivals:
         watchers.append(asyncio.create_task(hold_the_ceiling()))
+    if context.most_on_disk is not None:
+        watchers.append(asyncio.create_task(hold_the_disk(context.most_on_disk)))
     try:
         await process.wait()
     finally:
@@ -187,6 +211,8 @@ async def execute(
         tell(signal.SIGKILL)
         await telling
 
+    if full:
+        return Outcome.FULL
     if crowded:
         return Outcome.CROWDED
     if unanswered:

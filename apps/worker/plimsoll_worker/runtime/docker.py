@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import socket
+import sys
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -33,6 +34,7 @@ from plimsoll_worker.runtime.base import (
     GeneratorSpec,
     GeneratorState,
     LimitsNotApplied,
+    in_bytes,
 )
 
 # Room for the JVM heap the agent asks for -- one gigabyte by default -- plus
@@ -50,6 +52,8 @@ ORDINAL_LABEL = "plimsoll.ordinal"
 # On the container that keeps a generator to its targets: which one.
 GUARD_LABEL = "plimsoll.guards"
 GUARD_SECONDS = 60
+# On a generator: how much it may write, in bytes.
+DISK_LABEL = "plimsoll.disk"
 
 
 class DockerRuntime:
@@ -70,6 +74,7 @@ class DockerRuntime:
                 **spec.labels,
                 RUN_LABEL: str(spec.run_id),
                 ORDINAL_LABEL: str(spec.ordinal),
+                DISK_LABEL: str(in_bytes(spec.disk_limit)),
             },
             # Invariant 6. A lost generator is capacity loss and must surface as
             # such, never be papered over by a restart. Docker documents "no" as
@@ -188,6 +193,24 @@ class DockerRuntime:
 
     async def status(self, handles: list[GeneratorHandle]) -> list[GeneratorState]:
         return [await asyncio.to_thread(self._inspect, handle) for handle in handles]
+
+    def _over_disk(self, run_id: uuid.UUID) -> list[int]:
+        found = []
+        for row in self._client.api.containers(
+            size=True, filters={"label": f"{RUN_LABEL}={run_id}"}
+        ):
+            labels = row.get("Labels") or {}
+            if (row.get("SizeRw") or 0) <= int(labels.get(DISK_LABEL) or sys.maxsize):
+                continue
+            with contextlib.suppress(NotFound):
+                self._client.containers.get(row["Id"]).kill()
+            found.append(int(labels[ORDINAL_LABEL]))
+        return sorted(found)
+
+    async def over_disk(self, run_id: uuid.UUID) -> list[int]:
+        """Docker can hold a container to a size only on some file systems, and there only
+        when they were set up for it. So it is asked how much each has written."""
+        return await asyncio.to_thread(self._over_disk, run_id)
 
     def _guard_image(self) -> str:
         """This worker's own, which has what the guard needs and no stranger built."""

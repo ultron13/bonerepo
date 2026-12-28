@@ -36,6 +36,8 @@ spec:
               value: {{ .Values.generators.namespace }}
             - name: PLIMSOLL_GENERATOR_EGRESS
               value: {{ .Values.generators.egress | toJson | quote }}
+            - name: PLIMSOLL_GENERATOR_DISK_LIMIT
+              value: {{ .Values.generators.diskLimit | quote }}
             # The full name: generators are in another namespace.
             - name: PLIMSOLL_INTERNAL_API_URL
               value: http://{{ .Release.Name }}-api.{{ .Release.Namespace }}.svc

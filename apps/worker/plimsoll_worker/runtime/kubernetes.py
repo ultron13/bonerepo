@@ -36,6 +36,7 @@ from plimsoll_worker.runtime.base import (
     GeneratorSpec,
     GeneratorState,
     LimitsNotApplied,
+    in_bytes,
 )
 
 DEFAULT_MEMORY_LIMIT = "2Gi"
@@ -105,6 +106,10 @@ def _memory(limit: str | None) -> str:
     if value.lower().endswith(("g", "m", "k")):
         return f"{value[:-1]}{value[-1].upper()}i"
     return value
+
+
+def _at_most_a_gigabyte(size: str) -> str:
+    return "1Gi" if in_bytes(size) > 1024**3 else _memory(size)
 
 
 class KubernetesRuntime:
@@ -259,7 +264,9 @@ class KubernetesRuntime:
                     "runAsUser": 10001,
                     "seccompProfile": {"type": "RuntimeDefault"},
                 },
-                "volumes": [{"name": "tmp", "emptyDir": {}}],
+                # The kubelet ends this pod, and this one alone, when it has written more.
+                # Without a limit it is the node that runs out, and with it everybody's.
+                "volumes": [{"name": "tmp", "emptyDir": {"sizeLimit": _memory(spec.disk_limit)}}],
                 "containers": [
                     {
                         "name": "generator",
@@ -277,10 +284,14 @@ class KubernetesRuntime:
                             "requests": {
                                 "memory": _memory(spec.memory_limit),
                                 "cpu": str(spec.cpu_limit or DEFAULT_CPU_LIMIT),
+                                # Not the limit: few come near it, and no node would have
+                                # room for many. Unsaid, the cluster asks for the limit.
+                                "ephemeral-storage": _at_most_a_gigabyte(spec.disk_limit),
                             },
                             "limits": {
                                 "memory": _memory(spec.memory_limit),
                                 "cpu": str(spec.cpu_limit or DEFAULT_CPU_LIMIT),
+                                "ephemeral-storage": _memory(spec.disk_limit),
                             },
                         },
                         "securityContext": {
@@ -332,6 +343,18 @@ class KubernetesRuntime:
                 continue
             found.append(GeneratorHandle(ordinal=int(ordinal), external_ref=pod.metadata.name))
         return sorted(found, key=lambda handle: handle.ordinal)
+
+    async def over_disk(self, run_id: uuid.UUID) -> list[int]:
+        """The kubelet has ended them already, and said why."""
+        api = await self._core()
+        listing = await api.list_namespaced_pod(
+            self._namespace, label_selector=f"{RUN_LABEL}={run_id}"
+        )
+        return sorted(
+            int((pod.metadata.labels or {}).get(ORDINAL_LABEL) or 0)
+            for pod in listing.items
+            if pod.status.reason == "Evicted" and _wrote_too_much(pod.status.message or "")
+        )
 
     async def status(self, handles: list[GeneratorHandle]) -> list[GeneratorState]:
         api = await self._core()
@@ -425,6 +448,12 @@ class KubernetesRuntime:
             f"The cluster is reachable and pods may be created in {self._namespace}. "
             f"The image {image} is pulled by the node that schedules the generator."
         )
+
+
+def _wrote_too_much(message: str) -> bool:
+    """Not for a node that is short of disk whoever used it, which says "low on resource"."""
+    said = ("exceeds the total limit", "exceeds the limit", "exceeded its local")
+    return any(words in message for words in said)
 
 
 def _exit_code(pod: Any) -> int | None:

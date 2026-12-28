@@ -192,8 +192,15 @@ flowchart LR
 An arrow is let through and a cross is not, by a `NetworkPolicy` on Kubernetes and by the
 guard's rules on Docker.
 
-- Non-root user, read-only root filesystem, no added capabilities.
+- Non-root user, no added capabilities. On Kubernetes the root filesystem is read-only and
+  `/tmp` is all that can be written to; on Docker the container can write to what its user
+  owns, so that what it wrote can be measured.
 - CPU and memory limits per generator, so one run cannot starve another.
+- A limit on what it writes (`PLIMSOLL_GENERATOR_DISK_LIMIT`, `generators.diskLimit` in the
+  chart, 10 GB). The agent stops at nine tenths of it and says why. A plan's own code could
+  end the agent, so the runtime holds it too: the kubelet ends the pod, and on Docker the
+  worker looks every ten seconds and ends the container. Between two looks a fast writer
+  can go past it, and a file that is deleted while it is open is not seen.
 - Each run can connect to its organisation's permitted targets and the control
   plane, and not to another run's or its generators.
 - No cloud metadata access — otherwise a malicious plan could exfiltrate the

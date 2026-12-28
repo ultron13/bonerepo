@@ -88,6 +88,8 @@ def _pod(ordinal: int, phase: str, exit_code: int | None = None) -> Any:
         ),
         status=SimpleNamespace(
             phase=phase,
+            reason=None,
+            message=None,
             container_statuses=[SimpleNamespace(state=SimpleNamespace(terminated=terminated))],
         ),
     )
@@ -122,8 +124,38 @@ async def test_a_generator_is_bounded_and_requests_what_it_limits() -> None:
         [_spec(0, memory_limit="4g", cpu_limit=3.0)]
     )
     resources = api.created[0]["spec"]["containers"][0]["resources"]
-    assert resources["limits"] == {"memory": "4Gi", "cpu": "3.0"}
-    assert resources["requests"] == resources["limits"]
+    disk = "ephemeral-storage"
+    assert resources["limits"] == {"memory": "4Gi", "cpu": "3.0", disk: "10Gi"}
+    # All but the disk: no node has room for many who might fill theirs.
+    assert resources["requests"] == {**resources["limits"], disk: "1Gi"}
+
+
+async def test_what_a_generator_writes_is_bounded_and_said() -> None:
+    api = FakeApi()
+    await KubernetesRuntime(policies=FakePolicies(), api=api).provision(
+        [_spec(0, disk_limit="500m")]
+    )
+    pod = api.created[0]["spec"]
+    assert pod["volumes"] == [{"name": "tmp", "emptyDir": {"sizeLimit": "500Mi"}}]
+    resources = pod["containers"][0]["resources"]
+    assert resources["limits"]["ephemeral-storage"] == "500Mi"
+    assert resources["requests"]["ephemeral-storage"] == "500Mi"
+
+    # In the kubelet's words. The last is about the node, whoever filled it.
+    pods = {}
+    for ordinal, message in enumerate(
+        (
+            "Pod ephemeral local storage usage exceeds the total limit of containers 10Gi. ",
+            'Usage of EmptyDir volume "tmp" exceeds the limit "10Gi". ',
+            'Container generator exceeded its local ephemeral storage limit "10Gi". ',
+            "The node was low on resource: ephemeral-storage. ",
+        )
+    ):
+        pods[f"p{ordinal}"] = pod = _pod(ordinal, "Failed")
+        pod.status.reason, pod.status.message = "Evicted", message
+    pods["alive"] = _pod(4, "Running")
+    runtime = KubernetesRuntime(policies=FakePolicies(), api=FakeApi(pods))
+    assert await runtime.over_disk(RUN) == [0, 1, 2]
 
 
 async def test_a_pool_that_says_nothing_still_gets_a_bound() -> None:

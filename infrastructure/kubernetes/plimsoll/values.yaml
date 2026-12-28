@@ -42,6 +42,10 @@ generators:
     cpu: "32"
     memory: 64Gi
     pods: "16"
+  # What one generator may write: its results, its log, and whatever a plan saves. A row of
+  # results is some 100 bytes, so ten gigabytes is a hundred million requests. One that
+  # writes more is ended alone; without a limit it takes the node's disk from every pod.
+  diskLimit: 10g
   # Where any generator may ever send load, as address ranges: core
   # NetworkPolicy does not know hostnames. Empty means nowhere, which is the safe
   # default and a useless one. Each run is given the part of this that its
