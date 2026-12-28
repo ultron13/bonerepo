@@ -24,6 +24,7 @@ from plimsoll_api.main import app
 from tests.integration.conftest import ADMIN, API_URL
 from tests.integration.test_live_stream import _refusal, _watch
 from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
+from tests.integration.test_users_api import _drop_org, _make_org_with_one_admin
 
 pytestmark = pytest.mark.integration
 
@@ -353,15 +354,20 @@ async def test_seeing_everything_ends_where_it_was_asked_for(closed: Closed) -> 
 
 async def test_a_member_is_of_the_project_s_own_organisation(closed: Closed) -> None:
     """A foreign key looks past row-level security, so it has to name the organisation."""
-    with pytest.raises(DBAPIError, match="fk_members_user_org"):
-        async with session_for_org(uuid.UUID(closed.org), EVERYTHING) as session:
-            await session.execute(
-                sa.text(
-                    "INSERT INTO project_members (organization_id, project_id, user_id, role) "
-                    "VALUES (:org, :project, :person, 'VIEWER')"
-                ),
-                {"org": closed.org, "project": closed.project_id, "person": uuid.uuid4()},
-            )
+    elsewhere, somebody = _make_org_with_one_admin()
+    try:
+        with pytest.raises(DBAPIError, match="fk_members_user_org"):
+            async with session_for_org(uuid.UUID(closed.org), EVERYTHING) as session:
+                await session.execute(
+                    sa.text(
+                        "INSERT INTO project_members "
+                        "  (organization_id, project_id, user_id, role) "
+                        "VALUES (:org, :project, :person, 'VIEWER')"
+                    ),
+                    {"org": closed.org, "project": closed.project_id, "person": somebody},
+                )
+    finally:
+        _drop_org(elsewhere)
 
 
 def test_every_table_is_under_the_rule_or_says_why_not() -> None:

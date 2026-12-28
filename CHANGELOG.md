@@ -13,6 +13,8 @@ version may change an interface.
   sees what they saw. This is the first step of [project roles](docs/architecture/08-project-access.md).
 - The tests, runs and repositories of a project that does not exist answer 404, and no
   longer an empty list.
+- An `Idempotency-Key` used again for a test that does not exist answers 404, and no longer
+  that the key was used.
 - The live view of a run that is no longer there closes with 4404, and not as if it had ended.
 
 ## 0.1.6 (2026-12-27)
