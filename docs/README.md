@@ -13,6 +13,7 @@ Read in order the first time.
 | [5. Security](architecture/05-security.md) | Threat model, target policy, auth, secrets, isolation |
 | [6. API](architecture/06-api.md) | REST and WebSocket surface, idempotency, CI integration |
 | [7. Script repositories](architecture/07-script-repos.md) | The tester-owned repo contract: layout, `plimsoll.yaml`, plugins, verify |
+| [8. Access to a project](architecture/08-project-access.md) | A design: who may see a project, and what they may do there |
 
 ## Using it
 
@@ -42,6 +43,7 @@ open a discussion.
 | [ADR-0011](adr/0011-when-the-generator-was-the-limit.md) | A run whose generators were short of processor proves nothing |
 | [ADR-0012](adr/0012-load-as-a-rate.md) | New users at a rate, by JMeter's Open Model Thread Group |
 | [ADR-0013](adr/0013-results-as-commit-statuses.md) | Results in GitHub are commit statuses, with a token |
+| [ADR-0014](adr/0014-project-roles.md) | Who may see a project, and what they may do there |
 
 ## Planning
 

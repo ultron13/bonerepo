@@ -113,8 +113,10 @@ CREATE TABLE project_members (
 ```
 
 Roles: `SUPER_ADMIN`, `ORG_ADMIN`, `PROJECT_ADMIN`, `PERFORMANCE_ENGINEER`,
-`TESTER`, `VIEWER`, `SERVICE_ACCOUNT`. Project role overrides organisation role
-for resources within that project.
+`TESTER`, `VIEWER`, `SERVICE_ACCOUNT`. How a role in
+a project and one in the organisation go together is in
+[access to a project](08-project-access.md), which is a design. `project_members` is not
+read yet.
 
 Permissions: `project.read|write`, `script.read|write`, `test.read|write|execute|stop`,
 `results.read`, `reports.create`, `admin.users`, `admin.system`.

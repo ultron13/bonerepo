@@ -32,3 +32,11 @@ A new cross-tenant function: a grant to `plimsoll_auth` and a `cross_organisatio
 - `migrations/env.py` takes an advisory lock and sets `lock_timeout`, so a blocked migration fails instead of queueing every request behind it. Do not remove either.
 - A column that holds a secret goes in `TABLES` in `scripts/rotate-credential-key.py`, or the next rotation loses it.
 - Timestamps are `TIMESTAMPTZ`.
+
+## A policy that asks another table
+
+- Two tables whose policies ask each other are refused as endless recursion, and so is every query on either. Give one of them the column it asks for.
+- Ask with `x IN (SELECT id FROM small_table)`, which is worked out once for a query. Asked for each row, or against a table as long as `test_runs`, it took 100 to 180 ms where a column of its own took 5.
+- `INSERT … RETURNING` needs the new row to be visible as well. A policy that depends on a second row refuses the first.
+- A count for the whole organisation is wrong, and silent, as soon as a policy hides part of it.
+- Try it before proposing it: `createdb -T` a copy, fill it, `EXPLAIN ANALYZE` as `plimsoll_app`, and drop it.
