@@ -23,6 +23,9 @@ NAMES = 50
 
 
 async def _require(session: AsyncSession, project_id: uuid.UUID, user_id: uuid.UUID) -> sa.Row[Any]:
+    # First, and for every one of these: the table of members knows only its organisation,
+    # so whoever names a project that they cannot see would find its members.
+    await projects.require(session, project_id)
     row = await repo.get(session, project_id, user_id)
     if row is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such member of this project.")

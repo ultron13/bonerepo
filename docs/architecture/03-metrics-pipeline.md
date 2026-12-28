@@ -177,6 +177,17 @@ Instead:
 Per-transaction drill-down in the UI arrives in v0.2 backed by the raw artifacts,
 not by a transaction table.
 
+### What JMeter does not say
+
+- **Which kind a transaction is.** A Transaction Controller writes a result beside those of its
+  requests, and is left out of the figures for the whole run. With "Generate parent sample"
+  it writes one in place of them, and is a request like any other. Both look the same in the
+  JTL. The agent reads it from the plan.
+- **What never got an answer.** Such a request is in no result. An engine that is still there
+  half a minute after its load is over, has written nothing for 20 seconds, and has not
+  logged that the test is over, has users who wait. The agent says so, and the run is `FAIL`:
+  how many wait is not known, so no limit can say that they are few enough.
+
 ## Infrastructure metrics
 
 ### The generator itself

@@ -18,6 +18,9 @@ class Outcome(Enum):
     FAILED = auto()
     # More users were under way at once than it may have.
     CROWDED = auto()
+    # Ended by force when it should have been over, with users who still waited for an
+    # answer. Everything that was answered is in its results.
+    UNANSWERED = auto()
 
 
 @dataclass(frozen=True)

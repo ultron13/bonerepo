@@ -70,6 +70,7 @@ def build_snapshot(
                 "advice": [
                     item.model_dump(mode="json") for item in assessment.advice.get(index, [])
                 ],
+                "parentTransactions": assessment.parents.get(index, False),
                 "sharedOut": [
                     item.model_dump(mode="json") for item in assessment.shared_out.get(index, [])
                 ],

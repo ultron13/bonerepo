@@ -8,7 +8,8 @@ description: "Change anything that measures or reports performance: JTL parsing,
 JTL → per-window HDR histogram in the agent → Redis stream → worker merges → database → API and web.
 
 - **Never average percentiles**, across generators, windows or transactions. Merge the sketches, then read the percentile once.
-- **Transaction controllers are groups, not requests.** They appear as rows flagged `controller` and are left out of the overall figure, or every request inside one counts twice.
+- **Transaction controllers are groups, not requests.** They appear as rows flagged `controller` and are left out of the overall figure, or every request inside one counts twice. One that "generates parent sample" is the exception: JMeter writes it *in place of* its requests, so it is one. The JTL does not say which; the plan does (`apps/agent/plimsoll_agent/transactions.py`).
+- **What is in no result is not known to be good.** JMeter writes nothing for a request that never got an answer. The agent says `unanswered` when it had to end an engine that was silent and not done.
 - **The overall row comes from the merged distribution** of all requests, not from the transaction rows.
 - **Ingest exactly once in effect.** Streams redeliver; `metric_receipts` is what stops a repeat from counting.
 - **Hold the run before writing its windows** (`claim_runs`). Two workers read one stream, and locking a row does not help while there is no row.

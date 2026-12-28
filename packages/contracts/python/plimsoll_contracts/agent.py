@@ -24,6 +24,9 @@ SHARES_DATA = "shares-data"
 SENDS_ARRIVALS = "sends-arrivals"
 # Takes one user through the plan once, and reports what was said.
 CHECKS_PLANS = "checks-plans"
+# Counts a transaction that JMeter reports in place of its requests. One that does not
+# leaves it out, and what fails in it is in no error rate.
+COUNTS_PARENTS = "counts-parents"
 
 
 class AgentState(StrEnum):
@@ -87,6 +90,9 @@ class GeneratorHealth(BaseModel):
     # rate was asked for, or the run did not get to its end.
     arrivals_planned: int = Field(default=0, ge=0)
     arrivals_made: int = Field(default=0, ge=0)
+    # The engine had to be ended by force, long after the load was over, while users still
+    # waited for an answer. What they waited for is in no result.
+    unanswered: bool = False
 
 
 class StateReport(BaseModel):

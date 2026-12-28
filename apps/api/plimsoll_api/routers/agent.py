@@ -25,6 +25,7 @@ from plimsoll_api.services import credentials
 from plimsoll_contracts import arrivals
 from plimsoll_contracts.agent import (
     CHECKS_PLANS,
+    COUNTS_PARENTS,
     SENDS_ARRIVALS,
     SHARES_DATA,
     Accepted,
@@ -145,6 +146,11 @@ async def agent_channel(websocket: WebSocket, run_id: uuid.UUID) -> None:
                 elif snapshot.get("check") and CHECKS_PLANS not in supports:
                     # It would send the plan's own load.
                     lacks = TOO_OLD.format(what="check a plan")
+                elif plan.get("parentTransactions") and COUNTS_PARENTS not in supports:
+                    # It would leave them out of the results, with whatever fails in them.
+                    lacks = TOO_OLD.format(
+                        what='count a transaction that "generates parent sample"'
+                    )
                 if lacks:
                     async with session_for_org(claims.organization_id, EVERYTHING) as session:
                         await repo.report_from_agent(

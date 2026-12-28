@@ -97,6 +97,13 @@ async def gather(
     plans = []
     for plan in document.plans:
         row = await script_repos.require(session, plan.script_repo_id)
+        if row.project_id != document.row.project_id:
+            # Made before that was refused.
+            raise PlimsollError(
+                ErrorCode.TEST_NOT_RUNNABLE,
+                "The plan of this test is in a repository of another project. Connect that "
+                "repository to this project as well, and choose it on the test's page.",
+            )
         plans.append(
             PlanInput(
                 script_repo_id=plan.script_repo_id,
@@ -328,6 +335,8 @@ class Assessment:
     advice: dict[int, list[Advice]] = field(default_factory=dict)
     # The data files that are shared out, for each plan.
     shared_out: dict[int, list[SharedOut]] = field(default_factory=dict)
+    # Whether some of its transactions are reported in place of their requests.
+    parents: dict[int, bool] = field(default_factory=dict)
 
 
 async def assess(inputs: PreflightInput) -> Assessment:
@@ -405,6 +414,7 @@ async def assess(inputs: PreflightInput) -> Assessment:
         variables={index: summary.variables for index, summary in read.items()},
         advice={index: summary.advice for index, summary in read.items()},
         shared_out={index: item.shared_out for index, item in data.items()},
+        parents={index: bool(summary.parent_transactions) for index, summary in read.items()},
         targets=sorted(
             {
                 host

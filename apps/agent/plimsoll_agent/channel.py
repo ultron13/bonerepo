@@ -28,6 +28,7 @@ from plimsoll_agent.clock import Clock
 from plimsoll_contracts.agent import (
     CHECKS_PLANS,
     CONTROL_LOST_SECONDS,
+    COUNTS_PARENTS,
     SENDS_ARRIVALS,
     SHARES_DATA,
     AgentState,
@@ -186,7 +187,7 @@ class Link:
                         Register(
                             ordinal=self._ordinal,
                             version=VERSION,
-                            supports=[SHARES_DATA, SENDS_ARRIVALS, CHECKS_PLANS],
+                            supports=[SHARES_DATA, SENDS_ARRIVALS, CHECKS_PLANS, COUNTS_PARENTS],
                         ).model_dump_json()
                     )
                     answer = json.loads(await asyncio.wait_for(socket.recv(), 60))

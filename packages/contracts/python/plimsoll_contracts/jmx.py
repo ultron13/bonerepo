@@ -90,6 +90,11 @@ class RiskyElement:
 class PlanSummary:
     thread_groups: list[str] = field(default_factory=list)
     transaction_controllers: list[str] = field(default_factory=list)
+    # Those that JMeter reports in place of the requests in them: it writes one result for
+    # the transaction, and says nothing of what it consists of.
+    parent_transactions: list[str] = field(default_factory=list)
+    # What the requests themselves are called.
+    requests: list[str] = field(default_factory=list)
     timers: list[str] = field(default_factory=list)
     # Names the plan expects from outside: referenced, and defined nowhere in it.
     variables: list[str] = field(default_factory=list)
@@ -226,6 +231,8 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     thread_groups: set[str] = set()
     main_groups: list[tuple[str, bool]] = []
     controllers: set[str] = set()
+    parents: set[str] = set()
+    requests: set[str] = set()
     timers: set[str] = set()
     data_files: set[str] = set()
     data_sets: list[DataSet] = []
@@ -264,6 +271,8 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
                 numbered_users = numbered_users and testclass == "ThreadGroup"
         elif testclass == "TransactionController":
             controllers.add(name_of(element))
+            if props.get("TransactionController.parent") == "true":
+                parents.add(name_of(element))
         elif testclass.endswith("Timer"):
             timers.add(name_of(element))
         elif testclass == "CSVDataSet":
@@ -308,6 +317,9 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
             if props.get(prop):
                 targets.add(PlanTarget(scheme, props[prop], None))
 
+        if testclass in HTTP_SAMPLERS or testclass.endswith("Sampler"):
+            requests.add(name_of(element))
+
         if testclass in CONTAINED:
             risky.add(RiskyElement(name_of(element), testclass, CONTAINED[testclass]))
         if reason := why_refused(testclass):
@@ -335,6 +347,8 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     return PlanSummary(
         thread_groups=sorted(filter(None, thread_groups)),
         transaction_controllers=sorted(filter(None, controllers)),
+        parent_transactions=sorted(filter(None, parents)),
+        requests=sorted(filter(None, requests)),
         timers=sorted(filter(None, timers)),
         variables=sorted(undefined | required),
         data_files=sorted(data_files),

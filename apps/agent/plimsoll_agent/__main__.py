@@ -29,6 +29,7 @@ from plimsoll_agent.jtl import JtlReader
 from plimsoll_agent.plan import prepare
 from plimsoll_agent.scrub import Scrubber
 from plimsoll_agent.targets import TargetRefused, refuse_blocked_addresses, refuse_disallowed
+from plimsoll_agent.transactions import Transactions
 from plimsoll_contracts.agent import AgentState, Command
 from plimsoll_contracts.arrivals import ArrivalStage
 from plimsoll_contracts.check import REPORT_NAME
@@ -138,6 +139,7 @@ async def _fold_while_running(
     results: Path,
     finished: asyncio.Event,
     scrubber: Scrubber,
+    transactions: Transactions,
 ) -> None:
     """Tail the JTL beside JMeter and ship each window as it closes.
 
@@ -151,7 +153,7 @@ async def _fold_while_running(
     def absorb(text: str) -> None:
         for sample in reader.feed(text):
             sample = replace(
-                sample,
+                transactions.told_apart(sample),
                 at=sample.at + link.clock.correction,
                 message=scrubber.text(sample.message),
             )
@@ -182,7 +184,9 @@ async def _fold_while_running(
             await asyncio.to_thread(handle.close)
 
 
-async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[str, str], Scrubber]:
+async def _prepare(
+    link: Link, registered: dict[str, Any]
+) -> tuple[Path, dict[str, str], Scrubber, Transactions]:
     """Fetch the bundle and refuse anything the policy does not permit.
 
     Both happen before a single request leaves this container.
@@ -233,7 +237,12 @@ async def _prepare(link: Link, registered: dict[str, Any]) -> tuple[Path, dict[s
         [item.path for item in shared_out if item.distribution is Distribution.UNIQUE],
         RECORDING if registered.get("check") else None,
     )
-    return runnable, variables, Scrubber(variables, known=hosts)
+    return (
+        runnable,
+        variables,
+        Scrubber(variables, known=hosts),
+        Transactions(summary.parent_transactions, summary.requests),
+    )
 
 
 async def _watch(link: Link, folder: Folder, watch: Watch, finished: asyncio.Event) -> None:
@@ -264,6 +273,7 @@ async def _generate(
     plan_file: Path,
     variables: dict[str, str],
     scrubber: Scrubber,
+    transactions: Transactions,
 ) -> Outcome:
     finished = asyncio.Event()
     link.clock.settle()
@@ -286,6 +296,7 @@ async def _generate(
             OUTPUT / RESULTS_NAME,
             finished,
             scrubber,
+            transactions,
         )
     )
     watching = asyncio.create_task(_watch(link, folder, watch, finished))
@@ -315,6 +326,8 @@ async def _generate(
             logger.exception("the last results could not be summarised")
             raise ResultsUnread from exc
     said: dict[str, Any] = {**link.clock.report(), "first_request": folder.first}
+    if outcome is Outcome.UNANSWERED:
+        said["unanswered"] = True
     if outcome is Outcome.COMPLETED and not link.stop.is_set():
         # One that was stopped had no chance to send them all.
         said |= {"arrivals_planned": arrivals(stages), "arrivals_made": folder.arrived}
@@ -351,7 +364,7 @@ async def run_agent() -> int:
             return 1
 
         try:
-            plan_file, variables, scrubber = await _prepare(link, registered)
+            plan_file, variables, scrubber, transactions = await _prepare(link, registered)
         except (BundleError, TargetRefused) as exc:
             # Refused before any traffic is generated, and said out loud: an
             # operator has to know which target or which digest was wrong.
@@ -363,7 +376,9 @@ async def run_agent() -> int:
 
         await link.report(AgentState.RUNNING)
         try:
-            outcome = await _generate(link, registered, plan_file, variables, scrubber)
+            outcome = await _generate(
+                link, registered, plan_file, variables, scrubber, transactions
+            )
         except OSError as exc:
             return await _conclude(link, AgentState.FAILED, f"JMeter could not be started: {exc}")
         except ResultsUnread:
@@ -378,7 +393,7 @@ async def run_agent() -> int:
         missing = await upload_artifacts(link, OUTPUT, scrubber)
         if outcome is Outcome.CROWDED:
             return await _conclude(link, AgentState.FAILED, CROWDED)
-        if outcome is not Outcome.COMPLETED:
+        if outcome not in (Outcome.COMPLETED, Outcome.UNANSWERED):
             return await _conclude(
                 link, AgentState.FAILED, "JMeter exited with an error; see jmeter.log."
             )

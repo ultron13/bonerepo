@@ -41,10 +41,17 @@ class TestDocument:
 
 
 async def _check_references(
-    session: AsyncSession, configuration: WorkloadSpec, plans: list[TestPlanSpec]
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    configuration: WorkloadSpec,
+    plans: list[TestPlanSpec],
 ) -> None:
     """Every unknown reference is collected, so a caller fixes the set rather
-    than one identifier per request."""
+    than one identifier per request.
+
+    A repository of another project is one too, although whoever asks may see it: running
+    its plan opens that project's Git secret, and shows its results to whoever sees this.
+    """
     problems: dict[str, Any] = {}
     if await pools_repo.get(session, configuration.generator_pool_id) is None:
         problems["generatorPoolId"] = str(configuration.generator_pool_id)
@@ -52,7 +59,8 @@ async def _check_references(
     missing = [
         str(plan.script_repo_id)
         for plan in plans
-        if await script_repos_repo.get(session, plan.script_repo_id) is None
+        if (found := await script_repos_repo.get(session, plan.script_repo_id)) is None
+        or found.project_id != project_id
     ]
     if missing:
         problems["scriptRepoIds"] = missing
@@ -60,7 +68,7 @@ async def _check_references(
     if problems:
         raise PlimsollError(
             ErrorCode.VALIDATION_FAILED,
-            "The test refers to resources that do not exist.",
+            "The test refers to resources that do not exist in its project.",
             problems,
         )
 
@@ -100,7 +108,7 @@ async def create(
     copied_from: uuid.UUID | None = None,
 ) -> TestDocument:
     await projects_service.require(session, project_id)
-    await _check_references(session, body.configuration, body.plans)
+    await _check_references(session, project_id, body.configuration, body.plans)
 
     row = await repo.insert(
         session,
@@ -181,6 +189,7 @@ async def update(
     if body.configuration is not None or body.plans is not None:
         await _check_references(
             session,
+            current.row.project_id,
             body.configuration or WorkloadSpec.model_validate(current.row.configuration),
             body.plans if body.plans is not None else current.plans,
         )

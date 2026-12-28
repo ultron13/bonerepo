@@ -6,11 +6,12 @@ import asyncio
 import contextlib
 import os
 import signal
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from plimsoll_executor.base import ExecutionContext, Outcome
-from plimsoll_executor.jmeter import DRAIN_SECONDS, JMeterExecutor
+from plimsoll_executor.jmeter import DRAIN_SECONDS, LOG_NAME, RESULTS_NAME, JMeterExecutor
 
 # The heap is sized from the container rather than fixed, because the container
 # is sized by the pool. A fixed -Xmx larger than the limit is killed the moment
@@ -23,6 +24,10 @@ DEFAULT_JVM_ARGS = "-XX:InitialRAMPercentage=40 -XX:MaxRAMPercentage=75"
 
 # After the planned duration: threads finish the request they are on.
 DEADLINE_GRACE_SECONDS = 30
+# Without a result for this long, at the end of that, nobody is being answered.
+SILENT_SECONDS = 20
+# What JMeter writes in its log when the last user has left.
+TEST_IS_OVER = "Notifying test listeners of end of test"
 # After being asked to stop. Long enough to write results, short enough that a
 # plan which ignores the request is not still sending traffic a minute later.
 KILL_AFTER_SECONDS = 30
@@ -52,6 +57,21 @@ def threads(group: int) -> int:
                 with contextlib.suppress(OSError):
                     found += not (thread / "comm").read_text().startswith(HELPERS)
     return found
+
+
+def _still_waiting(output: Path) -> bool:
+    """Whether users of an engine that will not end wait for an answer.
+
+    Not every one that has to be ended does. A plan that never reads its duration goes on,
+    and its results with it. And one can be done and stay, held by a plugin's thread: it
+    has said then that the test is over.
+    """
+    with contextlib.suppress(OSError):
+        if time.time() - (output / RESULTS_NAME).stat().st_mtime < SILENT_SECONDS:
+            return False
+    with contextlib.suppress(OSError), (output / LOG_NAME).open(errors="replace") as log:
+        return not any(TEST_IS_OVER in line for line in log)
+    return True
 
 
 def _tell(descriptor: int, content: bytes) -> None:
@@ -118,7 +138,7 @@ async def execute(
         asyncio.to_thread(_tell, writing, executor.private_input(context))
     )
 
-    ended_by_us = crowded = False
+    ended_by_us = crowded = unanswered = False
     halt = asyncio.Event()
 
     def tell(received: signal.Signals) -> None:
@@ -143,12 +163,14 @@ async def execute(
         halt.set()
 
     async def wind_down() -> None:
-        nonlocal ended_by_us
+        nonlocal ended_by_us, unanswered
         allowed = context.duration_seconds + DEADLINE_GRACE_SECONDS
         if context.arrivals:
             allowed += DRAIN_SECONDS
-        with contextlib.suppress(TimeoutError):
+        try:
             await asyncio.wait_for(halt.wait(), timeout=allowed)
+        except TimeoutError:
+            unanswered = await asyncio.to_thread(_still_waiting, context.output_directory)
         ended_by_us = True
         tell(signal.SIGTERM)
         await asyncio.sleep(KILL_AFTER_SECONDS)
@@ -167,6 +189,8 @@ async def execute(
 
     if crowded:
         return Outcome.CROWDED
+    if unanswered:
+        return Outcome.UNANSWERED
     if ended_by_us:
         # The engine exits non-zero because we signalled it, and an exit code
         # that reports our own request back to us says nothing about the run.

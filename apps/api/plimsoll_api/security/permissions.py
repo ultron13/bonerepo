@@ -73,7 +73,7 @@ def requires(permission: Permission, *, of: str | None = None) -> Callable[..., 
     assert of is None or of in (*NOT_THERE, ANY_PROJECT, WHAT_THEY_SEE), of
 
     async def guard(principal: CurrentPrincipal, request: Request) -> None:
-        if of is None or held_everywhere(principal):
+        if of is None or (held_everywhere(principal) and not principal.for_projects):
             allowed = permission in held_by(principal)
         elif of == WHAT_THEY_SEE:
             allowed = principal.role == GUEST or permission in held_by(principal)
