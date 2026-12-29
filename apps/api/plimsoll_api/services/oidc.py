@@ -27,6 +27,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.repositories import identity_providers as repo
@@ -79,15 +80,22 @@ async def sign_in(
         # First sign-in. No password is set, and none can be: the account has
         # no local credential to guess, and `authenticate` already refuses a
         # user whose password_hash is NULL.
-        row = await users_admin.insert(
-            session,
-            user_id=uuid.uuid4(),
-            org_id=org_id,
-            email=identity.email,
-            name=identity.name,
-            org_role=role,
-            password_hash=None,
-        )
+        try:
+            row = await users_admin.insert(
+                session,
+                user_id=uuid.uuid4(),
+                org_id=org_id,
+                email=identity.email,
+                name=identity.name,
+                org_role=role,
+                password_hash=None,
+            )
+        except IntegrityError as exc:
+            # In another organisation, or made by a second sign-in at this very moment.
+            raise OidcError(
+                "No account could be made for this address. Try once more, and then ask "
+                "your administrator."
+            ) from exc
         return uuid.UUID(str(row.id)), str(row.org_role)
 
     if existing.status != "ACTIVE":

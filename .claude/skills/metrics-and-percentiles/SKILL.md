@@ -8,6 +8,7 @@ description: "Change anything that measures or reports performance: JTL parsing,
 JTL → per-window HDR histogram in the agent → Redis stream → worker merges → database → API and web.
 
 - **Never average percentiles**, across generators, windows or transactions. Merge the sketches, then read the percentile once.
+- **Read one with `percentile()` only.** The library's own rounds the rank to the nearest, which is one too low for few requests. Give it `slowest` wherever the maximum is shown beside it.
 - **Transaction controllers are groups, not requests.** They appear as rows flagged `controller` and are left out of the overall figure, or every request inside one counts twice. "Generate parent sample" changes nothing here: JMeter 5.6.3 writes the requests after the transaction, whatever its manual suggests. An audit took the manual's word and reported a fault that was not there. Ask JMeter itself: `apps/api/tests/integration/test_honest_verdicts.py`.
 - **Never hold a run's windows.** `apps/api/plimsoll_api/services/folding.py` reads them as a stream, one name after another, and unpacks each once; an unpacked sketch is 200 kB. `Fold` is for a run that ended, `Running` for one that goes on, kept in Redis between two looks and worth nothing more than the time to make it again. Both have to say the same: `apps/api/tests/unit/test_folding.py` holds them against every single time.
 - **A step is not a request.** JMeter writes the hops of a redirect and the resources of a page after their request, as "Name-0", "Name-1". `apps/agent/plimsoll_agent/transactions.py` leaves them out. Do not turn `subresults` off instead: the requests of a parent transaction are subresults too.
@@ -30,4 +31,4 @@ JTL → per-window HDR histogram in the agent → Redis stream → worker merges
 
 ## Checking a number
 
-Take the raw `results.jtl` files of every generator, drop controller rows, sort the elapsed times together, and read the percentile. The product should agree to within HDR precision. Test with *different* distributions on each generator: two that share the same p95 merge to that same p95, so such a test cannot tell a correct merge from an average.
+Take the raw `results.jtl` files of every generator, drop controller rows, sort the elapsed times together, and read the percentile. The product should agree to within HDR precision. Test with *different* distributions on each generator: two that share the same p95 merge to that same p95, so such a test cannot tell a correct merge from an average. Check the median too, and let each generator be the slow one in turn: a merge that forgets all but the last passes a high percentile whenever the slow one comes last.

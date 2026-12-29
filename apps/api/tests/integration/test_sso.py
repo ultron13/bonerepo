@@ -21,6 +21,7 @@ import pytest
 import sqlalchemy as sa
 
 from tests.integration.conftest import API_URL
+from tests.integration.test_organizations_api import _create, created  # noqa: F401
 
 pytestmark = pytest.mark.integration
 
@@ -208,6 +209,17 @@ def test_an_unverified_address_does_not_become_an_account(
     assert "not verified" in response.text
 
 
+def test_an_address_of_another_organisation_gets_an_answer(
+    configured: dict[str, str],
+    created: list[str],  # noqa: F811
+) -> None:
+    email = f"elsewhere-{uuid.uuid4().hex[:8]}@{DOMAIN}"
+    created.append(_create(adminEmail=email).json()["id"])
+    response = _sign_in(configured["startUrl"], plimsoll_email=email)
+    assert response.status_code == 401, response.text
+    assert "No account could be made" in response.text
+
+
 def test_an_address_outside_the_declared_domains_gets_no_account(
     admin_client: httpx.Client, configured: dict[str, str]
 ) -> None:
@@ -254,6 +266,48 @@ def test_a_state_cannot_be_used_twice(
         assert browser.get(callback).status_code == 302
         # The second attempt carries a state that has already been spent.
         assert browser.get(callback).status_code == 401
+
+
+def test_only_the_browser_that_began_can_finish(
+    admin_client: httpx.Client, configured: dict[str, str]
+) -> None:
+    """A link to the end of somebody else's sign-in would make whoever opens it them."""
+    with (
+        httpx.Client(timeout=30, follow_redirects=False) as browser,
+        httpx.Client(timeout=30, follow_redirects=False) as other,
+    ):
+        started = browser.get(configured["startUrl"].replace("http://localhost:8000", API_URL))
+        cookie = started.headers["set-cookie"]
+        assert "HttpOnly" in cookie
+        assert "SameSite=lax" in cookie
+        authorize = started.headers["location"].replace(ISSUER, IDP_URL)
+        handed_back = browser.get(
+            f"{authorize}&plimsoll_email=mine-{uuid.uuid4().hex[:8]}@{DOMAIN}"
+        )
+        callback = handed_back.headers["location"].replace("http://localhost:8000", API_URL)
+
+        # One that began nothing, and one that began a sign-in of its own.
+        assert other.get(callback).status_code == 401
+        other.get(configured["startUrl"].replace("http://localhost:8000", API_URL))
+        refused = other.get(callback)
+        assert refused.status_code == 401
+        assert "not started in this browser" in refused.text
+        assert "plimsoll_refresh" not in refused.cookies
+
+        # Nor did that use it up for the one it belongs to.
+        assert browser.get(callback).status_code == 302
+
+
+def test_two_tabs_can_sign_in_at_once(
+    admin_client: httpx.Client, configured: dict[str, str]
+) -> None:
+    start = configured["startUrl"].replace("http://localhost:8000", API_URL)
+    with httpx.Client(timeout=30, follow_redirects=False) as browser:
+        begun = [browser.get(start).headers["location"].replace(ISSUER, IDP_URL) for _ in range(2)]
+        for authorize in begun:
+            back = browser.get(f"{authorize}&plimsoll_email=tabs@{DOMAIN}")
+            callback = back.headers["location"].replace("http://localhost:8000", API_URL)
+            assert browser.get(callback).status_code == 302
 
 
 def test_a_deactivated_user_cannot_sign_in_around_it(
