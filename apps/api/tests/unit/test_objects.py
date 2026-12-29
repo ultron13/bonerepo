@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from plimsoll_api import objects
+from plimsoll_api import objects, storage
 
 
 @pytest.fixture
 def given(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     keys: list[str] = []
-    monkeypatch.setattr(objects.storage, "ensure_bucket", lambda: None)
-    monkeypatch.setattr(objects.storage, "upload_file", lambda _, key: keys.append(key))
+    monkeypatch.setattr(storage, "ensure_bucket", lambda: None)
+    monkeypatch.setattr(storage, "upload_file", lambda _, key: keys.append(key))
     return keys
 
 
