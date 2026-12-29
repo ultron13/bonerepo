@@ -14,6 +14,7 @@ direction. Sketches merge; percentiles do not.
 from __future__ import annotations
 
 import hashlib
+import math
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -77,10 +78,25 @@ def merge_sketches(encoded: list[str]) -> HdrHistogram:
     return merged
 
 
-def percentile(sketch: HdrHistogram, value: float) -> int:
+def percentile(sketch: HdrHistogram, value: float, *, slowest: int | None = None) -> int:
     """Derived, never stored. A percentile that was never asked for at run time
-    can still be answered later, because the distribution was kept."""
-    return int(sketch.get_value_at_percentile(value))
+    can still be answered later, because the distribution was kept.
+
+    The time within which at least that share of the requests was done. The library takes
+    the nearest rank, which for few requests can be the one below: of sixty, the 59th for
+    the 99th percentile, so that the slowest was in no figure but the maximum.
+
+    `slowest` is that maximum where it is known, which is exact: a sketch answers with the
+    end of a range of values, and nothing can have taken longer than the slowest.
+    """
+    count = sketch.get_total_count()
+    if not count:
+        return 0
+    # Rounded before it is rounded up: 99.9% of a thousand is a hair over 999 in floats.
+    rank = max(1, math.ceil(round(value * count / 100, 6)))
+    # What the library makes this very rank of: it adds a half and cuts off.
+    found = int(sketch.get_value_at_percentile(min(100.0, rank * 100 / count)))
+    return min(found, slowest) if slowest else found
 
 
 def to_bytes(sketch: HdrHistogram) -> bytes:
