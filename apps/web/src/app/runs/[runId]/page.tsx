@@ -7,7 +7,7 @@ import { use, useState } from "react";
 import { PlanAdvice } from "@/components/advice";
 import { Comparison } from "@/components/comparison";
 import { CheckFindings } from "@/components/check";
-import { Card, Empty, Field, Status } from "@/components/ui";
+import { Card, Empty, Field, NUMBER, ROW_NAME, Status, Wide } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useProject } from "@/lib/projects";
 import {
@@ -31,30 +31,32 @@ function Live({ windows }: { windows: LiveWindow[] }) {
     .sort((a, b) => b.windowStart.localeCompare(a.windowStart))
     .slice(0, 12);
   return (
-    <table className="w-full font-mono text-sm">
-      <thead>
-        <tr className="text-left text-xs uppercase tracking-wide text-muted">
-          <th className="pb-2">Window</th>
-          <th className="pb-2">Transaction</th>
-          <th className="pb-2 text-right">n</th>
-          <th className="pb-2 text-right">errors</th>
-          <th className="pb-2 text-right">p50</th>
-          <th className="pb-2 text-right">p95</th>
-        </tr>
-      </thead>
-      <tbody>
-        {recent.map((window) => (
-          <tr key={`${window.transaction}-${window.windowStart}`} className="border-t border-line">
-            <td className="py-1.5 text-muted">{window.windowStart.slice(11, 19)}</td>
-            <td className="py-1.5">{window.transaction}</td>
-            <td className="py-1.5 text-right">{window.count}</td>
-            <td className="py-1.5 text-right">{window.errorCount}</td>
-            <td className="py-1.5 text-right">{window.p50}ms</td>
-            <td className="py-1.5 text-right">{window.p95}ms</td>
+    <Wide>
+      <table className="w-full font-mono text-sm">
+        <thead>
+          <tr className="text-left text-xs uppercase tracking-wide text-muted">
+            <th className="pb-2">Window</th>
+            <th className="pb-2 pl-3 sm:pl-4">Transaction</th>
+            <th className={`pb-2 ${NUMBER}`}>n</th>
+            <th className={`pb-2 ${NUMBER}`}>errors</th>
+            <th className={`pb-2 ${NUMBER}`}>p50</th>
+            <th className={`pb-2 ${NUMBER}`}>p95</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {recent.map((window) => (
+            <tr key={`${window.transaction}-${window.windowStart}`} className="border-t border-line">
+              <td className="py-1.5 text-muted">{window.windowStart.slice(11, 19)}</td>
+              <td className="min-w-28 py-1.5 pl-3 wrap-anywhere sm:pl-4">{window.transaction}</td>
+              <td className={`py-1.5 ${NUMBER}`}>{window.count}</td>
+              <td className={`py-1.5 ${NUMBER}`}>{window.errorCount}</td>
+              <td className={`py-1.5 ${NUMBER}`}>{window.p50}ms</td>
+              <td className={`py-1.5 ${NUMBER}`}>{window.p95}ms</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Wide>
   );
 }
 
@@ -117,54 +119,56 @@ function Figures({
   label: string;
 }) {
   return (
-    <table aria-label={label} className="w-full font-mono text-sm">
-      <thead>
-        <tr className="text-left text-xs uppercase tracking-wide text-muted">
-          <th className="pb-2">Transaction</th>
-          <th className="pb-2 text-right">Samples</th>
-          <th className="pb-2 text-right">Errors</th>
-          <th className="pb-2 text-right">p50</th>
-          <th className="pb-2 text-right">p95</th>
-          <th className="pb-2 text-right">p99</th>
-          <th className="pb-2 text-right">TPS</th>
-        </tr>
-      </thead>
-      <tbody>
-        {[
-          ...part.transactions,
-          ...(part.overall ? [part.overall] : []),
-        ].map((item, index) => (
-          <tr
-            key={`${index}-${item.transaction}`}
-            className={
-              item === part.overall
-                ? "border-t-2 border-line font-semibold text-slate-100"
-                : "border-t border-line"
-            }
-          >
-            <td className="py-1.5">
-              {item.transaction}
-              {item.controller ? (
-                <span
-                  className="ml-2 text-xs text-muted"
-                  title="Times a group of requests together. Not counted in the total."
-                >
-                  group
-                </span>
-              ) : null}
-            </td>
-            <td className="py-1.5 text-right">{item.count}</td>
-            <td className="py-1.5 text-right">
-              {item.errorCount} ({(item.errorRate * 100).toFixed(2)}%)
-            </td>
-            <td className="py-1.5 text-right">{item.p50}ms</td>
-            <td className="py-1.5 text-right">{item.p95}ms</td>
-            <td className="py-1.5 text-right">{item.p99}ms</td>
-            <td className="py-1.5 text-right">{item.throughput.toFixed(1)}</td>
+    <Wide>
+      <table aria-label={label} className="w-full font-mono text-sm">
+        <thead>
+          <tr className="text-left text-xs uppercase tracking-wide text-muted">
+            <th className={`pb-2 ${ROW_NAME}`}>Transaction</th>
+            <th className={`pb-2 ${NUMBER}`}>Samples</th>
+            <th className={`pb-2 ${NUMBER}`}>Errors</th>
+            <th className={`pb-2 ${NUMBER}`}>p50</th>
+            <th className={`pb-2 ${NUMBER}`}>p95</th>
+            <th className={`pb-2 ${NUMBER}`}>p99</th>
+            <th className={`pb-2 ${NUMBER}`}>TPS</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {[
+            ...part.transactions,
+            ...(part.overall ? [part.overall] : []),
+          ].map((item, index) => (
+            <tr
+              key={`${index}-${item.transaction}`}
+              className={
+                item === part.overall
+                  ? "border-t-2 border-line font-semibold text-slate-100"
+                  : "border-t border-line"
+              }
+            >
+              <td className={`py-1.5 ${ROW_NAME}`}>
+                {item.transaction}
+                {item.controller ? (
+                  <span
+                    className="ml-2 inline-block text-xs text-muted"
+                    title="Times a group of requests together. Not counted in the total."
+                  >
+                    group
+                  </span>
+                ) : null}
+              </td>
+              <td className={`py-1.5 ${NUMBER}`}>{item.count}</td>
+              <td className={`py-1.5 ${NUMBER}`}>
+                {item.errorCount} ({(item.errorRate * 100).toFixed(2)}%)
+              </td>
+              <td className={`py-1.5 ${NUMBER}`}>{item.p50}ms</td>
+              <td className={`py-1.5 ${NUMBER}`}>{item.p95}ms</td>
+              <td className={`py-1.5 ${NUMBER}`}>{item.p99}ms</td>
+              <td className={`py-1.5 ${NUMBER}`}>{item.throughput.toFixed(1)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Wide>
   );
 }
 
@@ -383,39 +387,41 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
 
       {sla && sla.rules.length > 0 && !run.data?.check ? (
         <Card title="SLA">
-          <table className="w-full font-mono text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-muted">
-                <th className="pb-2">Rule</th>
-                <th className="pb-2">Verdict</th>
-                <th className="pb-2 text-right">Actual</th>
-                <th className="pb-2 text-right">Threshold</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sla.rules.map((rule) => (
-                <tr key={rule.name} className="border-t border-line">
-                  <td className="py-1.5">
-                    {rule.name}
-                    {rule.detail ? <div className="text-xs text-muted">{rule.detail}</div> : null}
-                    {rule.wholeRun ? (
-                      <div className="text-xs text-muted">
-                        Over the whole run: too little of it came once all users were there.
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="py-1.5">
-                    <Status value={rule.verdict} />
-                  </td>
-                  <td className="py-1.5 text-right">{inUnit(rule)}</td>
-                  <td className="py-1.5 text-right">
-                    {OPERATORS[rule.operator] ?? rule.operator} {rule.threshold}
-                    {rule.unit}
-                  </td>
+          <Wide>
+            <table className="w-full font-mono text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-muted">
+                  <th className="pb-2">Rule</th>
+                  <th className="pb-2 pl-3 sm:pl-4">Verdict</th>
+                  <th className={`pb-2 ${NUMBER}`}>Actual</th>
+                  <th className={`pb-2 ${NUMBER}`}>Threshold</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {sla.rules.map((rule) => (
+                  <tr key={rule.name} className="border-t border-line">
+                    <td className="min-w-20 py-1.5 wrap-anywhere">
+                      {rule.name}
+                      {rule.detail ? <div className="text-xs text-muted">{rule.detail}</div> : null}
+                      {rule.wholeRun ? (
+                        <div className="text-xs text-muted">
+                          Over the whole run: too little of it came once all users were there.
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="py-1.5 pl-3 sm:pl-4">
+                      <Status value={rule.verdict} />
+                    </td>
+                    <td className={`py-1.5 ${NUMBER}`}>{inUnit(rule)}</td>
+                    <td className={`py-1.5 ${NUMBER}`}>
+                      {OPERATORS[rule.operator] ?? rule.operator} {rule.threshold}
+                      {rule.unit}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Wide>
         </Card>
       ) : null}
 

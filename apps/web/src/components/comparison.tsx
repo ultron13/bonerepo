@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Form, Input, Select } from "@/components/form";
-import { Card, Empty } from "@/components/ui";
+import { Card, Empty, NUMBER, ROW_NAME, Wide } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useProject } from "@/lib/projects";
 import type {
@@ -52,9 +52,9 @@ function percent(change: number | null): string {
 }
 
 function Cell({ item }: { item?: ComparedMetric }) {
-  if (!item) return <td className="py-1.5 text-right">—</td>;
+  if (!item) return <td className={`py-1.5 ${NUMBER}`}>—</td>;
   return (
-    <td className="py-1.5 pl-4 text-right align-top">
+    <td className={`py-1.5 align-top ${NUMBER}`}>
       <div>{written(item, item.current)}</div>
       <div className="text-xs text-muted">was {written(item, item.baseline)}</div>
       <div className={`text-xs ${STYLE[item.verdict] ?? "text-muted"}`}>
@@ -71,7 +71,7 @@ function Row({ item, total }: { item: ComparedTransaction; total?: boolean }) {
         total ? "border-t-2 border-line font-semibold text-slate-100" : "border-t border-line"
       }
     >
-      <td className="py-1.5 align-top">{item.transaction}</td>
+      <td className={`py-1.5 align-top ${ROW_NAME}`}>{item.transaction}</td>
       {SHOWN.map(({ metric }) => (
         <Cell key={metric} item={item.metrics.find((found) => found.metric === metric)} />
       ))}
@@ -110,13 +110,13 @@ function Compared({ said }: { said: RunComparison }) {
           {warning}
         </p>
       ))}
-      <div className="overflow-x-auto">
+      <Wide>
         <table className="w-full font-mono text-sm">
           <thead>
             <tr className="text-left text-xs uppercase tracking-wide text-muted">
-              <th className="pb-2">Transaction</th>
+              <th className={`pb-2 ${ROW_NAME}`}>Transaction</th>
               {SHOWN.map(({ metric, label }) => (
-                <th key={metric} className="pb-2 pl-4 text-right">
+                <th key={metric} className={`pb-2 ${NUMBER}`}>
                   {label}
                 </th>
               ))}
@@ -129,7 +129,7 @@ function Compared({ said }: { said: RunComparison }) {
             {said.overall ? <Row item={said.overall} total /> : null}
           </tbody>
         </table>
-      </div>
+      </Wide>
       {said.added.length > 0 ? (
         <p className="text-xs text-muted">Not in the other run: {said.added.join(", ")}.</p>
       ) : null}
