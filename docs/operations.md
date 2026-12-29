@@ -292,7 +292,12 @@ than an unknown one.
 
 Deactivating a user through `/api/v1/users/{id}/deactivate` also stops them
 signing in through the provider. Offboarding that a second sign-in route walks
-around is not offboarding.
+around is not offboarding. A live view they have open closes within seconds. Anything
+else they had open ends with their access token, fifteen minutes later at most.
+
+A sign-in has to end in the browser it began in, within ten minutes. If everybody is told
+that it "was not started in this browser", the link they start from has another host than
+the redirect URI above, or a proxy drops cookies on the way back.
 
 The issuer must be `https://`. `PLIMSOLL_OIDC_ALLOW_INSECURE_ISSUER` relaxes
 that and exists for the development fixture, which is a container on a private

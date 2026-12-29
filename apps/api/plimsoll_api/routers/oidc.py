@@ -9,6 +9,8 @@ from state this deployment wrote itself.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import uuid
 from typing import Any
@@ -39,6 +41,16 @@ router = APIRouter(prefix="/api/v1/auth/oidc", tags=["auth"])
 # short enough that an abandoned flow is not a credential lying around.
 FLOW_TTL_SECONDS = 600
 FLOW_PREFIX = "oidc:flow:"
+COOKIE_PATH = "/api/v1/auth/oidc"
+
+
+def _cookie_of(state: str) -> str:
+    """One for each flow, so that a second tab does not end the first one's."""
+    return "plimsoll_sso_" + hashlib.sha256(state.encode()).hexdigest()[:16]
+
+
+def _secure() -> bool:
+    return get_settings().environment != "development"
 
 
 def _redirect_uri() -> str:
@@ -82,7 +94,7 @@ async def start(slug: str, session: AnonymousSession) -> RedirectResponse:
         ex=FLOW_TTL_SECONDS,
     )
 
-    return RedirectResponse(
+    redirect = RedirectResponse(
         oidc.authorization_url(
             discovery,
             client_id=provider.client_id,
@@ -93,6 +105,20 @@ async def start(slug: str, session: AnonymousSession) -> RedirectResponse:
         ),
         status_code=302,
     )
+    # The browser that began is the one that may finish: without this, a link to the end
+    # of somebody else's flow signs whoever opens it in as them. Lax, because the provider
+    # sends the browser back from another site. It holds the state, which the browser is
+    # shown anyway, and neither the nonce nor the verifier.
+    redirect.set_cookie(
+        _cookie_of(state),
+        state,
+        httponly=True,
+        samesite="lax",
+        secure=_secure(),
+        max_age=FLOW_TTL_SECONDS,
+        path=COOKIE_PATH,
+    )
+    return redirect
 
 
 @router.get("/callback")
@@ -115,6 +141,14 @@ async def callback(
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, "The identity provider refused the sign-in.")
     if not code:
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, "The identity provider returned no code.")
+
+    # Asked before the flow is taken, so that nobody else's request can use it up.
+    if not hmac.compare_digest(request.cookies.get(_cookie_of(state), "").encode(), state.encode()):
+        AUTH_FAILURES.labels(reason="single_sign_on").inc()
+        raise PlimsollError(
+            ErrorCode.UNAUTHENTICATED,
+            "This sign-in was not started in this browser, or it has expired. Please start again.",
+        )
 
     # Consumed, not read: a state that can be replayed is a code that can be
     # replayed with it.
@@ -191,8 +225,9 @@ async def callback(
         refresh,
         httponly=True,
         samesite="lax",
-        secure=settings.environment != "development",
+        secure=_secure(),
         max_age=settings.refresh_token_ttl_seconds,
         path="/api/v1/auth",
     )
+    redirect.delete_cookie(_cookie_of(state), path=COOKIE_PATH)
     return redirect

@@ -7,8 +7,19 @@ version may change an interface.
 
 ## Unreleased
 
+### Security
+
+- **A single sign-on ends in the browser that began it.** A cookie ties the two together, for
+  ten minutes. Somebody who is half way through a sign-in while you upgrade starts it again.
+- **The live view of a run closes within seconds** when whoever watches is deactivated. It
+  stayed open until the run ended. After a change of role the page asks again with the new one.
+
 ### Fixed
 
+- Inviting an address that cannot be used no longer says that it is "already in this
+  organisation", which was not always true.
+- A first single sign-on with such an address says that no account could be made, and does not
+  end in an internal error.
 - **A percentile of few requests could be one request too low.** Of sixty, the 99th was the
   second slowest and the slowest was in no figure but the maximum. It is now the time within
   which at least that share was done. Runs with thousands of requests hardly change. In a run

@@ -14,10 +14,12 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.messaging import get_bus, live_channel
 from plimsoll_api.repositories import runs as repo
+from plimsoll_api.repositories import users
 from plimsoll_api.security.permissions import Permission, permissions_in
 from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.tokens import AccessClaims, TokenError, decode_access_token
@@ -60,6 +62,20 @@ async def _first_message(websocket: WebSocket) -> AccessClaims | None:
 
 router = APIRouter()
 
+# Nothing here for them, now or with another token.
+NOT_THERE = 4404
+# Their token says what is no longer so. A page answers with a new one and comes back.
+ASK_AGAIN = 4401
+
+
+async def _as_they_were(session: AsyncSession, claims: AccessClaims) -> int | None:
+    """None, or the code to close with. A socket lives as long as its run, and what a
+    token says of somebody was true when it was made."""
+    person = await users.get_profile(session, claims.user_id) if claims.user_id else None
+    if person is None or person.status != "ACTIVE":
+        return NOT_THERE
+    return None if person.org_role == claims.role else ASK_AGAIN
+
 
 def _status_event(run_id: uuid.UUID, run: Any) -> str:
     return json.dumps(
@@ -91,13 +107,17 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
         return
 
     async with session_for(claims) as session:
+        changed = await _as_they_were(session, claims)
         held = await permissions_in(session, claims, "run_id", run_id)
         run = await repo.get(session, run_id)
+    if changed is not None:
+        await websocket.close(code=changed)
+        return
     if run is None or held is None or Permission.TEST_READ not in held:
         # Asked of the run's project, as every route does: a guest holds nothing in the
         # organisation. Row-level security means another organisation's run reads as
         # absent rather than denied. Never 4401, which a page answers with a new token.
-        await websocket.close(code=4404)
+        await websocket.close(code=NOT_THERE)
         return
     await websocket.send_text(_status_event(run_id, run))
     if run.status in TERMINAL_RUN_STATUSES:
@@ -117,10 +137,11 @@ async def run_events(websocket: WebSocket, run_id: uuid.UUID) -> None:
         while last not in TERMINAL_RUN_STATUSES:
             await asyncio.sleep(STATUS_POLL_SECONDS)
             async with session_for(claims) as session:
+                changed = await _as_they_were(session, claims)
                 current = await repo.get(session, run_id)
-            if current is None:
+            if changed is not None or current is None:
                 # Gone, or no longer theirs to see.
-                ending["code"] = 4404
+                ending["code"] = changed or NOT_THERE
                 return
             if current.status != last:
                 last = current.status
