@@ -1,0 +1,27 @@
+# One name for everything: the page, the API, the live view, and files to download.
+{
+	# A browser that asks for a bare address names no host while it connects.
+	default_sni {$PLIMSOLL_SERVER_HOST}
+	skip_install_trust
+}
+
+{$PLIMSOLL_SERVER_HOST} {
+	{$PLIMSOLL_SERVER_TLS}
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle /ws/* {
+		reverse_proxy api:8000
+	}
+	# Results, by a link that is signed for one file and for minutes. Only to read.
+	handle /plimsoll-artifacts/* {
+		@change not method GET HEAD
+		respond @change 405
+		reverse_proxy objectstore:8333
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

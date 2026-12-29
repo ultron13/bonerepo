@@ -23,7 +23,20 @@ version may change an interface.
 - **The live view of a run closes within seconds** when whoever watches is deactivated. It
   stayed open until the run ended. After a change of role the page asks again with the new one.
 
+### Added
+
+- **Plimsoll installs on one server with one command**, for real use: its own passwords,
+  https, the first administrator and somewhere to run load. `server.sh` also upgrades it, and
+  makes and restores backups. [Installing](docs/install.md) says how. Until now the choice was
+  a development stack, whose passwords are public, or Kubernetes.
+
 ### Fixed
+
+- **A restore left out every file of every run, and did not say so.** The database came back
+  whole; the raw results and plans did not reach the storage. `scripts/restore.sh` now counts
+  them and stops if one is missing. The backups themselves are whole: restore an old one again
+  with the new script, and its files are there.
+- A restore no longer stops because something still has the database open.
 
 - A private key for SSH can be pasted under Targets and secrets. The field had one line, and
   the browser dropped the line breaks, so the key did not work.

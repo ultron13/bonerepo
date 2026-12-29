@@ -89,7 +89,7 @@ another way, the last section says so and why.
 | --- | --- |
 | Containers, Helm chart, health checks | Built |
 | Metrics, alerts, dashboard | Built |
-| Backup and rehearsed restore | Built for one Docker host. For Kubernetes: later |
+| Backup and rehearsed restore | Built for one Docker host, with one command. For Kubernetes: later |
 | Signed releases, scans, secrets checks, workflow checks | Built |
 | Terraform | Later, as an example for one cloud |
 | Capacity, measured | Next to be done properly. No figure is given until it is |

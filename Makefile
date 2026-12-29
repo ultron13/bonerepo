@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down storage-test secrets-test workflows-test alerts-test
+.PHONY: test lint typecheck format dev dev-down test-int e2e contracts coverage migrate revision backup restore-drill chart-test jenkins jenkins-test jenkins-down grafana grafana-test grafana-down storage-test secrets-test workflows-test alerts-test server-test
 
 UV := uv run
 # The group that owns the Docker socket, read where it is known rather than
@@ -121,6 +121,10 @@ contracts:
 	  "mkdir -p packages/contracts/typescript/src && \
 	   npx --yes openapi-typescript@7 /host-tmp/plimsoll-openapi.json \
 	   -o packages/contracts/typescript/src/generated.ts"
+
+# The install on one server, as somebody new does it, with a load test and a backup.
+server-test:
+	./infrastructure/single-server/test.sh
 
 # The Helm chart, in a cluster made for it and deleted after. Beyond Docker it
 # needs kind, helm and kubectl.

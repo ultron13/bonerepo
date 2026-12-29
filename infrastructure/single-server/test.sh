@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+#
+# The install as somebody new does it, on this machine: then a load test through the
+# front door, a second install over the first, and a backup brought back.
+#
+# Needs docker and uv. It uses the ports 8443 and 8088, and removes what it made. It
+# refuses to begin where an install is, because that is the end of it.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
+if docker volume inspect plimsoll-server_database >/dev/null 2>&1; then
+  echo "This machine has an install already, and this test ends by removing it." >&2; exit 1
+fi
+WORK="$(mktemp -d)"
+export PLIMSOLL_SERVER_DIR="$WORK/server"
+SERVER=infrastructure/single-server/server.sh
+finish() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    "$SERVER" compose ps -a || true
+    "$SERVER" compose logs --tail 80 || true
+  fi
+  docker rm -f plimsoll-try-git plimsoll-try-shop >/dev/null 2>&1 || true
+  "$SERVER" compose down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$WORK"
+}
+trap finish EXIT
+refused() { if "$@" >"$WORK/said" 2>&1; then echo "Accepted: $*" >&2; exit 1; fi; }
+
+echo "== What it does not begin with"
+refused "$SERVER" install --host plimsoll.example.com
+refused "$SERVER" install --host 'a b' --admin admin@example.com
+refused "$SERVER" install --host 192.0.2.7 --admin admin@example.com
+refused "$SERVER" status
+[ ! -e "$PLIMSOLL_SERVER_DIR" ]
+
+echo "== Install"
+install() {
+  "$SERVER" install --host localhost --tls internal --port 8443 --http-port 8088 --build \
+    --admin admin@example.com --organisation "Acme & Sons"
+}
+install | tee "$WORK/install"
+PASSWORD="$(sed -n 's/^  Password  *//p' "$WORK/install")"
+export PASSWORD
+[ -n "$PASSWORD" ]
+
+echo "== What it keeps, and what it shows"
+[ "$(stat -c %a "$PLIMSOLL_SERVER_DIR/settings.env")" = 600 ]
+# One of them is meant to be reached, and nothing has a password that everybody knows.
+published="$("$SERVER" compose ps --format '{{.Service}} {{.Ports}}' | grep -- '->' | cut -d' ' -f1)"
+[ "$published" = proxy ]
+if grep -qE '_dev|development' "$PLIMSOLL_SERVER_DIR/settings.env"; then exit 1; fi
+"$SERVER" compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$WORK/root.crt"
+
+echo "== A load test"
+# A Git server and a shop of its own to test, as a team would have them on its network.
+for one in script-fixture demo-target; do
+  docker build -q -f "infrastructure/docker/$one.Dockerfile" -t "plimsoll-try-$one" . >/dev/null
+done
+beside() { # name of the container, image, name on the network
+  docker run -d --name "$1" --network plimsoll-server_generators --network-alias "$3" "$2" >/dev/null
+  docker network connect --alias "$3" plimsoll-server_default "$1"
+}
+neighbours() {
+  beside plimsoll-try-git plimsoll-try-script-fixture git.lan
+  beside plimsoll-try-shop plimsoll-try-demo-target demo-target
+}
+neighbours
+echo "PLIMSOLL_GIT_ALLOWED_HOSTS=git.lan" >> "$PLIMSOLL_SERVER_DIR/extra.env"
+"$SERVER" start
+CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py run https://localhost:8443
+
+echo "== A backup"
+"$SERVER" backup "$WORK/backup"
+
+echo "== Installed again, over it"
+before="$(grep -E 'PASSWORD|SECRET|KEY|TOKEN' "$PLIMSOLL_SERVER_DIR/settings.env" | sort | sha256sum)"
+install > "$WORK/again"
+grep -q "there already" "$WORK/again"
+[ "$before" = "$(grep -E 'PASSWORD|SECRET|KEY|TOKEN' "$PLIMSOLL_SERVER_DIR/settings.env" | sort | sha256sum)" ]
+grep -q git.lan "$PLIMSOLL_SERVER_DIR/extra.env"
+CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443
+
+echo "== The data lost, and brought back"
+docker rm -f plimsoll-try-git plimsoll-try-shop >/dev/null
+"$SERVER" compose down -v
+"$SERVER" start
+neighbours
+refused env CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443
+# Its certificate was lost with the rest.
+"$SERVER" compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$WORK/root.crt"
+"$SERVER" restore "$WORK/backup"
+CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443
+
+echo "It installs, runs a load test, keeps its secrets, and comes back from a backup."

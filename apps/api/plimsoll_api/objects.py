@@ -32,6 +32,9 @@ def export(directory: Path) -> int:
 
 
 def restore(directory: Path) -> int:
+    # Said, and not taken for an empty one: a search looks past what it may not open.
+    for folder in (directory, *(path for path in directory.rglob("*") if path.is_dir())):
+        next(folder.iterdir(), None)
     storage.ensure_bucket()
     files = [path for path in sorted(directory.rglob("*")) if path.is_file()]
     for path in files:

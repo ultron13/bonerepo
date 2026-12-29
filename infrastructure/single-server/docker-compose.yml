@@ -1,0 +1,196 @@
+# Plimsoll on one machine, for real use. `server.sh` beside this runs it: it makes the
+# passwords, keeps them in a directory of yours, and passes them in from there. Nothing
+# in this file is a secret, and nothing here works without that directory.
+#
+# Only the proxy can be reached from outside. The development stack is another file, with
+# passwords that everybody knows: infrastructure/docker/docker-compose.yml.
+name: plimsoll-server
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 20m, max-file: "5" }
+
+x-plimsoll: &plimsoll
+  <<: *service
+  image: ${PLIMSOLL_SERVER_REGISTRY:?run server.sh}/plimsoll-api:${PLIMSOLL_SERVER_VERSION:?}
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # What you add: a mail server, Git hosts on your own network. What is below comes first.
+  env_file: ["${PLIMSOLL_SERVER_DIR:?}/extra.env"]
+
+x-environment: &environment
+  PLIMSOLL_ENVIRONMENT: production
+  PLIMSOLL_DATABASE_URL: postgresql+asyncpg://plimsoll_app:${PLIMSOLL_SERVER_APP_PASSWORD:?}@postgres:5432/plimsoll
+  PLIMSOLL_REDIS_URL: redis://redis:6379/0
+  PLIMSOLL_JWT_SECRET: ${PLIMSOLL_SERVER_JWT_SECRET:?}
+  PLIMSOLL_CREDENTIAL_KEY: ${PLIMSOLL_SERVER_CREDENTIAL_KEY:?}
+  PLIMSOLL_CREDENTIAL_KEYS_RETIRED: ${PLIMSOLL_SERVER_CREDENTIAL_KEYS_RETIRED:-}
+  PLIMSOLL_S3_ENDPOINT: http://objectstore:8333
+  # Links for a browser are signed for the name that the browser uses.
+  PLIMSOLL_S3_PUBLIC_ENDPOINT: ${PLIMSOLL_SERVER_URL:?}
+  PLIMSOLL_S3_ACCESS_KEY: plimsoll
+  PLIMSOLL_S3_SECRET_KEY: ${PLIMSOLL_SERVER_S3_SECRET:?}
+  PLIMSOLL_S3_BUCKET: plimsoll-artifacts
+  PLIMSOLL_PUBLIC_API_URL: ${PLIMSOLL_SERVER_URL:?}
+  PLIMSOLL_PUBLIC_WEB_URL: ${PLIMSOLL_SERVER_URL:?}
+  PLIMSOLL_CORS_ORIGINS: ${PLIMSOLL_SERVER_URL:?}
+  # Said by the proxy below, which believes nobody else about it.
+  PLIMSOLL_TRUST_PROXY_HEADERS: "true"
+
+services:
+  proxy:
+    <<: *service
+    image: caddy:2.11.7-alpine
+    environment:
+      PLIMSOLL_SERVER_HOST: ${PLIMSOLL_SERVER_HOST:?}
+      PLIMSOLL_SERVER_TLS: ${PLIMSOLL_SERVER_TLS:-}
+    ports:
+      - "${PLIMSOLL_SERVER_HTTPS_PORT:-443}:443"
+      - "${PLIMSOLL_SERVER_HTTP_PORT:-80}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${PLIMSOLL_SERVER_DIR:?}/certs:/certs:ro
+      - certificates:/data
+    cap_drop: [ALL]
+    # The second reads a certificate's key that only its owner may.
+    cap_add: [NET_BIND_SERVICE, DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_started }
+
+  web:
+    <<: *service
+    image: ${PLIMSOLL_SERVER_REGISTRY:?}/plimsoll-web:${PLIMSOLL_SERVER_VERSION:?}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Once at each start, and the only one that may change the schema.
+  migrate:
+    <<: *plimsoll
+    restart: "no"
+    command: ["alembic", "-c", "apps/api/alembic.ini", "upgrade", "head"]
+    environment:
+      <<: *environment
+      PLIMSOLL_MIGRATION_DATABASE_URL: postgresql+asyncpg://plimsoll_owner:${PLIMSOLL_SERVER_OWNER_PASSWORD:?}@postgres:5432/plimsoll
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *plimsoll
+    environment:
+      <<: *environment
+      # Makes organisations, and nothing else. server.sh uses it for the first.
+      PLIMSOLL_INSTANCE_TOKEN: ${PLIMSOLL_SERVER_INSTANCE_TOKEN:-}
+    networks: [default, generators]
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
+
+  worker:
+    <<: *plimsoll
+    command: ["python", "-m", "plimsoll_worker"]
+    # The group that owns Docker's socket, and not root.
+    user: "10001:10001"
+    group_add: ["${PLIMSOLL_SERVER_DOCKER_GID:?}"]
+    environment:
+      <<: *environment
+      PLIMSOLL_INTERNAL_API_URL: http://api:8000
+      PLIMSOLL_GENERATOR_NETWORK: plimsoll-server_generators
+    volumes:
+      # Whoever holds this is root on the machine. It creates the generators, and nothing
+      # else here has it. It is why this machine should have no other job.
+      - /var/run/docker.sock:/var/run/docker.sock
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9100/healthz', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
+
+  postgres:
+    <<: *service
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_DB: plimsoll
+      POSTGRES_PASSWORD: ${PLIMSOLL_SERVER_ADMIN_PASSWORD:?}
+      # Read by roles.sql, the first time and never again.
+      OWNER_PASSWORD: ${PLIMSOLL_SERVER_OWNER_PASSWORD:?}
+      APP_PASSWORD: ${PLIMSOLL_SERVER_APP_PASSWORD:?}
+    volumes:
+      - ../postgres/roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+      - database:/var/lib/postgresql/data
+    stop_grace_period: 60s
+    healthcheck:
+      # By the network, which only answers when the first start is over.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d plimsoll"]
+      interval: 3s
+      retries: 40
+
+  redis:
+    <<: *service
+    image: valkey/valkey:9.1-alpine
+    command: ["valkey-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes: ["queue:/data"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  objectstore:
+    <<: *service
+    image: chrislusf/seaweedfs:4.58
+    command:
+      - server
+      - -dir=/data
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=256
+      - -volume.max=0
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+    configs: [{ source: objectstore, target: /etc/seaweedfs/s3.json }]
+    volumes: ["objects:/data"]
+    networks: [default, generators]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8333"]
+      interval: 3s
+      retries: 40
+
+  # Never started. The worker creates generators for each run, from the image that
+  # server.sh fetches through this and gives a name of its own.
+  generator:
+    image: ${PLIMSOLL_SERVER_REGISTRY:?}/plimsoll-generator:${PLIMSOLL_SERVER_VERSION:?}
+    profiles: [images]
+
+configs:
+  objectstore:
+    content: |
+      {"identities": [{"name": "plimsoll",
+        "credentials": [{"accessKey": "plimsoll", "secretKey": "${PLIMSOLL_SERVER_S3_SECRET:?}"}],
+        "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
+
+volumes:
+  database:
+  objects:
+  queue:
+  certificates:
+
+networks:
+  # Where generators run other people's plans. Not where the database is.
+  generators:
+    name: plimsoll-server_generators
