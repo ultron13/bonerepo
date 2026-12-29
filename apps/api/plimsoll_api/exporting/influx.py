@@ -112,14 +112,14 @@ def window_lines(
 
 
 def _fields(sketch: Any, tags: dict[str, Any]) -> dict[str, Any]:
-    count = int(tags.get("count", 0))
+    count, slowest = int(tags.get("count", 0)), int(tags.get("max", 0))
     return {
         "count": count,
         "countError": int(tags.get("errorCount", 0)),
         "avg": int(tags.get("total", 0)) / count if count else 0,
         "min": int(tags.get("min", 0)),
-        "max": int(tags.get("max", 0)),
-        **{f"pct{rank}": percentile(sketch, rank) for rank in PERCENTILES},
+        "max": slowest,
+        **{f"pct{rank}": percentile(sketch, rank, slowest=slowest) for rank in PERCENTILES},
     }
 
 

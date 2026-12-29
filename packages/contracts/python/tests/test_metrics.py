@@ -6,6 +6,9 @@ the architecture refuses to make.
 """
 
 import statistics
+from fractions import Fraction
+
+import pytest
 
 from plimsoll_contracts.metrics import (
     decode_sketch,
@@ -77,4 +80,25 @@ def test_precision_is_within_the_documented_bound() -> None:
     for value in range(1, 10001):
         sketch.record_value(value)
     exact = 9500
-    assert abs(percentile(sketch, 95) - exact) / exact < 0.01
+    assert abs(percentile(sketch, 95) - exact) / exact <= 0.001
+
+
+@pytest.mark.parametrize("count", [1, 2, 7, 59, 60, 92, 100, 101, 999, 1000])
+@pytest.mark.parametrize("rank", [50, 90, 95, 99, 99.9, 100])
+def test_a_percentile_is_never_below_the_share_it_names(count: int, rank: float) -> None:
+    """At least that share took no longer. With few requests, the rank rounded to the
+    nearest is one too low: of sixty, the 99th percentile was the second slowest."""
+    sketch = new_sketch()
+    times = [value * 10 for value in range(1, count + 1)]
+    for value in times:
+        sketch.record_value(value)
+    share = Fraction(str(rank)) / 100
+    exact = next(t for at, t in enumerate(times, 1) if Fraction(at, count) >= share)
+    assert percentile(sketch, rank) == pytest.approx(exact, rel=0.001)
+
+
+def test_no_percentile_is_above_the_slowest() -> None:
+    sketch = new_sketch()
+    sketch.record_value(5000)
+    assert percentile(sketch, 99) > 5000
+    assert percentile(sketch, 99, slowest=5000) == 5000
