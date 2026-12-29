@@ -49,7 +49,9 @@ test("a check shows why a plan fails", async ({ page, request }) => {
   // Open already, because it failed: what was expected, what was sent, what came back.
   await expect(page.getByText(/Sold out is said.*sold out/)).toBeVisible();
   await expect(page.getByText(/GET http:.*\/browse/)).toContainText("password=[hidden]");
-  await expect(page.getByText('"status":"ok"').first()).toBeVisible();
+  // The shop fails every hundredth request on purpose, and this can be the one.
+  const answered = page.getByText(/"status":"ok"|Simulated downstream failure/);
+  await expect(answered.first()).toBeVisible();
   // One user says nothing about speed, so nothing here looks as if it did.
   await expect(page.getByRole("button", { name: "Report, PDF" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Results" })).toHaveCount(0);
