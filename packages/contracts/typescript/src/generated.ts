@@ -2418,6 +2418,10 @@ export interface components {
              * Format: uuid
              */
             performanceTestId: string;
+            /** Testname */
+            testName?: string | null;
+            /** Projectname */
+            projectName?: string | null;
             /** Runnumber */
             runNumber: number;
             status: components["schemas"]["RunStatus"];

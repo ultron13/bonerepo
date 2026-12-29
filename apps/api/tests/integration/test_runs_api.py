@@ -55,6 +55,23 @@ def test_a_run_is_read_back_and_listed(admin_client: httpx.Client) -> None:
     assert created["id"] in [item["id"] for item in listed["items"]]
 
 
+def test_a_list_says_of_which_test_and_project_each_run_is(
+    admin_client: httpx.Client, viewer_client: httpx.Client
+) -> None:
+    """A number alone is the same in every project."""
+    created = _start(admin_client).json()
+    project_id = created["projectId"]
+    names = (
+        admin_client.get(f"/api/v1/tests/{DEMO_TEST_ID}").json()["name"],
+        admin_client.get(f"/api/v1/projects/{project_id}").json()["name"],
+    )
+    for client in (admin_client, viewer_client):
+        for path in ("/api/v1/runs", f"/api/v1/projects/{project_id}/runs"):
+            items = client.get(path).json()["items"]
+            mine = next(item for item in items if item["id"] == created["id"])
+            assert (mine["testName"], mine["projectName"]) == names
+
+
 def test_the_status_endpoint_answers_cheaply(admin_client: httpx.Client) -> None:
     created = _start(admin_client).json()
     status = admin_client.get(f"/api/v1/runs/{created['id']}/status").json()

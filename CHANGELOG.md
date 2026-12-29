@@ -5,6 +5,13 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Changed
+
+- The first page says of which test and project each run is, and on which day it started. The
+  API gives `testName` and `projectName` in its lists of runs.
+
 ## 0.1.8 (2026-12-29)
 
 ### Security

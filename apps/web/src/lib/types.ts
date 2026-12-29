@@ -180,6 +180,9 @@ export interface Run {
   id: string;
   projectId: string;
   performanceTestId: string;
+  /** In a list only. */
+  testName: string | null;
+  projectName: string | null;
   runNumber: number;
   status: RunStatus;
   degraded: boolean;

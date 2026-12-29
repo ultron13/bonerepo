@@ -25,6 +25,12 @@ _COLUMNS = (
 )
 _SELECT = "SELECT " + _COLUMNS
 _RETURNING = "RETURNING " + _COLUMNS
+# With what each is called now, for a list that is of more than one.
+_NAMES = (
+    ", (SELECT name FROM performance_tests t WHERE t.id = performance_test_id) AS test_name, "
+    "(SELECT name FROM projects p WHERE p.id = test_runs.project_id) AS project_name "
+)
+_NAMED = _SELECT + _NAMES
 
 
 async def next_run_number(session: AsyncSession, project_id: uuid.UUID) -> int:
@@ -144,12 +150,12 @@ async def list_page_for_project(
     parameters: dict[str, Any] = {"limit": limit, "project": project_id}
     if after is None:
         statement = sa.text(
-            _SELECT + "FROM test_runs WHERE project_id = :project "
+            _NAMED + "FROM test_runs WHERE project_id = :project "
             "ORDER BY created_at DESC, id DESC LIMIT :limit"
         )
     else:
         statement = sa.text(
-            _SELECT + "FROM test_runs WHERE project_id = :project "
+            _NAMED + "FROM test_runs WHERE project_id = :project "
             "  AND (created_at, id) < (:after_at, :after_id) "
             "ORDER BY created_at DESC, id DESC LIMIT :limit"
         )
@@ -171,11 +177,11 @@ async def list_page_for_org(
     parameters: dict[str, Any] = {"limit": limit}
     if after is None:
         statement = sa.text(
-            _SELECT + "FROM test_runs ORDER BY created_at DESC, id DESC LIMIT :limit"
+            _NAMED + "FROM test_runs ORDER BY created_at DESC, id DESC LIMIT :limit"
         )
     else:
         statement = sa.text(
-            _SELECT + "FROM test_runs WHERE (created_at, id) < (:after_at, :after_id) "
+            _NAMED + "FROM test_runs WHERE (created_at, id) < (:after_at, :after_id) "
             "ORDER BY created_at DESC, id DESC LIMIT :limit"
         )
         parameters["after_at"], parameters["after_id"] = after

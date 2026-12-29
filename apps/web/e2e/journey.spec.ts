@@ -37,6 +37,10 @@ test("a wrong password does not sign anyone in", async ({ page }) => {
 test("signing in shows the runs", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("table")).toBeVisible();
+  // Which test, and of which project. Every project has a run #1.
+  const row = finishedRun(page);
+  await expect(row.locator('a[href^="/tests/"]')).toHaveText(/\S/);
+  await expect(row.locator('a[href^="/projects/"]')).toHaveText(/\S/);
 });
 
 test("a run opens and reports what it measured", async ({ page }) => {
@@ -44,7 +48,7 @@ test("a run opens and reports what it measured", async ({ page }) => {
 
   const completed = finishedRun(page);
   await expect(completed).toBeVisible();
-  await completed.getByRole("link").click();
+  await completed.getByRole("link", { name: /^#/ }).click();
 
   await expect(page.getByRole("heading", { name: /^Run #/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Results" })).toBeVisible();
@@ -98,7 +102,7 @@ test("an unauthenticated visitor is asked to sign in", async ({ page }) => {
 test("a finished run can be saved as a report", async ({ page }) => {
   await signIn(page);
   await finishedRun(page)
-    .getByRole("link")
+    .getByRole("link", { name: /^#/ })
     .click();
   const saved = page.waitForEvent("download");
   await page.getByRole("button", { name: "Report, PDF" }).click();

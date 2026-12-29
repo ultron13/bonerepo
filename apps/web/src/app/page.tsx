@@ -169,15 +169,16 @@ function Runs({ mayStop }: { mayStop: boolean }) {
         <thead>
           <tr className="text-left text-xs uppercase tracking-wide text-muted">
             <th className="pb-2">Run</th>
+            <th className="pb-2">Test</th>
             <th className="pb-2">Status</th>
             <th className="pb-2">SLA</th>
-            <th className="pb-2">Started</th>
+            <th className="hidden pb-2 sm:table-cell">Started</th>
           </tr>
         </thead>
         <tbody className="font-mono">
           {runs.data.items.map((run) => (
             <tr key={run.id} className="border-t border-line">
-              <td className="py-2">
+              <td className="py-2 pr-3">
                 <Link
                   className="text-accent hover:underline"
                   href={`/runs/${run.id}`}
@@ -189,15 +190,35 @@ function Runs({ mayStop }: { mayStop: boolean }) {
                   <span className="ml-2 text-xs text-warn">degraded</span>
                 ) : null}
               </td>
-              <td className="py-2">
+              <td className="py-2 pr-4 font-sans">
+                <Link
+                  className="break-words text-slate-200 hover:underline"
+                  href={`/tests/${run.performanceTestId}`}
+                >
+                  {run.testName}
+                </Link>
+                <Link
+                  className="block break-words text-xs text-muted hover:underline"
+                  href={`/projects/${run.projectId}`}
+                >
+                  {run.projectName}
+                </Link>
+                {/* A phone has no room for a column of its own. */}
+                {run.startedAt ? (
+                  <span className="block text-xs text-muted sm:hidden">
+                    {new Date(run.startedAt).toLocaleString()}
+                  </span>
+                ) : null}
+              </td>
+              <td className="py-2 pr-2">
                 <Status value={run.status} />
               </td>
               <td className="py-2">
                 {run.slaResult ? <Status value={run.slaResult} /> : "—"}
               </td>
-              <td className="py-2 text-muted">
+              <td className="hidden py-2 text-muted sm:table-cell">
                 {run.startedAt
-                  ? new Date(run.startedAt).toLocaleTimeString()
+                  ? new Date(run.startedAt).toLocaleString()
                   : "—"}
               </td>
             </tr>
