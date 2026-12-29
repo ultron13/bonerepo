@@ -173,7 +173,7 @@ closed while its secrets are shared would promise what it does not keep.
    and stays so.
 3. **Members.** Built. The four roles, guests, closing a project, and the pages for it.
 4. **Groups from single sign-on.** This one can come a release later. It has
-   [a design of its own](09-roles-from-groups.md), which is proposed.
+   [a design of its own](09-roles-from-groups.md).
 
 ## Done means
 

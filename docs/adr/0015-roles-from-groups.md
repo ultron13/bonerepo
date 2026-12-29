@@ -1,6 +1,6 @@
 # ADR-0015 — Roles from the groups of single sign-on
 
-**Status:** Proposed · **Date:** 2026-12-29
+**Status:** Accepted · **Date:** 2026-12-29
 
 ## Context
 

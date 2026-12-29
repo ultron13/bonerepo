@@ -1,7 +1,7 @@
 # 9. Roles from groups
 
-> **Proposed. Nothing of this is built.** [ADR-0015](../adr/0015-roles-from-groups.md) has the
-> decision, and [four questions](#for-the-owner-to-decide) are open.
+> **Accepted, and not built yet.** [ADR-0015](../adr/0015-roles-from-groups.md) has the
+> decision, and [four steps](#the-order-of-the-work) lead there.
 
 ## What it is for
 
@@ -196,11 +196,14 @@ would promise what it does not keep.
 SCIM, SAML without something in between, groups made here, roles made by the customer, and
 groups of groups: a provider that has them sends the result.
 
-## For the owner to decide
+## Decided
 
-| | Question | Recommended | Otherwise |
-| --- | --- | --- | --- |
-| 1 | How long may somebody who left a group still get in? | **12 hours**, and an administrator can change it | 14 days, as now: fewer sign-ins |
-| 2 | Who gives a group a role in a project? | **The project's administrators**, who already decide its members | Only the organisation's: tighter, and more work for them |
-| 3 | What is somebody who is in no group with a role? | **A viewer, as now**, with a switch to guest | Guest from the start: safer, and people lose sight of open projects on upgrade |
-| 4 | Does a role in the organisation that was given by hand last? | **Yes**, until somebody changes it. Administrators still come from their group alone | No, as now: made a viewer at every sign-in |
+By the owner, on 2026-12-29:
+
+- **Whoever left a group can get in for 12 hours at most**, and an administrator can change
+  that. It was 14 days.
+- **A project's administrators give groups a role in it**, as they decide its members.
+- **Somebody in no group with a role is a viewer**, as now, with a switch to guest. Beginning
+  with guest would take open projects from people on the day of an upgrade.
+- **A role in the organisation that was given by hand lasts** until somebody changes it.
+  Administrators still come from their group alone, when one is set.
