@@ -99,7 +99,7 @@ virtual users, and a long test can never block it.
 On a server of your own, with its own passwords, database and https:
 
 ```bash
-git clone --branch v0.1.9 https://github.com/ultron13/bonerepo.git plimsoll && cd plimsoll
+git clone --branch v0.1.10 https://github.com/ultron13/bonerepo.git plimsoll && cd plimsoll
 ./infrastructure/single-server/server.sh install --host plimsoll.example.com --admin you@example.com
 ```
 

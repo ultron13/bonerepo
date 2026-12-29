@@ -5,12 +5,16 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.10 (2026-12-29)
+
+**Upgrade if you run Plimsoll on one server.** Its proxy, which faces your network, has
+security fixes. The database does not change.
 
 ### Changed
 
 - Valkey 9.2, SeaweedFS 4.59 and Caddy 2.11.9, which has security fixes for the proxy in
   front of a single-server install.
+- FastAPI and boto3 have their latest fixes.
 
 ### Fixed
 
