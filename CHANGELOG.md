@@ -5,6 +5,22 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Security
+
+- **A single sign-on ends in the browser that began it.** A cookie ties the two together, for
+  ten minutes. Somebody who is half way through a sign-in while you upgrade starts it again.
+- **The live view of a run closes within seconds** when whoever watches is deactivated. It
+  stayed open until the run ended. After a change of role the page asks again with the new one.
+
+### Fixed
+
+- Inviting an address that cannot be used no longer says that it is "already in this
+  organisation", which was not always true.
+- A first single sign-on with such an address says that no account could be made, and does not
+  end in an internal error.
+
 ## 0.1.8 (2026-12-29)
 
 ### Security

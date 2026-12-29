@@ -439,13 +439,16 @@ Later slices add `transaction.metric`, `generator.status`, `sla.violation`, and
 `run.warning`. Terminal events invalidate the matching TanStack Query caches so
 the UI converges without polling.
 
-Authentication happens on connect, with an ordinary access token and
-`TEST_READ` — this is a user's socket, not an agent's, and the two token
-families never mix. A browser cannot set a header on a WebSocket, so the token
-may arrive as a `token` query parameter; it is the same token, checked the same
-way. An unauthenticated socket, or one naming a run the caller cannot see, is
-refused at the handshake rather than opened and closed, so the refusal tells an
-outsider nothing about whether the run exists.
+Authentication is the first message, with an ordinary access token, and asks for
+`TEST_READ` in the run's project — this is a user's socket, not an agent's, and the
+two token families never mix. A browser cannot set a header on a WebSocket, and a
+token in the address would be in every access log on the way. A run that the caller
+cannot see closes the socket with 4404, whether or not it exists.
+
+While it is open, it asks every two seconds whether the run goes on and whether the
+person is still who the token says. It closes with 4404 when there is nothing here for
+them any more, and with 4401 when a new token would say something else, which a page
+answers by fetching one.
 
 ## CI integration
 
