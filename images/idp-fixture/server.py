@@ -15,6 +15,8 @@ test can ask for the tokens that should be refused:
     ?plimsoll_email_verified=false   an address the provider has not verified
     ?plimsoll_nonce=other            a token minted for a different sign-in
     ?plimsoll_groups=a,b             group membership for role mapping
+    ?plimsoll_groups_as=word         the only group as a word, and not in a list
+    ?plimsoll_groups_as=left-out     too many to send, as Entra ID says it
     ?plimsoll_email=someone@x.test   who signs in
 
 A browser flow is started by the API, which builds the authorize URL itself, so
@@ -53,6 +55,17 @@ PENDING: dict[str, dict[str, object]] = {}
 
 def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _groups(asked: str, how: str) -> dict[str, object]:
+    if how == "word":
+        return {"groups": asked}
+    if how == "left-out":
+        return {
+            "_claim_names": {"groups": "src1"},
+            "_claim_sources": {"src1": {"endpoint": f"{ISSUER}/groups"}},
+        }
+    return {"groups": [g for g in asked.split(",") if g]}
 
 
 def _jwks() -> dict[str, object]:
@@ -125,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
                 "email": query.get("plimsoll_email", "sso-user@example.com"),
                 "email_verified": query.get("plimsoll_email_verified", "true") == "true",
                 "name": query.get("plimsoll_name", "SSO User"),
-                "groups": [g for g in groups.split(",") if g],
+                **_groups(groups, query.get("plimsoll_groups_as", "list")),
                 "sub": query.get("plimsoll_sub", "idp-fixture-subject"),
                 # PKCE, recorded so the token endpoint can refuse a verifier
                 # that does not match -- which is the only reason PKCE is worth

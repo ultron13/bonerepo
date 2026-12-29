@@ -240,6 +240,7 @@ A refusal is an event too, so an attack can be seen while it happens.
 | `audit.auth.sign_in_throttled` | The throttle closed on that account. Once in fifteen minutes | Ask whose account it is. Block the address |
 | `audit.auth.session_replayed` | A session that was already used was presented again | It is ended. Reset that password, and read what the account did |
 | `audit.auth.sso_refused` | The identity provider's answer did not hold | Usually a setting. Many: look at the provider's own log |
+| `audit.auth.sso_groups_left_out` | Somebody is in more groups than the provider sends, and it sent none. Their role stayed as it was | [Tell the provider which groups to send](#single-sign-on). Until then, leaving the administrators' group changes nothing for them |
 | `audit.run.target_refused` | A run was aimed where it may not go | Ask who started it |
 | `audit.caller.throttled` | A person or a key went over its rate. Once a minute | A loop in a script, or a key that leaked |
 | `audit.webhook.suspended` | A receiver was given up on | Mend it, and resume it |
@@ -298,9 +299,25 @@ the group controls promotion and nothing controls demotion. The last active
 administrator is still protected — otherwise a group edit at the provider could
 leave an organisation with nobody able to fix the configuration that caused it.
 
+**A provider that leaves the groups out has not said that there are none**, and nobody's role
+changes on it. Entra ID does that for somebody in more than 200 groups. Tell it which to send,
+as below. Until then, take administration from such a person under *People*.
+
 **A guest stays a guest.** Everybody else who is not in `adminGroup` is made a viewer at each
 sign-in, whatever role they were given here. Give them more in the projects they work on: a
 role in a project is not touched.
+
+**Microsoft Entra ID** needs three settings in its app registration, under *Token
+configuration*. Nobody can sign in without the first two:
+
+- the optional claims `email` and `xms_edov`, for the ID token. The second says that the
+  domain of the address was proven by your tenant. Entra ID never sends `email_verified`;
+- the groups claim, with *Groups assigned to the application*. It sends the ids of groups, so
+  `adminGroup` is an id as well.
+
+The issuer is `https://login.microsoftonline.com/<tenant id>/v2.0`, with the id of your tenant
+and not `common`. This is from Microsoft's documentation and has not been tried with a real
+tenant.
 
 Accounts created this way have no password. `password_hash` is NULL, and
 authentication refuses that, so there is no local credential to guess rather

@@ -210,6 +210,18 @@ async def callback(
             metadata={"issuer": provider.issuer, "subject": identity.subject},
             address=client_address(request),
         )
+        if identity.groups is None:
+            # Nothing was given or taken on it. Somebody has to know, because the provider
+            # goes on leaving them out until it is told which to send.
+            await audit.record_for_user(
+                session,
+                org_id=org_id,
+                user_id=user_id,
+                action="auth.sso_groups_left_out",
+                entity_type="user",
+                entity_id=user_id,
+                address=client_address(request),
+            )
         refresh = await issue_family(session, user_id, org_id)
 
     # No token in the URL. The refresh cookie set below is what the browser

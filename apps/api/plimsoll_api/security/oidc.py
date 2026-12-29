@@ -14,7 +14,8 @@ Every check here exists because skipping it is a known way in:
 * `exp` and `iat`, with a small tolerance for clock drift and no more.
 * `email_verified`. An unverified address is a claim about an inbox nobody
   checked, and provisioning on one lets anybody who can register at the
-  provider inherit an account by choosing an address.
+  provider inherit an account by choosing an address. Microsoft Entra ID never
+  sends it, and has a mark of its own that is taken for it from Microsoft alone.
 
 PKCE is used even though this is a confidential client with a secret. It costs
 one hash and removes the authorisation code from the set of things worth
@@ -58,6 +59,17 @@ VERIFIER_BYTES = 48
 
 CLOCK_SKEW_SECONDS = 60
 DISCOVERY_TIMEOUT_SECONDS = 10
+
+# Where Microsoft Entra ID issues tokens: everywhere, the United States' government, China.
+MICROSOFT = frozenset(
+    {
+        "login.microsoftonline.com",
+        "sts.windows.net",
+        "login.microsoftonline.us",
+        "login.partner.microsoftonline.cn",
+        "sts.chinacloudapi.cn",
+    }
+)
 # A provider's description of itself, its keys or a token. None is near this.
 MOST_BYTES = 1024 * 1024
 
@@ -79,7 +91,8 @@ class Identity:
     subject: str
     email: str
     name: str
-    groups: list[str]
+    # None when the provider said that it left them out, which is not that there are none.
+    groups: list[str] | None
 
 
 def _b64(raw: bytes) -> str:
@@ -273,6 +286,40 @@ async def exchange_code(
     return str(token)
 
 
+def _from_microsoft(issuer: str) -> bool:
+    parts = urlsplit(issuer)
+    return parts.scheme == "https" and parts.hostname in MICROSOFT
+
+
+def _address_verified(claims: dict[str, Any], issuer: str) -> bool:
+    """Whether somebody who may say so has said that the address is this person's.
+
+    Entra ID says `xms_edov`: the domain of the address was proven by the tenant that the
+    account is in. It is documented as a boolean and arrives as a word or a number as well.
+    """
+    if "email_verified" in claims or not _from_microsoft(issuer):
+        return claims.get("email_verified") is True
+    return str(claims.get("xms_edov")).lower() in {"true", "1"}
+
+
+def _groups(claims: dict[str, Any], name: str) -> list[str] | None:
+    """The groups, or None when the token says that they are somewhere else.
+
+    Entra ID leaves out a list that is too long, and says where to ask for it. Read as "in
+    no groups", that would take a role from whoever is in the most of them.
+    """
+    found = claims.get(name)
+    if isinstance(found, list):
+        return [str(group) for group in found]
+    if isinstance(found, str) and found:
+        # Some send the only one as a word. Never split: a name may have a comma in it.
+        return [found]
+    elsewhere = claims.get("_claim_names")
+    if (isinstance(elsewhere, dict) and name in elsewhere) or claims.get("hasgroups") is True:
+        return None
+    return []
+
+
 def verify(
     raw_token: str,
     *,
@@ -313,18 +360,21 @@ def verify(
     email = claims.get("email")
     if not email:
         raise OidcError("The identity provider did not return an email address.")
-    if claims.get("email_verified") is not True:
+    if not _address_verified(claims, issuer):
+        help_with = ""
+        if _from_microsoft(issuer) and "xms_edov" not in claims:
+            help_with = (
+                " At Microsoft Entra ID, add the optional claims email and xms_edov to the "
+                "ID token."
+            )
         raise OidcError(
             "The identity provider has not verified this email address. "
-            "An account is not created for an address nobody has confirmed."
+            "An account is not created for an address nobody has confirmed." + help_with
         )
-
-    raw_groups = claims.get(groups_claim) or []
-    groups = [str(group) for group in raw_groups] if isinstance(raw_groups, list) else []
 
     return Identity(
         subject=str(claims["sub"]),
         email=str(email).lower(),
         name=str(claims.get("name") or claims.get("preferred_username") or email),
-        groups=groups,
+        groups=_groups(claims, groups_claim),
     )

@@ -15,6 +15,8 @@ this organisation, and the three decisions it makes are the ones worth stating:
   identity provider that has taken somebody out of the administrators group has
   said something, and only honouring it in the granting direction would mean
   the group controls promotion and nothing controls demotion.
+* A provider that left the groups out has not said that there are none. Nobody's
+  role changes on that, in either direction.
 
 The last active administrator is still protected, because a group edit at the
 provider must not be able to leave an organisation with nobody who can
@@ -46,7 +48,7 @@ def role_for(identity: Identity, admin_group: str | None) -> str:
     administrator" -- is the kind of default that is convenient once and wrong
     for ever after.
     """
-    if admin_group and admin_group in identity.groups:
+    if admin_group and admin_group in (identity.groups or []):
         return ADMIN
     return VIEWER
 
@@ -100,6 +102,9 @@ async def sign_in(
 
     if existing.status != "ACTIVE":
         raise OidcError("This account is not active.")
+
+    if identity.groups is None:
+        return uuid.UUID(str(existing.id)), str(existing.org_role)
 
     if existing.org_role == GUEST and role == VIEWER:
         # Not in the administrators' group, which says nothing of what a guest may see. A
