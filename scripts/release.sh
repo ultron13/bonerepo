@@ -46,6 +46,9 @@ check() {
   # What people copy.
   says "examples/jenkins/Jenkinsfile" \
     "$(sed -n "s|.*plimsoll-cli:\([0-9.]*\)'.*|\1|p" examples/jenkins/Jenkinsfile)"
+  for file in README.md docs/install.md; do
+    says "$file" "$(sed -n 's/^git clone --branch v\([0-9.]*\) .*/\1/p' "$file")"
+  done
   for file in $(git ls-files 'pyproject.toml' '*/pyproject.toml'); do
     says "$file" "$(sed -n 's/^version = "\(.*\)"/\1/p' "$file")"
   done
