@@ -61,6 +61,7 @@ def _listed(row: Any) -> RunResponse:
     """Without the per-transaction results, which belong to one run's page and
     would make a page of two hundred runs enormous."""
     response = _response(row)
+    response.test_name, response.project_name = row.test_name, row.project_name
     if response.summary:
         response.summary = {
             key: value for key, value in response.summary.items() if key not in results.KEPT

@@ -35,6 +35,11 @@ version may change an interface.
   fail where it passed. Runs that have ended keep the figures they had.
 - No percentile is shown above the maximum beside it any more. It could be, by up to 0.1%.
 
+### Changed
+
+- The first page says of which test and project each run is, and on which day it started. The
+  API gives `testName` and `projectName` in its lists of runs.
+
 ### Upgrading
 
 - One migration, `0030`, which adds a column. Hosts are remembered at their first use after

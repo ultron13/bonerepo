@@ -84,6 +84,9 @@ class RunResponse(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID = Field(alias="projectId")
     performance_test_id: uuid.UUID = Field(alias="performanceTestId")
+    # What they are called now. In a list only.
+    test_name: str | None = Field(default=None, alias="testName")
+    project_name: str | None = Field(default=None, alias="projectName")
     run_number: int = Field(alias="runNumber")
     status: RunStatus
     trigger_source: str = Field(alias="triggerSource")

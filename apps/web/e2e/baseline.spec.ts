@@ -15,7 +15,7 @@ async function signIn(page: Page): Promise<void> {
 test("a run is made the baseline, and stops being it", async ({ page }) => {
   await signIn(page);
   await finishedRun(page)
-    .getByRole("link")
+    .getByRole("link", { name: /^#/ })
     .click();
   await expect(page.getByRole("heading", { name: "Comparison" })).toBeVisible();
 
