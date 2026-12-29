@@ -94,6 +94,18 @@ flowchart TB
 The control plane and execution plane are strictly separated: the API never runs
 virtual users, and a long test can never block it.
 
+## Install it
+
+On a server of your own, with its own passwords, database and https:
+
+```bash
+git clone https://github.com/ultron13/bonerepo.git plimsoll && cd plimsoll
+./infrastructure/single-server/server.sh install --host plimsoll.example.com --admin you@example.com
+```
+
+It needs Docker. [Installing](docs/install.md) has the rest: certificates, backups, upgrades,
+and Kubernetes. To look around on your own machine first, go on here.
+
 ## Quickstart
 
 ```bash

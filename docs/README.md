@@ -17,6 +17,7 @@ Read in order the first time.
 
 ## Using it
 
+- [Installing](install.md): your own copy, on one server or on Kubernetes
 - [Writing a plan](writing-plans.md): from one request to people who sign in and buy
 - [Load tests in a pipeline](cli.md): Jenkins, GitHub Actions, GitLab
 - [Results in Grafana and other tools](results-elsewhere.md)

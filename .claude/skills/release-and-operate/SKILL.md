@@ -22,6 +22,13 @@ description: "Work on Docker images, compose, GitHub Actions, the Helm chart, re
 
 Plimsoll must run on whichever cloud its owner uses that day. So: plain PostgreSQL (ADR-0008), object storage only through `apps/api/plimsoll_api/storage/`, where every store does all that `Store` asks, the pod's identity before a key, and nothing in the chart that one provider alone has. `make storage-test` runs load tests against Azure's and Google's emulators. An emulator is not the cloud: say which of the two something was tried on.
 
+## An install of somebody's own
+
+- Everybody who clones this runs a copy of their own. Nothing may call home, need an account of ours, or assume our registry where a build of theirs will do (`--build`).
+- `infrastructure/single-server/server.sh` is that for one machine, and `docs/install.md` is what people read. A new setting, volume or service goes into its compose file as well as the development one and the chart. `make server-test` installs, runs a load test through the proxy, loses the data and restores it.
+- Nothing there may work with a value from this repository. Compose says `:?` for each, and `settings.env` is made once and never again: a second install finds it.
+- Only the proxy has a port. A download is signed for the public name, so the proxy passes the store's path with the host as it came.
+
 ## Releasing
 
 `docs/releasing.md` is the procedure. What must stay true:

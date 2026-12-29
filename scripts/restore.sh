@@ -31,7 +31,7 @@ if [ -s "$SOURCE/roles.sql" ]; then
   $COMPOSE exec -T postgres psql -U postgres -v ON_ERROR_STOP=0 < "$SOURCE/roles.sql" >/dev/null 2>&1 || true
 fi
 
-$COMPOSE exec -T postgres psql -U postgres -c "DROP DATABASE IF EXISTS \"$DATABASE\";" >/dev/null
+$COMPOSE exec -T postgres psql -U postgres -c "DROP DATABASE IF EXISTS \"$DATABASE\" WITH (FORCE);" >/dev/null
 $COMPOSE exec -T postgres psql -U postgres -c "CREATE DATABASE \"$DATABASE\" OWNER plimsoll_owner;" >/dev/null
 # A backup from 0.1.x still has TimescaleDB in it, which asks to be told: its own
 # triggers and background jobs must stand aside while its catalogue is filled in.

@@ -45,7 +45,7 @@ updates:
       images: { patterns: ["*"], update-types: [minor, patch] }
 
   - package-ecosystem: docker-compose
-    directory: /infrastructure/docker
+    directories: [/infrastructure/docker, /infrastructure/single-server]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     # A new major PostgreSQL does not open the data of the one before.
