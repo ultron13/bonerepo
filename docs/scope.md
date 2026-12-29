@@ -14,7 +14,7 @@ another way, the last section says so and why.
 | Organisations, isolated from each other | Built, by the database itself |
 | Users: invite, deactivate, bring back | Built |
 | Roles and permissions | Built for an organisation: administrator, performance engineer, tester, viewer, guest |
-| Membership and roles for a project | Built: open or for members only, with four roles ([access to a project](architecture/08-project-access.md)). Roles from groups in single sign-on: next |
+| Membership and roles for a project | Built: open or for members only, with four roles ([access to a project](architecture/08-project-access.md)). Roles from groups in single sign-on: [designed](architecture/09-roles-from-groups.md), and next |
 | Departments and teams | Later, through groups from single sign-on rather than a tree of our own |
 | Single sign-on | Built: OpenID Connect, with groups to roles. SAML through a provider that speaks both, such as Keycloak |
 | Two-factor sign-in | Through single sign-on. For local accounts: later |

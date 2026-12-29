@@ -14,6 +14,7 @@ Read in order the first time.
 | [6. API](architecture/06-api.md) | REST and WebSocket surface, idempotency, CI integration |
 | [7. Script repositories](architecture/07-script-repos.md) | The tester-owned repo contract: layout, `plimsoll.yaml`, plugins, verify |
 | [8. Access to a project](architecture/08-project-access.md) | A design: who may see a project, and what they may do there |
+| [9. Roles from groups](architecture/09-roles-from-groups.md) | A design: roles from the groups of single sign-on |
 
 ## Using it
 
@@ -45,6 +46,7 @@ open a discussion.
 | [ADR-0012](adr/0012-load-as-a-rate.md) | New users at a rate, by JMeter's Open Model Thread Group |
 | [ADR-0013](adr/0013-results-as-commit-statuses.md) | Results in GitHub are commit statuses, with a token |
 | [ADR-0014](adr/0014-project-roles.md) | Who may see a project, and what they may do there |
+| [ADR-0015](adr/0015-roles-from-groups.md) | Roles from the groups of single sign-on |
 
 ## Planning
 
