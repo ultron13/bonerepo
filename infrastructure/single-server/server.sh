@@ -65,6 +65,8 @@ needs() {
 
 images() {
   local registry version
+  # Whoever owns the socket now: an update of Docker can change it.
+  set_to DOCKER_GID "$(stat -c %g /var/run/docker.sock)"
   registry="$(setting REGISTRY)" version="$(setting VERSION)"
   if [ "$(setting BUILD)" = 1 ]; then
     say "Building $version from these files. The first time takes some minutes."
@@ -85,7 +87,7 @@ ready() {
   for _ in $(seq 60); do
     [ "$(compose ps proxy --format '{{.State}}')" = running ] \
       && compose exec -T worker python -c \
-        "import urllib.request as u; u.urlopen('http://127.0.0.1:9100/healthz', timeout=4)" 2>/dev/null \
+        "import urllib.request as u; u.urlopen('http://127.0.0.1:9100/healthz', timeout=4)" </dev/null 2>/dev/null \
       && return 0
     sleep 3
   done
@@ -94,7 +96,6 @@ ready() {
 }
 
 up() {
-  # Whoever owns the socket now: an update of Docker can change it.
   set_to DOCKER_GID "$(stat -c %g /var/run/docker.sock)"
   compose up -d --remove-orphans --quiet-pull || {
     compose logs --tail 40 migrate api >&2 || true
