@@ -70,7 +70,10 @@ images() {
   registry="$(setting REGISTRY)" version="$(setting VERSION)"
   if [ "$(setting BUILD)" = 1 ]; then
     say "Building $version from these files. The first time takes some minutes."
-    REGISTRY="$registry" "$ROOT/scripts/release.sh" build "$version" api web generator
+    local component
+    for component in api web generator; do
+      REGISTRY="$registry" "$ROOT/scripts/release.sh" build "$version" "$component"
+    done
     compose pull -q --ignore-buildable proxy postgres redis objectstore
   else
     case "$(uname -m)" in x86_64 | amd64) ;; *)
