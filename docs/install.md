@@ -80,8 +80,27 @@ server.sh upgrade
 ```
 
 It makes a backup first, then moves to the version of the files. It is away for a minute or
-two; do it when no test runs. A new version may change the database, so the way back is that
-backup, with the files of the version before.
+two; do it when no test runs. The backup is in `~/plimsoll-server/backups`, under a name that
+begins with `before-`.
+
+**Going back to the version before**
+
+The version before cannot use a database that a newer one has changed, and may not open what
+a newer queue has saved. So both begin again empty, and the backup fills the database.
+Everything since the upgrade is lost. **See that the backup is there first**, and that it has
+a `plimsoll.dump` in it: the third line removes the database for good.
+
+```bash
+ls -l ~/plimsoll-server/backups/before-*
+server.sh compose down
+docker volume rm plimsoll-server_database plimsoll-server_queue
+git checkout v0.1.9                         # the version you had
+server.sh upgrade --no-backup
+server.sh restore ~/plimsoll-server/backups/before-...
+```
+
+The queue holds only work that was under way, and no backup has it. Your settings, passwords
+and certificate stay as they are.
 
 **Moving to another machine.** Copy your directory and a backup there. Run the same `install`
 command, then `server.sh restore`.

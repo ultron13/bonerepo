@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
 # The install as somebody new does it, on this machine: then a load test through the
-# front door, a second install over the first, and a backup brought back.
+# front door, a second install over the first, and a backup brought back. Then from the last
+# release to these files and back again, as docs/install.md says.
 #
-# Needs docker and uv. It uses the ports 8443 and 8088, and removes what it made. It
+# Needs docker, uv and the internet: the last release is downloaded. It uses the ports 8443 and 8088, and removes what it made. It
 # refuses to begin where an install is, because that is the end of it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -92,4 +93,42 @@ refused env CA="$WORK/root.crt" uv run python infrastructure/single-server/journ
 "$SERVER" restore "$WORK/backup"
 CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443
 
-echo "It installs, runs a load test, keeps its secrets, and comes back from a backup."
+echo "== The last release"
+docker rm -f plimsoll-try-git plimsoll-try-shop >/dev/null
+"$SERVER" compose down -v
+rm -rf "$PLIMSOLL_SERVER_DIR"
+HERE="https://github.com/ultron13/bonerepo.git"
+last="$(git ls-remote --tags --refs "$HERE" 'v*' | sed 's#.*/##' | sort -V | tail -1)"
+git -c advice.detachedHead=false clone -q --depth 1 --branch "$last" "$HERE" "$WORK/last"
+LAST="$WORK/last/$SERVER"
+"$LAST" install --host localhost --tls internal --port 8443 --http-port 8088 \
+  --admin admin@example.com | tee "$WORK/install"
+PASSWORD="$(sed -n 's/^  Password  *//p' "$WORK/install")"
+echo "PLIMSOLL_GIT_ALLOWED_HOSTS=git.lan" >> "$PLIMSOLL_SERVER_DIR/extra.env"
+"$LAST" start
+neighbours
+"$LAST" compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$WORK/root.crt"
+CA="$WORK/root.crt" uv run python "$WORK/last/infrastructure/single-server/journey.py" run https://localhost:8443
+
+echo "== Upgraded from $last to these files"
+# What these files make cannot be downloaded yet, and what the release has can.
+images_from() { # 1 to build them, and the registry in their names
+  sed -i "s#^PLIMSOLL_SERVER_BUILD=.*#PLIMSOLL_SERVER_BUILD=$1#; s#^PLIMSOLL_SERVER_REGISTRY=.*#PLIMSOLL_SERVER_REGISTRY=$2#" \
+    "$PLIMSOLL_SERVER_DIR/settings.env"
+}
+images_from 1 plimsoll-local
+"$SERVER" upgrade
+CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443
+
+echo "== And back to $last"
+docker rm -f plimsoll-try-git plimsoll-try-shop >/dev/null
+"$SERVER" compose down
+docker volume rm plimsoll-server_database plimsoll-server_queue
+images_from 0 ghcr.io/ultron13
+"$LAST" upgrade --no-backup
+neighbours
+"$LAST" restore "$PLIMSOLL_SERVER_DIR"/backups/before-*
+CA="$WORK/root.crt" uv run python "$WORK/last/infrastructure/single-server/journey.py" look https://localhost:8443
+
+echo "It installs, runs a load test, keeps its secrets, comes back from a backup, and goes"
+echo "from $last to these files and back."
