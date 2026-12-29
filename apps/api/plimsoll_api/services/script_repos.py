@@ -5,6 +5,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.db.reach import EVERYTHING
+from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.git import github
 from plimsoll_api.git.client import GitAccess, repository_host
@@ -153,8 +155,15 @@ async def access_for(session: AsyncSession, row: Any) -> GitAccess:
             ErrorCode.VALIDATION_FAILED,
             f"The repository's credential is for {material.allowed_host}, not {host}.",
         )
+
+    async def remember(keys: list[str]) -> list[str]:
+        async with session_for_org(material.organization_id, EVERYTHING) as later:
+            return await credentials_repo.keep_host_keys(later, row.credential_id, keys) or keys
+
     return GitAccess(
         url=row.repo_url,
         kind=material.kind,
         secret=credentials.reveal(material),
+        host_keys=tuple(material.host_keys or ()),
+        remember=remember,
     )

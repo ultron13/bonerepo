@@ -33,7 +33,7 @@ def _organization(client: httpx.Client) -> uuid.UUID:
 def test_a_credential_is_created_without_echoing_the_secret(admin_client: httpx.Client) -> None:
     created = _create(admin_client, _name())
     assert SECRET not in str(created)
-    assert set(created) == {"id", "name", "kind", "projectId", "createdAt"}
+    assert set(created) == {"id", "name", "kind", "projectId", "hostKeys", "createdAt"}
 
 
 def test_no_endpoint_returns_the_secret(admin_client: httpx.Client) -> None:
@@ -118,3 +118,49 @@ def test_a_viewer_cannot_create_one(viewer_client: httpx.Client) -> None:
         "/api/v1/credentials", json={"name": _name(), "kind": "GIT_TOKEN", "secret": SECRET}
     )
     assert response.status_code == 403
+
+
+# GitHub's own, as it publishes it, with the fingerprint beside it.
+GITHUB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+GITHUBS = "ssh-ed25519 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
+
+
+def test_the_keys_of_a_git_host_are_kept_shown_and_forgotten(
+    admin_client: httpx.Client, viewer_client: httpx.Client
+) -> None:
+    body = {
+        "name": _name(),
+        "kind": "GIT_SSH_KEY",
+        "secret": SECRET,
+        "hostKeys": ["# github.com", f"github.com {GITHUB}"],
+    }
+    created = admin_client.post("/api/v1/credentials", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["hostKeys"] == [GITHUBS]
+
+    address = f"/api/v1/credentials/{created.json()['id']}"
+    assert viewer_client.delete(f"{address}/host-keys").status_code == 403
+    # The second time there is nothing to forget, and nothing went wrong.
+    for _ in range(2):
+        assert admin_client.delete(f"{address}/host-keys").status_code == 204
+    listed = admin_client.get("/api/v1/credentials?limit=200").json()["items"]
+    assert next(i for i in listed if i["id"] == created.json()["id"])["hostKeys"] is None
+    done = admin_client.get("/api/v1/audit-logs?limit=50").json()["items"]
+    assert sum(e["action"] == "credential.host_keys_forgotten" for e in done
+               if e["entityId"] == created.json()["id"]) == 1  # fmt: skip
+    assert admin_client.delete(f"/api/v1/credentials/{uuid.uuid4()}/host-keys").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("kind", "keys"),
+    [("GIT_SSH_KEY", ["not a key"]), ("GIT_TOKEN", [f"github.com {GITHUB}"])],
+)
+def test_host_keys_that_cannot_be_right_are_refused_without_the_secret(
+    admin_client: httpx.Client, kind: str, keys: list[str]
+) -> None:
+    refused = admin_client.post(
+        "/api/v1/credentials",
+        json={"name": _name(), "kind": kind, "secret": SECRET, "hostKeys": keys},
+    )
+    assert refused.status_code == 422
+    assert SECRET not in refused.text

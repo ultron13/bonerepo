@@ -13,18 +13,20 @@ import ipaddress
 import logging
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 from plimsoll_api.config import get_settings
+from plimsoll_contracts import host_keys
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,12 @@ COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 # The username a token-only credential is presented under; the convention most
 # Git hosts accept. Not a secret.
 DEFAULT_TOKEN_USERNAME = "x-access-token"  # noqa: S105
+
+KNOWN_HOSTS = "known_hosts"
+OTHER_KEY = (
+    "The Git host showed another SSH key than the one it is known by. If it has new keys, an "
+    "administrator can forget the old ones under Targets and secrets."
+)
 
 ASKPASS = """#!/bin/sh
 case "$1" in
@@ -57,6 +65,12 @@ class GitAccess:
     url: str
     kind: str | None = None
     secret: bytes | None = None
+    # The keys its SSH server is known by, each as "type key". None yet: whatever it shows
+    # is taken this once and given to `remember`, which answers with what is kept.
+    host_keys: tuple[str, ...] = ()
+    remember: Callable[[list[str]], Awaitable[list[str]]] | None = field(
+        default=None, compare=False, repr=False
+    )
 
 
 @dataclass(frozen=True)
@@ -97,9 +111,9 @@ async def _check_destination(url: str) -> list[str]:
     """Refuse a URL that points back into the network the API runs in.
 
     Without this, "verify my repository" is a way to make the control plane
-    knock on internal doors and report what answered. Returns the git options
-    that pin the connection to the address just checked, so a second DNS answer
-    cannot send it somewhere else.
+    knock on internal doors and report what answered. Returns the addresses just
+    checked, so that a second DNS answer cannot send the connection somewhere else.
+    None for a host that an operator permitted, which may be anywhere.
     """
     location = _locate(url)
     if location.host.startswith("-"):
@@ -114,16 +128,68 @@ async def _check_destination(url: str) -> list[str]:
         )
     except (OSError, UnicodeError) as exc:
         raise GitError("The Git host could not be found.") from exc
-    addresses = sorted({str(entry[4][0]) for entry in found})
+    # In the resolver's order, which puts first what this machine can reach best.
+    addresses = list(dict.fromkeys(str(entry[4][0]) for entry in found))
     if not addresses or any(not ipaddress.ip_address(a).is_global for a in addresses):
         raise GitError(
             "The Git host resolves to a private address. An operator can permit it with "
             "PLIMSOLL_GIT_ALLOWED_HOSTS."
         )
-    if location.scheme != "https":
+    return addresses
+
+
+def _ssh_command(host: str, addresses: list[str], workspace: Path, *, known: bool) -> str:
+    """No configuration but this, whatever the machine has. The host is known by its name,
+    also when the connection goes to an address."""
+    options = {
+        "IdentitiesOnly": "yes",
+        "BatchMode": "yes",
+        "UserKnownHostsFile": str(workspace / KNOWN_HOSTS),
+        "GlobalKnownHostsFile": "/dev/null",
+        "StrictHostKeyChecking": "yes" if known else "accept-new",
+        "HostKeyAlias": host,
+        "CheckHostIP": "no",
+        "HashKnownHosts": "no",
+        "UpdateHostKeys": "no",
+    }
+    if addresses:
+        options["HostName"] = addresses[0]
+    command = ["ssh", "-F", "/dev/null", "-i", str(workspace / "id_key")]
+    for name, value in options.items():
+        command += ["-o", f"{name}={value}"]
+    # Git gives this to a shell.
+    return shlex.join(command)
+
+
+async def _connect(access: GitAccess, environment: dict[str, str], workspace: Path) -> list[str]:
+    """The git options, and for ssh the command, with which a connection goes to the
+    address that was checked and to the host that is known."""
+    location = _locate(access.url)
+    addresses = await _check_destination(access.url)
+    if location.scheme == "ssh":
+        if access.kind != "GIT_SSH_KEY":
+            raise GitError("A repository over ssh needs a Git SSH key as its credential.")
+        if access.host_keys:
+            lines = "".join(f"{location.host} {key}\n" for key in access.host_keys)
+            (workspace / KNOWN_HOSTS).write_text(lines)
+        environment["GIT_SSH_COMMAND"] = _ssh_command(
+            location.host, addresses, workspace, known=bool(access.host_keys)
+        )
+    if location.scheme != "https" or not addresses:
         return []
     pinned = ",".join(f"[{a}]" if ":" in a else a for a in addresses)
     return ["-c", f"http.curloptResolve={location.host}:{location.port}:{pinned}"]
+
+
+async def _connected(access: GitAccess, workspace: Path) -> None:
+    """Keeps how the host showed itself, once it has let us in."""
+    seen = workspace / KNOWN_HOSTS
+    if access.host_keys or access.remember is None or not seen.is_file():
+        return
+    shown = host_keys.read(seen.read_text())
+    # Somebody else was first, a moment ago, and it showed them another.
+    if shown and not set(shown) & set(await access.remember(shown)):
+        raise GitError(OTHER_KEY)
 
 
 @asynccontextmanager
@@ -157,13 +223,6 @@ async def _workspace(access: GitAccess) -> AsyncIterator[tuple[dict[str, str], P
             material = access.secret
             key.write_bytes(material if material.endswith(b"\n") else material + b"\n")
             key.chmod(0o600)
-            # Host keys are accepted on first use in v0.1: pinning needs a
-            # known_hosts field the schema does not have, and HTTPS tokens are
-            # the documented path.
-            environment["GIT_SSH_COMMAND"] = (
-                f"ssh -i {key} -o IdentitiesOnly=yes -o BatchMode=yes "
-                "-o StrictHostKeyChecking=accept-new"
-            )
         yield environment, workspace
     finally:
         shutil.rmtree(workspace, ignore_errors=True)
@@ -182,6 +241,8 @@ def _slots() -> asyncio.Semaphore:
 # What git says, and what we say instead. The remote controls much of git's
 # stderr, including the body of an error page, so none of it is passed on.
 FAILURES = [
+    # Before the rest: ssh says it with much else.
+    (r"host key verification failed|host identification has changed", OTHER_KEY),
     (
         r"authentication failed|could not read username|permission denied|\b40[13]\b",
         "The Git host refused the credential.",
@@ -289,8 +350,8 @@ async def resolve_ref(access: GitAccess, ref: str) -> RefResolution:
 
     if not candidate or candidate.startswith("-"):
         raise GitError(f"Ref {ref!r} is not a valid name.")
-    async with _operation(), _workspace(access) as (environment, _):
-        pin = await _check_destination(access.url)
+    async with _operation(), _workspace(access) as (environment, workspace):
+        pin = await _connect(access, environment, workspace)
         output = await _run(
             [
                 *pin,
@@ -302,6 +363,7 @@ async def resolve_ref(access: GitAccess, ref: str) -> RefResolution:
             ],
             environment=environment,
         )
+        await _connected(access, workspace)
     sha = _pick_ref(output, candidate)
     if sha is None:
         raise GitError(f"Ref {ref!r} did not resolve to a commit.")
@@ -333,7 +395,7 @@ async def fetch_plan(access: GitAccess, sha: str, plan_path: str) -> AsyncIterat
     async with _workspace(access) as (environment, workspace):
         checkout = workspace / "checkout"
         async with _operation():
-            pin = await _check_destination(access.url)
+            pin = await _connect(access, environment, workspace)
             await _run(
                 [
                     *pin,
@@ -348,6 +410,7 @@ async def fetch_plan(access: GitAccess, sha: str, plan_path: str) -> AsyncIterat
                 ],
                 environment=environment,
             )
+            await _connected(access, workspace)
             await _run(
                 ["sparse-checkout", "set", "--no-cone", "--end-of-options", *patterns],
                 environment=environment,

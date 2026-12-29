@@ -41,6 +41,7 @@ async def create(session: AsyncSession, principal: AccessClaims, body: Credentia
             key_ref=key_ref,
             allowed_host=body.host,
             project_id=body.project_id,
+            host_keys=body.host_keys,
         )
     except IntegrityError as exc:
         raise PlimsollError(
@@ -126,6 +127,22 @@ async def bind_to_host(
             ErrorCode.VALIDATION_FAILED,
             f"This credential is for {allowed} and cannot be sent to {host}.",
             {"credentialId": str(credential_id), "allowedHost": allowed},
+        )
+
+
+async def forget_host_keys(
+    session: AsyncSession, principal: AccessClaims, credential_id: uuid.UUID
+) -> None:
+    """For a Git host that has changed its keys: what it shows next is remembered."""
+    if await repo.get(session, credential_id) is None:
+        raise PlimsollError(ErrorCode.NOT_FOUND, "No such credential.")
+    if await repo.forget_host_keys(session, credential_id):
+        await audit.record(
+            session,
+            principal=principal,
+            action="credential.host_keys_forgotten",
+            entity_type="credential",
+            entity_id=credential_id,
         )
 
 

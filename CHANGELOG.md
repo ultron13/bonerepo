@@ -9,6 +9,12 @@ version may change an interface.
 
 ### Security
 
+- **The SSH key of a Git host is remembered.** What the host shows the first time that a stored
+  SSH key is used is kept, and asked for each time after. A host that shows another one is
+  refused. An administrator sees by which key a host is known under Targets and secrets, can
+  give it with the secret, and can forget it when the Git host has new ones. Compare it with
+  what your Git host publishes.
+- An SSH connection goes to the address that was checked, as an https one already did.
 - **A single sign-on ends in the browser that began it.** A cookie ties the two together, for
   ten minutes. Somebody who is half way through a sign-in while you upgrade starts it again.
 - **The live view of a run closes within seconds** when whoever watches is deactivated. It
@@ -16,6 +22,8 @@ version may change an interface.
 
 ### Fixed
 
+- A private key for SSH can be pasted under Targets and secrets. The field had one line, and
+  the browser dropped the line breaks, so the key did not work.
 - Inviting an address that cannot be used no longer says that it is "already in this
   organisation", which was not always true.
 - A first single sign-on with such an address says that no account could be made, and does not
@@ -26,6 +34,13 @@ version may change an interface.
   of under a hundred, the 99th percentile is now the slowest request, so a limit on it can
   fail where it passed. Runs that have ended keep the figures they had.
 - No percentile is shown above the maximum beside it any more. It could be, by up to 0.1%.
+
+### Upgrading
+
+- One migration, `0030`, which adds a column. Hosts are remembered at their first use after
+  the upgrade.
+- A repository over ssh needs a Git SSH key as its credential. Without one it never worked, and
+  now says so.
 
 ## 0.1.8 (2026-12-29)
 
