@@ -18,7 +18,7 @@ Next.js App Router, strict TypeScript, TanStack Query. Read the guide in `node_m
 - Controls have labels, focus is visible, and status is never colour alone.
 - Charts are drawn in `src/components/charts.tsx`, by hand: four small ones that share a moment, each with one scale. No second scale on a chart. Colours were checked for people who do not tell them all apart; add none without checking. Every figure is also in the table below them, and arrow keys do what the pointer does.
 - Colours are named in `@theme` in `src/app/globals.css`; there is no `tailwind.config`. What its base layer says is there because Tailwind 4 drops it, and `e2e/look.spec.ts` holds it.
-- A table goes in `Wide`, its numbers have `NUMBER`, and the name of a row of many has `ROW_NAME` (`components/ui.tsx`). Look at it 390 pixels wide, moved to its end, and with a name that has no spaces. A number that is half covered must not read as a smaller one.
+- A table goes in `Wide`, its numbers have `NUMBER`, and the name of a row of many has `ROW_NAME` (`src/components/ui.tsx`). Look at it 390 pixels wide, moved to its end, and with a name that has no spaces. A number that is half covered must not read as a smaller one.
 - Show numbers in the unit people wrote them in, and say how a percentile was computed.
 
 Check with `npm run typecheck`, `npm run lint`, `npm run build`, then `make e2e`. A new journey gets a Playwright test in `e2e/`. Then look at the page itself: a passing test does not notice a confusing one.
