@@ -29,7 +29,7 @@ class _Loader(yaml.SafeLoader):
     and a manifest has no use for them."""
 
     def compose_node(self, parent: Any, index: Any) -> Any:
-        if self.check_event(yaml.events.AliasEvent):  # type: ignore[no-untyped-call]
+        if self.check_event(yaml.events.AliasEvent):
             raise ManifestError("The manifest uses a YAML alias, which is not supported.")
         return super().compose_node(parent, index)
 
