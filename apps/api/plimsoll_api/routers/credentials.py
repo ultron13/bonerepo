@@ -13,6 +13,7 @@ from plimsoll_api.security.roles import GUEST
 from plimsoll_api.services import credentials as service
 from plimsoll_api.services import projects
 from plimsoll_contracts.credentials import CredentialCreate, CredentialResponse
+from plimsoll_contracts.host_keys import fingerprint
 from plimsoll_contracts.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 
 router = APIRouter(prefix="/api/v1/credentials", tags=["credentials"])
@@ -24,6 +25,7 @@ def _response(row: Any) -> CredentialResponse:
         name=row.name,
         kind=row.kind,
         project_id=row.project_id,
+        host_keys=[fingerprint(key) for key in row.host_keys] if row.host_keys else None,
         created_at=row.created_at,
     )
 
@@ -65,6 +67,20 @@ async def list_credentials(
         shared=principal.role != GUEST,
     )
     return page_of(rows, limit, _response)
+
+
+@router.delete(
+    "/{credential_id}/host-keys",
+    status_code=204,
+    dependencies=[Depends(requires(Permission.ADMIN_SYSTEM))],
+)
+async def forget_host_keys(
+    credential_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
+) -> Response:
+    """For a Git host that has new SSH keys. The next time it is reached, what it shows is
+    remembered in place of these."""
+    await service.forget_host_keys(session, principal, credential_id)
+    return Response(status_code=204)
 
 
 # There is deliberately no GET /credentials/{id}: a per-credential read is

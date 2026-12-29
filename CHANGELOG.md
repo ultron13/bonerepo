@@ -5,6 +5,29 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Security
+
+- **The SSH key of a Git host is remembered.** What the host shows the first time that a stored
+  SSH key is used is kept, and asked for each time after. A host that shows another one is
+  refused. An administrator sees by which key a host is known under Targets and secrets, can
+  give it with the secret, and can forget it when the Git host has new ones. Compare it with
+  what your Git host publishes.
+- An SSH connection goes to the address that was checked, as an https one already did.
+
+### Fixed
+
+- A private key for SSH can be pasted under Targets and secrets. The field had one line, and
+  the browser dropped the line breaks, so the key did not work.
+
+### Upgrading
+
+- One migration, `0030`, which adds a column. Hosts are remembered at their first use after
+  the upgrade.
+- A repository over ssh needs a Git SSH key as its credential. Without one it never worked, and
+  now says so.
+
 ## 0.1.8 (2026-12-29)
 
 ### Security

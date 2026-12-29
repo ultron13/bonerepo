@@ -712,6 +712,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/credentials/{credential_id}/host-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget Host Keys
+         * @description For a Git host that has new SSH keys. The next time it is reached, what it shows is
+         *     remembered in place of these.
+         */
+        delete: operations["forget_host_keys_api_v1_credentials__credential_id__host_keys_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/credentials/{credential_id}": {
         parameters: {
             query?: never;
@@ -1742,6 +1763,8 @@ export interface components {
             host?: string | null;
             /** Projectid */
             projectId?: string | null;
+            /** Hostkeys */
+            hostKeys?: string[] | null;
         };
         /**
          * CredentialKind
@@ -1760,6 +1783,8 @@ export interface components {
             kind: components["schemas"]["CredentialKind"];
             /** Projectid */
             projectId: string | null;
+            /** Hostkeys */
+            hostKeys: string[] | null;
             /**
              * Createdat
              * Format: date-time
@@ -4612,6 +4637,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CredentialResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_host_keys_api_v1_credentials__credential_id__host_keys_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

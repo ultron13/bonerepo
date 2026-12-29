@@ -380,6 +380,15 @@ Helm chart starts by default, and do not say so. The worker's log says
 `--set worker.replicas=1`. Results already recorded cannot be repaired from the
 database, but every generator's `results.jtl` is complete.
 
+## When a Git host has new SSH keys
+
+Repositories over ssh stop with "The Git host showed another SSH key than the one it is
+known by". That is meant: it is also what somebody in between looks like. Read the new
+fingerprint where the Git host publishes it, and only then forget the old one, under Targets
+and secrets or with `DELETE /api/v1/credentials/{id}/host-keys`. The next use remembers what
+the host shows, and the page then has the fingerprint to compare. `audit.credential.host_keys_forgotten`
+says who did it.
+
 ## Settings that matter in production
 
 The environment is production unless `PLIMSOLL_ENVIRONMENT=development` says

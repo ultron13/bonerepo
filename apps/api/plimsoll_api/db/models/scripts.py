@@ -14,7 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -45,6 +45,8 @@ class Credential(Base):
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     # KMS / Vault key identifier.
     key_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    # The keys the SSH server of its host is known by. Null is not known yet.
+    host_keys: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         PgUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
