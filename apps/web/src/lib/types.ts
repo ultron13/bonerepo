@@ -486,6 +486,8 @@ export interface Credential {
   kind: "GIT_TOKEN" | "GIT_SSH_KEY" | "VARIABLE";
   /** The one project that may use it. Null is every project. */
   projectId: string | null;
+  /** Fingerprints of the Git host of an SSH key. Null when it is not known yet. */
+  hostKeys: string[] | null;
   createdAt: string;
 }
 

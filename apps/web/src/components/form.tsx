@@ -36,6 +36,36 @@ export function Input({
   );
 }
 
+/** For what has more than one line. An input drops the breaks between them. */
+export function Lines({
+  label,
+  value,
+  onChange,
+  placeholder,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  hint?: string;
+}) {
+  return (
+    <label className="block text-sm text-muted">
+      {label}
+      <textarea
+        className="mt-1 h-28 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-xs text-slate-200"
+        value={value}
+        placeholder={placeholder}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {hint ? <span className="mt-1 block text-xs text-muted">{hint}</span> : null}
+    </label>
+  );
+}
+
 export function Select({
   label,
   value,

@@ -24,16 +24,17 @@ async def insert(
     key_ref: str,
     allowed_host: str | None = None,
     project_id: uuid.UUID | None = None,
+    host_keys: list[str] | None = None,
 ) -> sa.Row[Any]:
     return (
         await session.execute(
             sa.text(
                 "INSERT INTO credentials "
                 "(id, organization_id, name, kind, ciphertext, key_ref, created_by, "
-                " allowed_host, project_id) "
+                " allowed_host, project_id, host_keys) "
                 "VALUES (:id, :org, :name, :kind, :ciphertext, :key_ref, :by, :host, "
-                "        :project) "
-                "RETURNING id, name, kind, project_id, created_at"
+                "        :project, CAST(:host_keys AS text[])) "
+                "RETURNING id, name, kind, project_id, host_keys, created_at"
             ),
             {
                 "id": uuid.uuid4(),
@@ -45,6 +46,7 @@ async def insert(
                 "by": created_by,
                 "host": allowed_host,
                 "project": project_id,
+                "host_keys": host_keys,
             },
         )
     ).one()
@@ -54,7 +56,8 @@ async def get(session: AsyncSession, credential_id: uuid.UUID) -> sa.Row[Any] | 
     return (
         await session.execute(
             sa.text(
-                "SELECT id, name, kind, project_id, created_at FROM credentials WHERE id = :id"
+                "SELECT id, name, kind, project_id, host_keys, created_at "
+                "FROM credentials WHERE id = :id"
             ),
             {"id": credential_id},
         )
@@ -81,7 +84,7 @@ async def list_page(
         where.append("(created_at, id) < (:after_at, :after_id)")
         parameters["after_at"], parameters["after_id"] = after
     statement = sa.text(
-        "SELECT id, name, kind, project_id, created_at FROM credentials "  # noqa: S608
+        "SELECT id, name, kind, project_id, host_keys, created_at FROM credentials "  # noqa: S608
         f"WHERE {' AND '.join(where)} ORDER BY created_at DESC, id DESC LIMIT :limit"
     )
     return list((await session.execute(statement, parameters)).all())
@@ -96,7 +99,7 @@ async def usable(
         await session.execute(
             sa.text(
                 "SELECT organization_id, project_id, name, ciphertext, key_ref, kind, "
-                "       allowed_host "
+                "       allowed_host, host_keys "
                 "FROM credentials WHERE id = :id "
                 "AND (project_id IS NULL OR project_id = :project)"
             ),
@@ -135,6 +138,35 @@ async def claim_host(session: AsyncSession, credential_id: uuid.UUID, host: str)
         {"id": credential_id, "host": host},
     )
     return value
+
+
+async def keep_host_keys(
+    session: AsyncSession, credential_id: uuid.UUID, keys: list[str]
+) -> list[str] | None:
+    """The keys its host is known by, which are these if it was not known. None if the
+    credential is gone."""
+    return (
+        await session.execute(
+            sa.text(
+                "UPDATE credentials SET host_keys = COALESCE(host_keys, CAST(:keys AS text[])) "
+                "WHERE id = :id AND kind = 'GIT_SSH_KEY' RETURNING host_keys"
+            ),
+            {"id": credential_id, "keys": keys},
+        )
+    ).scalar_one_or_none()
+
+
+async def forget_host_keys(session: AsyncSession, credential_id: uuid.UUID) -> bool:
+    row = (
+        await session.execute(
+            sa.text(
+                "UPDATE credentials SET host_keys = NULL "
+                "WHERE id = :id AND host_keys IS NOT NULL RETURNING id"
+            ),
+            {"id": credential_id},
+        )
+    ).first()
+    return row is not None
 
 
 async def referencing_repos(session: AsyncSession, credential_id: uuid.UUID) -> list[str]:

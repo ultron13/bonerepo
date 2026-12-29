@@ -159,6 +159,7 @@ CREATE TABLE credentials (
     kind             VARCHAR(50)  NOT NULL,  -- GIT_SSH_KEY | GIT_TOKEN | GITHUB_APP | VARIABLE | KUBECONFIG
     ciphertext       BYTEA        NOT NULL,
     key_ref          VARCHAR(255) NOT NULL,  -- KMS / Vault key identifier
+    host_keys        TEXT[],                 -- by which SSH keys its Git host is known; NULL is not yet
     created_by       UUID REFERENCES users(id),
     created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
     FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id),

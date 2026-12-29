@@ -292,7 +292,12 @@ than an unknown one.
 
 Deactivating a user through `/api/v1/users/{id}/deactivate` also stops them
 signing in through the provider. Offboarding that a second sign-in route walks
-around is not offboarding.
+around is not offboarding. A live view they have open closes within seconds. Anything
+else they had open ends with their access token, fifteen minutes later at most.
+
+A sign-in has to end in the browser it began in, within ten minutes. If everybody is told
+that it "was not started in this browser", the link they start from has another host than
+the redirect URI above, or a proxy drops cookies on the way back.
 
 The issuer must be `https://`. `PLIMSOLL_OIDC_ALLOW_INSECURE_ISSUER` relaxes
 that and exists for the development fixture, which is a container on a private
@@ -379,6 +384,15 @@ Helm chart starts by default, and do not say so. The worker's log says
 `metric message(s) could not be written`. Until you upgrade, run one:
 `--set worker.replicas=1`. Results already recorded cannot be repaired from the
 database, but every generator's `results.jtl` is complete.
+
+## When a Git host has new SSH keys
+
+Repositories over ssh stop with "The Git host showed another SSH key than the one it is
+known by". That is meant: it is also what somebody in between looks like. Read the new
+fingerprint where the Git host publishes it, and only then forget the old one, under Targets
+and secrets or with `DELETE /api/v1/credentials/{id}/host-keys`. The next use remembers what
+the host shows, and the page then has the fingerprint to compare. `audit.credential.host_keys_forgotten`
+says who did it.
 
 ## Settings that matter in production
 

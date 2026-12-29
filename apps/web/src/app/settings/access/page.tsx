@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
-import { Form, Input, Select } from "@/components/form";
+import { Form, Input, Lines, Select } from "@/components/form";
 import { Card, Empty } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useProjects } from "@/lib/projects";
@@ -213,6 +213,7 @@ function Secrets() {
   const [kind, setKind] = useState("VARIABLE");
   const [secret, setSecret] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [hostKeys, setHostKeys] = useState("");
   const projects = useProjects();
   const credentials = useQuery({
     queryKey: ["credentials"],
@@ -222,7 +223,17 @@ function Secrets() {
 
   const create = useMutation({
     mutationFn: () =>
-      api.post("/api/v1/credentials", { name, kind, secret, projectId: projectId || null }),
+      api.post("/api/v1/credentials", {
+        name,
+        kind,
+        secret,
+        projectId: projectId || null,
+        hostKeys: kind === "GIT_SSH_KEY" && hostKeys.trim() ? hostKeys.trim().split("\n") : null,
+      }),
+    onSuccess: refresh,
+  });
+  const forget = useMutation({
+    mutationFn: (id: string) => api.delete(`/api/v1/credentials/${id}/host-keys`),
     onSuccess: refresh,
   });
   const remove = useMutation({
@@ -247,6 +258,32 @@ function Secrets() {
                   {KINDS.find((option) => option.value === item.kind)?.label} ·{" "}
                   {item.projectId ? `Only ${projects.nameOf(item.projectId)}` : "Every project"}
                 </span>
+                {item.kind === "GIT_SSH_KEY" ? (
+                  <span className="mt-1 block break-all text-xs text-muted">
+                    {item.hostKeys ? (
+                      <>
+                        Git host known by {item.hostKeys.join(", ")}
+                        <button
+                          className="ml-3 text-accent hover:underline disabled:opacity-50"
+                          aria-label={`Forget the host keys of ${item.name}`}
+                          disabled={forget.isPending}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                "Do this only when the Git host says that it has new keys. What it shows next is trusted from then on.",
+                              )
+                            )
+                              forget.mutate(item.id);
+                          }}
+                        >
+                          Forget
+                        </button>
+                      </>
+                    ) : (
+                      "Git host not known yet. What it shows the first time is remembered."
+                    )}
+                  </span>
+                ) : null}
               </span>
               <button
                 className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
@@ -265,15 +302,20 @@ function Secrets() {
       ) : (
         <Empty>No secrets stored.</Empty>
       )}
-      {remove.isError ? (
-        <p className="mb-4 text-sm text-fail">{(remove.error as Error).message}</p>
-      ) : null}
+      {[remove, forget].map((asked, at) =>
+        asked.isError ? (
+          <p key={at} className="mb-4 text-sm text-fail">
+            {(asked.error as Error).message}
+          </p>
+        ) : null,
+      )}
       <Form
         submit="Store secret"
         onSubmit={async () => {
           await create.mutateAsync();
           setName("");
           setSecret("");
+          setHostKeys("");
         }}
       >
         <Input label="Name" value={name} onChange={setName} placeholder="API_TOKEN" />
@@ -285,7 +327,25 @@ function Secrets() {
           options={[{ value: "", label: "Every project" }, ...projects.options]}
         />
         {projects.error ? <p className="text-sm text-fail">{projects.error.message}</p> : null}
-        <Input label="Value" value={secret} onChange={setSecret} type="password" />
+        {kind === "GIT_SSH_KEY" ? (
+          <>
+            <Lines
+              label="Private key"
+              value={secret}
+              onChange={setSecret}
+              hint="All of the file, with its first and last line. It must have no passphrase."
+            />
+            <Lines
+              label="Host keys (optional)"
+              value={hostKeys}
+              onChange={setHostKeys}
+              placeholder="git.example.com ssh-ed25519 AAAA..."
+              hint="As the Git host publishes them, or from ssh-keyscan. Left empty, what it shows the first time is remembered."
+            />
+          </>
+        ) : (
+          <Input label="Value" value={secret} onChange={setSecret} type="password" />
+        )}
       </Form>
     </Card>
   );

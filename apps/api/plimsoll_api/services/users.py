@@ -18,6 +18,10 @@ from plimsoll_contracts.users import UserInvite
 
 ACTIVE = "ACTIVE"
 SUSPENDED = "SUSPENDED"
+ADDRESS_NOT_FREE = (
+    "This address cannot be invited. If the person is not in the list of people already, "
+    "use another address of theirs."
+)
 
 
 def _temporary_password() -> str:
@@ -40,13 +44,13 @@ async def invite(
             password_hash=hash_password(password),
         )
     except IntegrityError as exc:
-        # 23505 is unique_violation. The only unique constraint reachable here
-        # is (organization_id, email), so a duplicate is a person who is
-        # already a member rather than an internal fault.
+        # 23505 is unique_violation: the address has an account, here or in another
+        # organisation. Which of the two is not said, and neither is that there is one
+        # elsewhere: it is another customer's business who works for them.
         if getattr(exc.orig, "sqlstate", None) == "23505":
             raise PlimsollError(
                 ErrorCode.CONFLICT,
-                "Somebody with that email address is already in this organisation.",
+                ADDRESS_NOT_FREE,
             ) from exc
         raise
     return row, password

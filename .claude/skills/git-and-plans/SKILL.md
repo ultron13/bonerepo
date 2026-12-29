@@ -12,6 +12,8 @@ description: "Change how Plimsoll reads script repositories, resolves Git refs, 
 
 - Match refs exactly: `main` must not resolve to `aaa/main`. Annotated tags peel to their commit.
 - The remote is hostile. Resolve and check the address, pin it, and bound time and size. `PLIMSOLL_GIT_ALLOWED_HOSTS` is how a private server is permitted.
+- Over ssh a host is known by its key, kept with the credential (`host_keys`). The first use remembers it, through `GitAccess.remember`; every later one is strict. The name is who, the address is where: both are given to ssh. `apps/api/tests/unit/test_git_ssh.py` has a real server that changes its key.
+- What goes into `GIT_SSH_COMMAND` is read by a shell. Build it with `shlex.join`.
 - No credentials in a URL, an error, or a process list.
 - `git/github.py` tells a commit how its run went, and `apps/worker/plimsoll_worker/verdicts.py` sends it. What is to be said is a row in `run_verdicts`, made with the run. No figure, limit or target goes in it: a public repository shows it to everybody. `failure` is only for a broken limit; whatever proved nothing is `error`. The script fixture plays GitHub: `/statuses` has what it was told.
 - A run pins a commit SHA. A branch moving afterwards changes nothing.

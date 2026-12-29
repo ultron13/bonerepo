@@ -29,6 +29,9 @@ Apprise sends to Slack, Teams and mail, and would send to any address it is give
 - [ ] An outbound request resolves the name once, checks the address, and connects to *that* address
 - [ ] Secrets are write-only over the API, encrypted with their context, and absent from logs, errors, URLs and audit detail
 - [ ] Subprocess arguments are a list; user values cannot begin with `-`; size and time are bounded
+- [ ] A flow that leaves the browser and comes back (single sign-on) ends only in the browser that began it: a cookie for each flow, compared with the state before the state is used up
+- [ ] What stays open longer than a token asks again who somebody is: `routers/live.py`
+- [ ] A refusal does not say what is in another organisation
 - [ ] Tokens stay out of URLs. The live socket takes its token as the first message
 - [ ] The browser keeps the access token in memory only; the refresh token is an HttpOnly cookie
 - [ ] Limits exist for anything a stranger can call

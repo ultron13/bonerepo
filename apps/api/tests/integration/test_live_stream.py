@@ -234,3 +234,39 @@ async def test_the_stream_and_the_results_endpoint_agree() -> None:
     assert streamed, "nothing was streamed"
     for transaction, total in streamed.items():
         assert counts.get(transaction) == total, (transaction, counts.get(transaction), total)
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [("deactivate", 4404), ("demote", 4401)],
+)
+async def test_the_live_view_ends_when_somebody_s_right_to_it_does(
+    admin_client: httpx.Client, change: str, code: int
+) -> None:
+    """A token says who somebody was when it was made, and a run can last for hours."""
+    ask = asyncio.to_thread
+    email = f"watcher-{uuid.uuid4().hex[:8]}@example.com"
+    body = {"email": email, "name": "Watcher", "orgRole": "ORG_ADMIN"}
+    person = (await ask(admin_client.post, "/api/v1/users", json=body)).json()
+    token = await ask(_token, {"email": email, "password": person["temporaryPassword"]})
+    run_id = (await ask(admin_client.post, f"/api/v1/tests/{DEMO_TEST_ID}/runs")).json()["id"]
+    address = f"/api/v1/users/{person['id']}"
+    try:
+        async with _watch(run_id, token) as socket:
+            await asyncio.wait_for(socket.recv(), timeout=15)
+            if change == "deactivate":
+                changed = await ask(admin_client.post, f"{address}/deactivate")
+            else:
+                changed = await ask(admin_client.patch, address, json={"orgRole": "VIEWER"})
+            assert changed.status_code == 200, changed.text
+            with pytest.raises(websockets.ConnectionClosed) as closed:
+                async with asyncio.timeout(15):
+                    while True:
+                        await socket.recv()
+        assert closed.value.rcvd is not None
+        assert closed.value.rcvd.code == code
+        # And the same token opens no other.
+        assert await _refusal(run_id, token) == code
+    finally:
+        await ask(admin_client.post, f"/api/v1/runs/{run_id}/cancel")
+        await ask(admin_client.post, f"{address}/deactivate")
