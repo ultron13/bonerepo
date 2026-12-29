@@ -22,6 +22,9 @@ updates:
     # lets through what is not there yet.
     ignore:
       - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
+      # typescript-eslint reads no TypeScript 7 yet, and npm refuses to install the two
+      # together. Look again each month: npm view typescript-eslint peerDependencies
+      - { dependency-name: typescript, update-types: ["version-update:semver-major"] }
     groups:
       web: { patterns: ["*"], update-types: [minor, patch] }
 

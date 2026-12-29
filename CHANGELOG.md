@@ -5,6 +5,20 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Changed
+
+- Valkey 9.2, SeaweedFS 4.59 and Caddy 2.11.9, which has security fixes for the proxy in
+  front of a single-server install.
+
+### Fixed
+
+- **Going back to the version before, on one server.** The steps in the
+  [install guide](docs/install.md) did not work: the version before cannot use a newer
+  database or open a newer queue. The guide has all the steps now, and the test of the
+  install goes from the last release to the new version and back.
+
 ## 0.1.9 (2026-12-29)
 
 **Upgrade if you run 0.1.8 or earlier.** A restore of a backup left out every file, and there

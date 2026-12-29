@@ -16,11 +16,15 @@ def test_the_browser_image_is_the_one_playwright_looks_for() -> None:
     assert found == [wanted]
 
 
-@pytest.mark.parametrize("image", ["postgres", "chrislusf/seaweedfs"])
-def test_the_chart_is_tried_with_what_docker_runs(image: str) -> None:
-    files = ("docker/docker-compose.yml", "kubernetes/test/backing.yaml")
+@pytest.mark.parametrize("image", ["postgres", "valkey/valkey", "chrislusf/seaweedfs"])
+def test_every_way_to_run_it_has_the_same_services(image: str) -> None:
+    files = (
+        "docker/docker-compose.yml",
+        "single-server/docker-compose.yml",
+        "kubernetes/test/backing.yaml",
+    )
     tags = [
         re.findall(rf"image: {image}:(\S+)", (ROOT / "infrastructure" / name).read_text())
         for name in files
     ]
-    assert tags[0] and tags[0] == tags[1]
+    assert tags[0] and tags[0] == tags[1] == tags[2]

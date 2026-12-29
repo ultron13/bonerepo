@@ -22,7 +22,7 @@ metadata: { name: redis, namespace: backing, labels: { app: redis } }
 spec:
   containers:
     - name: redis
-      image: valkey/valkey:9.1-alpine
+      image: valkey/valkey:9.2-alpine
       readinessProbe:
         exec: { command: ["valkey-cli", "ping"] }
         periodSeconds: 3
@@ -33,7 +33,7 @@ metadata: { name: objectstore, namespace: backing, labels: { app: objectstore } 
 spec:
   containers:
     - name: objectstore
-      image: chrislusf/seaweedfs:4.58
+      image: chrislusf/seaweedfs:4.59
       args:
         - server
         - -dir=/data
