@@ -85,7 +85,7 @@ function People({ projectId }: { projectId: string }) {
               <div className="flex shrink-0 items-center gap-3">
                 <select
                   aria-label={`Role of ${member.name}`}
-                  className="rounded border border-line bg-ink px-2 py-1 text-xs text-slate-300"
+                  className="rounded-sm border border-line bg-ink px-2 py-1 text-xs text-slate-300"
                   value={member.role}
                   disabled={change.isPending}
                   onChange={(event) => change.mutate({ id: member.userId, to: event.target.value })}
@@ -97,7 +97,7 @@ function People({ projectId }: { projectId: string }) {
                   ))}
                 </select>
                 <button
-                  className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+                  className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
                   aria-label={`Remove ${member.name}`}
                   disabled={change.isPending}
                   onClick={() => {
@@ -145,7 +145,7 @@ function some(names: string[], all = names.length): string {
 function Closing({ said }: { said: AccessChange }) {
   const kinds = [...new Set(said.goesOn.map((item) => item.kind))];
   return (
-    <div className="mb-4 space-y-3 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-slate-200">
+    <div className="mb-4 space-y-3 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-slate-200">
       <p>
         {said.loses === 0
           ? "Nobody loses sight of this project: whoever sees it is a member or an administrator."
@@ -210,7 +210,7 @@ function Access({ projectId }: { projectId: string }) {
   if (!access.data) return <Empty>Loading…</Empty>;
   const closed = access.data.access === "MEMBERS";
   const button =
-    "rounded border border-line px-3 py-2 text-sm text-slate-300 hover:border-accent disabled:opacity-50";
+    "rounded-sm border border-line px-3 py-2 text-sm text-slate-300 hover:border-accent disabled:opacity-50";
   return (
     <div className="mb-6 border-b border-line pb-6">
       <p role="status" className="mb-3 text-sm text-slate-200">

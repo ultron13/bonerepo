@@ -85,13 +85,13 @@ export default function SsoPage() {
 
       <Card title="Identity provider">
         {problem ? (
-          <p className="mb-6 rounded border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
+          <p className="mb-6 rounded-sm border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
             {problem.message}
           </p>
         ) : null}
 
         {current ? (
-          <div className="mb-6 space-y-2 rounded border border-line p-3 text-sm">
+          <div className="mb-6 space-y-2 rounded-sm border border-line p-3 text-sm">
             <p className="text-slate-200">{current.issuer}</p>
             <p className="font-mono text-xs text-muted">
               client {current.clientId}
@@ -111,7 +111,7 @@ export default function SsoPage() {
               </p>
             </div>
             <button
-              className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-fail"
+              className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-fail"
               onClick={() => remove.mutate()}
               disabled={remove.isPending}
             >

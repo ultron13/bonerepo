@@ -147,7 +147,7 @@ function Chart({
           role="img"
           tabIndex={0}
           aria-label={`${drawn.title} over the run. The most was ${drawn.write(most)}. Arrow keys move through it; the table below has every figure.`}
-          className="block touch-pan-y outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          className="block touch-pan-y outline-hidden focus-visible:ring-1 focus-visible:ring-accent"
           onPointerMove={find}
           onPointerDown={find}
           onPointerLeave={() => onLook(null)}

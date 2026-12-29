@@ -18,6 +18,7 @@ description: "Upgrade or audit Python, npm, Docker image or GitHub Actions depen
 - A failed job hides what comes after it. Run those steps before calling an upgrade good or bad.
 - Postgres and JMeter are data-format or behaviour upgrades. Restore a backup onto the new version first.
 - Ask whether the version before can open what the new one saves. Valkey 9.1 cannot open 9.2's. `make server-test` goes from the last release to your change and back; if the way back needs more, change it and `docs/install.md` together.
+- A new major version of what styles the pages changes them where no class changed. Take every page before and after, wide and as a phone, with the same recorded answers and a stopped clock, so that nothing else can differ. Compare the computed styles too, and explain each difference.
 - TypeScript stays below what `typescript-eslint` reads: `npm view typescript-eslint peerDependencies`. Dependabot does not offer its major versions.
 - Dependabot opens one pull request a week for each kind, a week after a release. Read it as you would a stranger's: what changed, and does CI run the thing that changed? It does not see JMeter's own jars (`images/generator/`), the pinned `uv`, Gitleaks and zizmor; look at those each month.
 - `eslint` and `@eslint/js` move to a new major version together; Dependabot opens one for each. `@types/node` has the major version of the Node in `infrastructure/docker/web.Dockerfile`, and moves with it.

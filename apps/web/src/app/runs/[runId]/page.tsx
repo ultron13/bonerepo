@@ -90,7 +90,7 @@ function Report({ run }: { run: Run }) {
         {(["pdf", "html", "csv"] as const).map((format) => (
           <button
             key={format}
-            className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+            className="rounded-sm border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
             disabled={save.isPending}
             onClick={() => save.mutate(format)}
           >
@@ -188,7 +188,7 @@ function Artifacts({ runId, status }: { runId: string; status?: string }) {
                 </span>
               </span>
               <button
-                className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
                 aria-label={`Download ${item.name} from generator ${item.generator}`}
                 onClick={() =>
                   api
@@ -269,7 +269,7 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
         </div>
         {running && !project.may("test.execute") ? null : running ? (
           <button
-            className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+            className="rounded-sm border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
             // A wind-down that hangs still has to have a way out of it.
             onClick={() => (stopping ? cancel.mutate() : stop.mutate())}
             disabled={stop.isPending || cancel.isPending}

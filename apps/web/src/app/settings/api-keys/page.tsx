@@ -64,7 +64,7 @@ const day = (value: string) => new Date(value).toLocaleDateString();
 function Secret({ created, onDone }: { created: ApiKeyCreated; onDone: () => void }) {
   const [copied, setCopied] = useState<boolean | null>(null);
   return (
-    <div role="status" className="rounded border border-accent/40 bg-accent/10 p-3">
+    <div role="status" className="rounded-sm border border-accent/40 bg-accent/10 p-3">
       <p className="text-sm text-slate-200">
         {created.name} is ready. This key is shown once, so store it now, in your pipeline&apos;s
         secrets as <span className="font-mono">PLIMSOLL_API_KEY</span>.
@@ -72,7 +72,7 @@ function Secret({ created, onDone }: { created: ApiKeyCreated; onDone: () => voi
       <p className="my-3 select-all break-all font-mono text-sm text-accent">{created.secret}</p>
       <div className="flex flex-wrap items-center gap-3">
         <button
-          className="rounded bg-accent px-3 py-2 text-sm font-medium text-ink"
+          className="rounded-sm bg-accent px-3 py-2 text-sm font-medium text-ink"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(created.secret);
@@ -86,7 +86,7 @@ function Secret({ created, onDone }: { created: ApiKeyCreated; onDone: () => voi
           Copy key
         </button>
         <button
-          className="rounded border border-line px-3 py-2 text-sm text-slate-300 hover:border-accent"
+          className="rounded-sm border border-line px-3 py-2 text-sm text-slate-300 hover:border-accent"
           onClick={onDone}
         >
           I have stored it
@@ -156,7 +156,7 @@ function NewKey() {
             ]}
           />
           {everywhere ? null : (
-            <fieldset className="max-h-60 overflow-y-auto rounded border border-line p-3">
+            <fieldset className="max-h-60 overflow-y-auto rounded-sm border border-line p-3">
               <legend className="px-1 text-sm text-muted">Projects</legend>
               {projects.error ? (
                 <p className="text-sm text-fail">{projects.error.message}</p>
@@ -223,7 +223,7 @@ function Keys() {
         </p>
       ) : null}
       {expiring.length > 0 ? (
-        <p className="mb-4 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+        <p className="mb-4 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
           About to expire: {expiring.map((key) => key.name).join(", ")}. Whatever uses it will stop
           working. Create a new key, store it in place of the old one, then revoke the old one.
         </p>
@@ -247,7 +247,7 @@ function Keys() {
               </p>
             </div>
             <button
-              className="shrink-0 rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+              className="shrink-0 rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
               aria-label={`Revoke ${key.name}`}
               disabled={revoke.isPending}
               onClick={() => {

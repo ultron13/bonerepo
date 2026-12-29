@@ -193,7 +193,7 @@ function Choose({ run, baseline }: { run: Run; baseline: Baseline | null }) {
       {isThis ? (
         <button
           type="button"
-          className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+          className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
           onClick={() => api.delete(path).then(refresh)}
         >
           Stop comparing with this run

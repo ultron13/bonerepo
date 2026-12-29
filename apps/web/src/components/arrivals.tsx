@@ -96,10 +96,10 @@ export function Arrivals({
   const change = (key: number, part: Partial<StageDraft>) =>
     onChange(stages.map((stage) => (stage.key === key ? { ...stage, ...part } : stage)));
   const button =
-    "rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50";
+    "rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50";
 
   return (
-    <fieldset className="space-y-3 rounded border border-line p-3">
+    <fieldset className="space-y-3 rounded-sm border border-line p-3">
       <legend className="px-1 text-sm text-slate-200">New users a second</legend>
       <p className="text-sm text-muted">
         They keep arriving when the service is slow, so a stall shows in the results. Each goes

@@ -63,7 +63,7 @@ function LimitRow({
   const offered = units.includes(limit.unit) ? units : [limit.unit, ...units];
 
   return (
-    <li className="space-y-3 rounded border border-line p-3">
+    <li className="space-y-3 rounded-sm border border-line p-3">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Select
           label="Measure"
@@ -132,7 +132,7 @@ function LimitRow({
         </label>
         <button
           type="button"
-          className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+          className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
           aria-label={`Remove ${limit.name}`}
           onClick={onRemove}
         >
@@ -347,7 +347,7 @@ function Editor({
             />
           </div>
           {stopPercent.trim() ? null : (
-            <p className="mt-3 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+            <p className="mt-3 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
               The load will carry on for its full duration even if the service goes down.
             </p>
           )}
@@ -370,7 +370,7 @@ function Editor({
             </span>
           </label>
           {allowRef ? (
-            <p className="mt-3 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+            <p className="mt-3 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
               A plan can read the stored variables it names. Anybody holding a key that runs tests
               can now run any commit in the plan&apos;s repository, so do not build pull requests
               from strangers.
@@ -380,7 +380,7 @@ function Editor({
 
         <Card title="Limits">
           {checked === 0 ? (
-            <p className="mb-4 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+            <p className="mb-4 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
               No limit is checked, so every run that completes will pass, however slow it was.
             </p>
           ) : null}
@@ -401,7 +401,7 @@ function Editor({
           </ul>
           <button
             type="button"
-            className="mt-3 rounded border border-line px-3 py-2 text-sm text-slate-300 hover:border-accent disabled:opacity-50"
+            className="mt-3 rounded-sm border border-line px-3 py-2 text-sm text-slate-300 hover:border-accent disabled:opacity-50"
             onClick={() => {
               setSaved(false);
               const fresh = {
@@ -443,7 +443,7 @@ function Copy({ test }: { test: PerformanceTest }) {
         <p className="text-sm text-fail">{(copy.error as Error).message}</p>
       ) : null}
       <button
-        className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+        className="rounded-sm border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
         disabled={copy.isPending}
         onClick={() => copy.mutate()}
       >
@@ -464,7 +464,7 @@ function ReadPlan({ testId }: { testId: string }) {
     <section aria-label="Before you run" className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <button
-          className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+          className="rounded-sm border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
           disabled={read.isPending}
           onClick={() => read.mutate()}
         >
@@ -512,7 +512,7 @@ function CheckPlan({ test }: { test: PerformanceTest }) {
         </p>
       ) : null}
       <button
-        className="rounded border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+        className="rounded-sm border border-line px-3 py-1.5 text-sm text-slate-200 hover:border-accent disabled:opacity-50"
         title="One user goes through the saved plan once, and you see what was sent and answered."
         disabled={check.isPending}
         onClick={() => check.mutate()}

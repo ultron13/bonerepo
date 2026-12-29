@@ -11,7 +11,7 @@ function Said({ title, text }: { title: string; text: string }) {
   return (
     <div>
       <h4 className="text-xs uppercase tracking-wide text-muted">{title}</h4>
-      <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-ink p-2 font-mono text-xs text-slate-300">
+      <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-ink p-2 font-mono text-xs text-slate-300">
         {text}
       </pre>
     </div>
@@ -79,7 +79,7 @@ export function CheckFindings({ runId, running }: { runId: string; running: bool
             {found.steps.length < found.total ? ` ${found.steps.length} are shown.` : ""}
           </p>
           {found.finished ? null : (
-            <p className="mb-3 rounded border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
+            <p className="mb-3 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-warn">
               The user did not get to the end of the plan in time.
             </p>
           )}
@@ -93,7 +93,7 @@ export function CheckFindings({ runId, running }: { runId: string; running: bool
               <summary className="cursor-pointer text-sm text-slate-200">
                 Warnings and errors from JMeter ({found.log.length})
               </summary>
-              <pre className="mt-2 overflow-auto whitespace-pre-wrap break-words rounded bg-ink p-2 font-mono text-xs text-slate-300">
+              <pre className="mt-2 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-ink p-2 font-mono text-xs text-slate-300">
                 {found.log.join("\n")}
               </pre>
             </details>

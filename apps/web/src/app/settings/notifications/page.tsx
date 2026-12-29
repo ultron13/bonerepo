@@ -11,7 +11,7 @@ import type { Channel, Page as Paged, Project } from "@/lib/types";
 
 const PATH = "/api/v1/notification-channels";
 const BUTTON =
-  "shrink-0 rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50";
+  "shrink-0 rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50";
 
 const KINDS = [
   { value: "slack", label: "Slack" },
