@@ -145,7 +145,7 @@ class KubernetesRuntime:
                 # In-cluster first: the worker runs as a pod in production and
                 # its service account is the credential. A kubeconfig is the
                 # development and operator case.
-                config.load_incluster_config()  # type: ignore[no-untyped-call]
+                config.load_incluster_config()
             except config.ConfigException:
                 await config.load_kube_config()
             self._loaded = True

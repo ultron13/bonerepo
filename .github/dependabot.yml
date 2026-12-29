@@ -18,6 +18,10 @@ updates:
     directory: /apps/web
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
+    # What Node offers is described for the Node that runs here, 24. A newer description
+    # lets through what is not there yet.
+    ignore:
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
     groups:
       web: { patterns: ["*"], update-types: [minor, patch] }
 

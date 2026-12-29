@@ -18,3 +18,5 @@ description: "Upgrade or audit Python, npm, Docker image or GitHub Actions depen
 - A failed job hides what comes after it. Run those steps before calling an upgrade good or bad.
 - Postgres and JMeter are data-format or behaviour upgrades. Restore a backup onto the new version first.
 - Dependabot opens one pull request a week for each kind, a week after a release. Read it as you would a stranger's: what changed, and does CI run the thing that changed? It does not see JMeter's own jars (`images/generator/`), the pinned `uv`, Gitleaks and zizmor; look at those each month.
+- `eslint` and `@eslint/js` move to a new major version together; Dependabot opens one for each. `@types/node` has the major version of the Node in `infrastructure/docker/web.Dockerfile`, and moves with it.
+- When you try an update, print the installed version from the environment that runs the tests. A branch that was never merged passes every test.
