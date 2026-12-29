@@ -61,13 +61,14 @@ ingress:
 generators:
   objectStoreEgress:
     - cidr: 198.51.100.7/32 # the object store, as generators see it
+      ports: [443]
   egress:
     - cidr: 203.0.113.0/24 # the systems under test
 ```
 
 Without `objectStoreEgress` a generator cannot fetch its plan, and every run
-fails. The addresses are matched after a service address is translated, so for a
-store inside the cluster give its pods' range, not its service's.
+fails. Addresses and ports are matched after a service address is translated, so for a
+store inside the cluster give its pods' range and port, not its service's.
 
 `instanceToken` creates organisations. Use it once, for the first, then remove it
 from the secret. A generator pool on this cluster has `runtime: kubernetes` and

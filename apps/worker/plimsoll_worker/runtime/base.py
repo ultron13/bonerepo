@@ -52,8 +52,9 @@ class Egress:
     hosts: list[str]
     # CIDRs.
     networks: list[str]
-    # The API and the object store, as the generators know them.
-    control: list[str]
+    # The API and the object store, as the generators know them, each with its port. What
+    # else listens at those addresses is none of a plan's business.
+    control: list[tuple[str, int]]
 
 
 class LimitsNotApplied(Exception):

@@ -24,7 +24,9 @@ def test_it_finds_the_resolvers_behind_dockers() -> None:
 
 
 def test_everything_is_refused_but_what_is_listed() -> None:
-    table = rules({"203.0.113.7", "2001:db8::7"}, ["10.20.0.0/16"], {"192.0.2.53"}, version=4)
+    table = rules(
+        {"203.0.113.7", "2001:db8::7"}, ["10.20.0.0/16"], {"192.0.2.53"}, set(), version=4
+    )
     assert ":OUTPUT DROP" in table
     assert "-d 203.0.113.7 -j ACCEPT" in table
     assert "-d 10.20.0.0/16 -j ACCEPT" in table
@@ -32,13 +34,35 @@ def test_everything_is_refused_but_what_is_listed() -> None:
     assert "-d 192.0.2.53 -p udp --dport 53 -j ACCEPT" in table
     assert "2001:db8" not in table
     assert table.index("REJECT") > table.rindex("ACCEPT")
-    assert "2001:db8::7" in rules({"203.0.113.7", "2001:db8::7"}, [], set(), version=6)
+    assert "2001:db8::7" in rules({"203.0.113.7", "2001:db8::7"}, [], set(), set(), version=6)
 
 
 def test_a_name_pointed_at_the_machine_itself_is_nowhere(monkeypatch: pytest.MonkeyPatch) -> None:
     answers = [(0, 0, 0, "", (a, 0)) for a in ("127.0.0.1", "169.254.169.254", "203.0.113.7")]
     monkeypatch.setattr("socket.getaddrinfo", lambda *_: answers)
     assert addresses.look_up("rebound.test") == {"203.0.113.7"}
+
+
+def test_the_control_plane_is_open_on_its_own_port_only() -> None:
+    control = {("192.0.2.9", 8000), ("2001:db8::9", 443)}
+    table = rules({"203.0.113.7"}, [], set(), control, version=4)
+    assert [line for line in table.splitlines() if "192.0.2.9" in line] == [
+        "-A OUTPUT -d 192.0.2.9 -p tcp --dport 8000 -j ACCEPT"
+    ]
+    assert "2001:db8::9 -p tcp --dport 443" in rules(set(), [], set(), control, version=6)
+
+
+@pytest.mark.parametrize(
+    ("url", "place"),
+    [
+        ("http://api:8000", ("api", 8000)),
+        ("https://acme.blob.core.windows.net/c/x?sig=1", ("acme.blob.core.windows.net", 443)),
+        ("http://objectstore/x", ("objectstore", 80)),
+        ("https://[2001:db8::1]:9000/x", ("2001:db8::1", 9000)),
+    ],
+)
+def test_a_place_is_a_host_and_a_port(url: str, place: tuple[str, int]) -> None:
+    assert addresses.place_of(url) == place
 
 
 def _ip(*words: str) -> None:
@@ -73,7 +97,7 @@ def test_the_rules_hold(namespace: str) -> None:
     the other side, and what is blocked is refused on this one, so the packets that got
     out are what is counted."""
     inside = ["netns", "exec", namespace]
-    table = rules({"10.231.7.1"}, [], set(), version=4)
+    table = rules({"10.231.7.1"}, [], set(), {("10.231.7.3", 8000)}, version=4)
     subprocess.run(  # noqa: S603
         [shutil.which("ip") or "ip", *inside, "iptables-restore"],
         input=table,
@@ -81,9 +105,9 @@ def test_the_rules_hold(namespace: str) -> None:
         check=True,
     )
     probe = (
-        "import socket\nfor h in ('10.231.7.1', '10.231.7.3'):\n"
+        "import socket\nfor to in (('10.231.7.1', 9), ('10.231.7.3', 8000), ('10.231.7.3', 9)):\n"
         "  s = socket.socket(); s.settimeout(2)\n"
-        "  try: s.connect((h, 9))\n  except OSError: pass\n"
+        "  try: s.connect(to)\n  except OSError: pass\n"
     )
     _ip(*inside, "python3", "-c", probe)
     counted = subprocess.run(  # noqa: S603
@@ -91,6 +115,8 @@ def test_the_rules_hold(namespace: str) -> None:
         check=True, capture_output=True, text=True,
     ).stdout  # fmt: skip
     packets = {line.split()[2]: int(line.split()[0]) for line in counted.splitlines()[2:]}
-    allowed = next(line for line in counted.splitlines() if "10.231.7.1" in line)
-    assert int(allowed.split()[0]) >= 1
+    # A target on any port, the control plane on its own. The third was refused.
+    for allowed in ("10.231.7.1", "10.231.7.3"):
+        line = next(line for line in counted.splitlines() if allowed in line)
+        assert int(line.split()[0]) >= 1
     assert packets["REJECT"] == 1

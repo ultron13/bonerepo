@@ -9,6 +9,9 @@ version may change an interface.
 
 ### Security
 
+- **A generator reaches the API and the file storage on their own port only.** Whatever else
+  listens at those addresses was open to a plan as well. A permitted target is open on every
+  port, as before.
 - **The SSH key of a Git host is remembered.** What the host shows the first time that a stored
   SSH key is used is kept, and asked for each time after. A host that shows another one is
   refused. An administrator sees by which key a host is known under Targets and secrets, can
@@ -42,6 +45,10 @@ version may change an interface.
 
 ### Upgrading
 
+- **Kubernetes: say on which ports your object store listens**, as `ports: [443]` beside each
+  `cidr` in `generators.objectStoreEgress`. Without it `helm upgrade` stops before it changes
+  anything, and says so. For a store in the cluster it is the pod's port. Azure and Google need
+  nothing.
 - One migration, `0030`, which adds a column. Hosts are remembered at their first use after
   the upgrade.
 - A repository over ssh needs a Git SSH key as its credential. Without one it never worked, and

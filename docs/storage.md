@@ -53,7 +53,7 @@ account, so there the worker deletes old files itself, hourly.
 
 - The API and the worker.
 - Every generator. They get addresses signed for one file, never a key. In the
-  chart, open the way with `generators.objectStoreEgress`.
+  chart, open the way with `generators.objectStoreEgress`, on the store's port.
 - Browsers, to download a result.
 
 One file can be up to 5 GB, which is about as much as each store takes in one piece.

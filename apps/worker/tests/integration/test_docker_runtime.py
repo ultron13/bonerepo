@@ -159,9 +159,12 @@ async def test_two_runs_reach_their_own_targets_and_nothing_else() -> None:
     first, second = await runtime.provision([_spec(0)]), await runtime.provision([_spec(0)])
     try:
         assert _reaches(first[0].external_ref, "postgres", 5432)
+        assert _reaches(first[0].external_ref, "objectstore", 9333)
         for handles, host in ((first, "demo-target"), (second, "script-fixture")):
             run_id = uuid.uuid4()
-            egress = Egress(hosts=[host], networks=[], control=["api"])
+            egress = Egress(
+                hosts=[host], networks=[], control=[("api", 8000), ("objectstore", 8333)]
+            )
             await runtime.limit_egress(run_id, handles, egress)
             # Again, as every tick does.
             await runtime.limit_egress(run_id, handles, egress)
@@ -173,6 +176,9 @@ async def test_two_runs_reach_their_own_targets_and_nothing_else() -> None:
         assert not _reaches(fixture, "demo-target", 8080)
         for container in (shop, fixture):
             assert _reaches(container, "api", 8000)
+            assert _reaches(container, "objectstore", 8333)
+            # The same machine, and what runs the store and not what it is for.
+            assert not _reaches(container, "objectstore", 9333)
             for elsewhere in (("postgres", 5432), ("redis", 6379), ("169.254.169.254", 80)):
                 assert not _reaches(container, *elsewhere)
             # What runs in there may not undo it, even as root.
