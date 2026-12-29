@@ -5,7 +5,10 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.9 (2026-12-29)
+
+**Upgrade if you run 0.1.8 or earlier.** A restore of a backup left out every file, and there
+are fixes for access and for connections.
 
 ### Security
 
@@ -34,10 +37,8 @@ version may change an interface.
 
 - **A restore left out every file of every run, and did not say so.** The database came back
   whole; the raw results and plans did not reach the storage. `scripts/restore.sh` now counts
-  them and stops if one is missing. The backups themselves are whole: restore an old one again
-  with the new script, and its files are there.
+  them and stops if one is missing. The backups themselves are whole.
 - A restore no longer stops because something still has the database open.
-
 - A private key for SSH can be pasted under Targets and secrets. The field had one line, and
   the browser dropped the line breaks, so the key did not work.
 - Inviting an address that cannot be used no longer says that it is "already in this
@@ -66,6 +67,10 @@ version may change an interface.
   the upgrade.
 - A repository over ssh needs a Git SSH key as its credential. Without one it never worked, and
   now says so.
+- **If you have restored a backup with an earlier version**, its runs have figures and no files.
+  [Put only the files back](docs/operations.md#files-that-an-earlier-restore-left-out).
+  Restoring all of it again would also undo everything since.
+- Generator pools can stay on `plimsoll-generator:0.1.8`: the generator itself is the same.
 
 ## 0.1.8 (2026-12-29)
 

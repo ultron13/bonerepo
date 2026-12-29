@@ -23,7 +23,7 @@ results. It reports to nobody, and one install knows nothing of another.
 **Install it**
 
 ```bash
-git clone https://github.com/ultron13/bonerepo.git plimsoll
+git clone --branch v0.1.9 https://github.com/ultron13/bonerepo.git plimsoll
 cd plimsoll
 ./infrastructure/single-server/server.sh install \
   --host plimsoll.example.com --admin you@example.com --organisation "Your company"
@@ -31,6 +31,8 @@ cd plimsoll
 
 It makes its own passwords, downloads the signed images, starts everything and prints the
 address with the password of the first administrator. That password is shown once.
+
+[Releases](https://github.com/ultron13/bonerepo/releases) says which version is the latest.
 
 **The certificate**
 
@@ -73,7 +75,7 @@ it, and without that key the secrets in the backup cannot be read.
 **Upgrading**
 
 ```bash
-git pull            # or: git checkout v0.2.0
+git fetch --tags && git checkout v0.2.0     # the version you want
 server.sh upgrade
 ```
 

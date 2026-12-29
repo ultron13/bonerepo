@@ -118,6 +118,15 @@ In 0.1.8, from an audit of the whole:
 - [x] A limit on what a generator writes to its disk
 - [x] Runs of any length are judged in the same memory, and one that cannot be is closed
 
+In 0.1.9, the rest of that audit and a way in for everybody:
+
+- [x] [An install on one server](install.md) with one command, with backups and upgrades
+- [x] The SSH key of a Git host is remembered, and asked for each time
+- [x] A generator reaches the control plane on its own ports only
+- [x] A sign-in ends where it began, and a live view when the right to it does
+- [x] Percentiles of few requests are never too low
+- [x] A restore brings the files back, and is tried in CI
+
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.

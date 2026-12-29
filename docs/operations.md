@@ -35,6 +35,22 @@ The script refuses a database that already holds runs unless `FORCE=1` is set.
 A restore aimed at the wrong environment is the expensive mistake here, and it
 is always made in a hurry.
 
+### Files that an earlier restore left out
+
+Up to 0.1.8 a restore brought the database back and no files. The backup has them. This puts
+them into the storage and changes nothing else. A file never changes once it is written, so
+one that is there already stays as it is.
+
+```bash
+tar -C backups/20260820T190000Z/objects -cf - . | \
+  docker compose -f infrastructure/docker/docker-compose.yml exec -T api sh -c \
+  'rm -rf /tmp/files && mkdir /tmp/files && tar -C /tmp/files -xf - &&
+   python -m plimsoll_api.objects import /tmp/files; rm -rf /tmp/files'
+```
+
+It says how many it copied. On an install made with `server.sh`, use
+`infrastructure/single-server/server.sh compose` in place of the `docker compose -f ...` part.
+
 ## Proving the backup works
 
 ```bash
