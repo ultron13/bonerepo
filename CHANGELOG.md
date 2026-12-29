@@ -12,6 +12,12 @@ version may change an interface.
 - **The interface needs a newer browser:** Chrome or Edge 111, Safari 16.4, Firefox 128, or
   later than these. It moved to Tailwind 4 and looks as it did.
 
+### Fixed
+
+- **The results of a run on a phone.** The tables were wider than the page, and their numbers
+  nearly touched. A table now moves sideways in its own box, and the name of the transaction
+  stays in view.
+
 ## 0.1.10 (2026-12-29)
 
 **Upgrade if you run Plimsoll on one server.** Its proxy, which faces your network, has

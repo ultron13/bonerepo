@@ -53,3 +53,19 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-sm text-muted">{children}</p>;
 }
+
+/** A table as wide as it must be. On a phone it moves sideways in a box of its own, and
+ * the page stays where it is. */
+export function Wide({ children }: { children: ReactNode }) {
+  return <div className="overflow-x-auto">{children}</div>;
+}
+
+/** Whose numbers they are, in the first cell of a row. It stays while the rest moves under
+ * it, and a long name takes more lines, not more room. The edge is there so that a number
+ * half under it is not read as a smaller one. */
+export const ROW_NAME =
+  "sticky left-0 min-w-28 bg-surface wrap-anywhere after:absolute after:inset-y-0 " +
+  "after:left-full after:w-8 after:border-l after:border-line after:bg-linear-to-r " +
+  "after:from-surface after:from-50% sm:after:hidden [&+*]:pl-8 sm:[&+*]:pl-4";
+/** A number is never broken over two lines, and never touches the one before it. */
+export const NUMBER = "pl-3 text-right whitespace-nowrap sm:pl-4";
