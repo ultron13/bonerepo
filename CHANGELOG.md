@@ -5,6 +5,13 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Changed
+
+- **The interface needs a newer browser:** Chrome or Edge 111, Safari 16.4, Firefox 128, or
+  later than these. It moved to Tailwind 4 and looks as it did.
+
 ## 0.1.10 (2026-12-29)
 
 **Upgrade if you run Plimsoll on one server.** Its proxy, which faces your network, has

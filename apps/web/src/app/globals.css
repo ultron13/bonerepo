@@ -1,11 +1,47 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-:root {
-  color-scheme: dark;
+@theme {
+  --color-ink: #0d1117;
+  --color-surface: #161b22;
+  --color-line: #26303d;
+  --color-muted: #8b949e;
+  --color-accent: #4493f8;
+  --color-pass: #3fb950;
+  --color-warn: #d29922;
+  --color-fail: #f85149;
+
+  --font-sans:
+    ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Segoe UI Symbol", "Noto Color Emoji";
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-body {
-  @apply bg-ink text-slate-200 antialiased;
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-ink text-slate-200 antialiased;
+  }
+
+  /* What Tailwind 3 left as it was and 4 does not. Buttons had a hand over them, and
+     hints their own grey. A choice that cannot be made was dimmed. The space in a cell is
+     all there is between two numbers on a phone. */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::placeholder {
+    color: var(--color-gray-400);
+  }
+
+  select:disabled {
+    opacity: 0.7;
+  }
+
+  th,
+  td {
+    padding: 1px;
+  }
 }

@@ -23,7 +23,7 @@ export function Input({
     <label className="block text-sm text-muted">
       {label}
       <input
-        className="mt-1 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
+        className="mt-1 w-full rounded-sm border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
         value={value}
         type={type}
         // Whole numbers are the browser's default, and half a per cent is a limit.
@@ -54,7 +54,7 @@ export function Lines({
     <label className="block text-sm text-muted">
       {label}
       <textarea
-        className="mt-1 h-28 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-xs text-slate-200"
+        className="mt-1 h-28 w-full rounded-sm border border-line bg-ink px-3 py-2 font-mono text-xs text-slate-200"
         value={value}
         placeholder={placeholder}
         autoComplete="off"
@@ -81,7 +81,7 @@ export function Select({
     <label className="block text-sm text-muted">
       {label}
       <select
-        className="mt-1 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
+        className="mt-1 w-full rounded-sm border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -139,7 +139,7 @@ export function Form({
     >
       {children}
       {error ? (
-        <div className="rounded border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
+        <div className="rounded-sm border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
           <p>{error}</p>
           {detail.length > 0 ? (
             <ul className="mt-2 space-y-1 font-mono text-xs">
@@ -151,7 +151,7 @@ export function Form({
         </div>
       ) : null}
       <button
-        className="rounded bg-accent px-3 py-2 text-sm font-medium text-ink disabled:opacity-50"
+        className="rounded-sm bg-accent px-3 py-2 text-sm font-medium text-ink disabled:opacity-50"
         disabled={busy}
       >
         {busy ? "Working…" : submit}

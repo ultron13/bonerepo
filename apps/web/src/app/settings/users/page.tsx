@@ -45,7 +45,7 @@ function Invited({
   onDismiss: () => void;
 }) {
   return (
-    <div className="mb-6 rounded border border-accent/40 bg-accent/10 p-3">
+    <div className="mb-6 rounded-sm border border-accent/40 bg-accent/10 p-3">
       <p className="text-sm text-slate-200">
         {user.name} has been added. This password is shown once — pass it on
         now.
@@ -152,7 +152,7 @@ export default function UsersPage() {
           <Invited user={invited} onDismiss={() => setInvited(null)} />
         ) : null}
         {problem ? (
-          <p className="mb-6 rounded border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
+          <p className="mb-6 rounded-sm border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
             {problem.message}
           </p>
         ) : null}
@@ -173,7 +173,7 @@ export default function UsersPage() {
                 <div className="flex shrink-0 items-center gap-3">
                   <Status value={user.status} />
                   <select
-                    className="rounded border border-line bg-ink px-2 py-1 text-xs text-slate-300"
+                    className="rounded-sm border border-line bg-ink px-2 py-1 text-xs text-slate-300"
                     value={user.orgRole}
                     disabled={change.isPending}
                     onChange={(event) =>
@@ -190,7 +190,7 @@ export default function UsersPage() {
                     ))}
                   </select>
                   <button
-                    className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+                    className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
                     disabled={setActive.isPending}
                     onClick={() =>
                       setActive.mutate({

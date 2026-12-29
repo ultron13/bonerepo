@@ -18,6 +18,7 @@ results. It reports to nobody, and one install knows nothing of another.
 - Four processors, 8 GB of memory and 50 GB of disk to begin with. Each generator takes two
   processors and 2 GB while a test runs.
 - [Docker](https://docs.docker.com/engine/install/) with Compose 2.24 or later, and Git.
+- For the people who use it, Chrome or Edge 111, Safari 16.4 or Firefox 128, or later.
 - A name that leads to it, such as `plimsoll.example.com`, and ports 80 and 443.
 
 **Install it**

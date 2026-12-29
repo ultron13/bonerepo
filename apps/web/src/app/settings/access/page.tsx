@@ -42,7 +42,7 @@ function Targets() {
             <li key={item} className="flex items-baseline justify-between gap-4 py-2">
               <span className="font-mono text-sm text-slate-200">{item}</span>
               <button
-                className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
                 aria-label={`Remove ${item}`}
                 disabled={replace.isPending}
                 onClick={() => replace.mutate(allowlist.filter((other) => other !== item))}
@@ -176,7 +176,7 @@ function Elements() {
             <li key={item} className="flex items-baseline justify-between gap-4 py-2">
               <span className="break-all font-mono text-sm text-slate-200">{item}</span>
               <button
-                className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
                 aria-label={`Remove ${item}`}
                 disabled={replace.isPending}
                 onClick={() => replace.mutate(permitted.filter((other) => other !== item))}
@@ -286,7 +286,7 @@ function Secrets() {
                 ) : null}
               </span>
               <button
-                className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
                 aria-label={`Delete ${item.name}`}
                 disabled={remove.isPending}
                 onClick={() => {

@@ -145,7 +145,7 @@ function Repositories({ projectId, mayWrite }: { projectId: string; mayWrite: bo
               </div>
               {mayWrite ? (
                 <button
-                  className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                  className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
                   onClick={() => verify.mutate(repo.id)}
                   disabled={verify.isPending}
                 >
@@ -160,7 +160,7 @@ function Repositories({ projectId, mayWrite }: { projectId: string; mayWrite: bo
       )}
 
       {report ? (
-        <div className="mb-6 rounded border border-line p-3">
+        <div className="mb-6 rounded-sm border border-line p-3">
           <div className="flex items-center gap-2">
             <Status value={report.ok ? "PASS" : "FAIL"} />
             <span className="text-sm text-slate-300">
@@ -328,7 +328,7 @@ function Tests({
               </Link>
               {mayRun ? (
                 <button
-                  className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+                  className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
                   onClick={() => start.mutate(test.id)}
                   disabled={start.isPending}
                 >
@@ -343,7 +343,7 @@ function Tests({
       )}
 
       {start.isError ? (
-        <div className="mb-6 rounded border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
+        <div className="mb-6 rounded-sm border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
           <p>{(start.error as Error).message}</p>
           {/* Preflight refuses the whole run and names every failing check, so
               all of them are shown rather than the first. */}
@@ -499,7 +499,7 @@ function LimitsForm({
         <label className="block text-sm text-muted">
           Targets, one on each line
           <textarea
-            className="mt-1 h-24 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
+            className="mt-1 h-24 w-full rounded-sm border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
             value={targets}
             onChange={(event) => setTargets(event.target.value)}
           />

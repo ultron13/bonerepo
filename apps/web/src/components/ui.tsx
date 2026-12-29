@@ -34,7 +34,7 @@ export function Status({ value }: { value: string }) {
   const style = VERDICT_STYLE[value] ?? "border-line bg-line/40 text-slate-300";
   return (
     <span
-      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-xs ${style}`}
+      className={`inline-flex items-center rounded-sm border px-2 py-0.5 font-mono text-xs ${style}`}
     >
       {value}
     </span>

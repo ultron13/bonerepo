@@ -94,7 +94,7 @@ export function Schedules({ testId, mayEdit }: { testId: string; mayEdit: boolea
                   <span className="flex gap-2">
                     {item.enabled && item.upcoming.length === 0 ? null : (
                       <button
-                        className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                        className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
                         disabled={change.isPending}
                         onClick={() => change.mutate({ id: item.id, enabled: !item.enabled })}
                       >
@@ -102,7 +102,7 @@ export function Schedules({ testId, mayEdit }: { testId: string; mayEdit: boolea
                       </button>
                     )}
                     <button
-                      className="rounded border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
+                      className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent"
                       disabled={change.isPending}
                       onClick={() => change.mutate({ id: item.id, enabled: null })}
                     >

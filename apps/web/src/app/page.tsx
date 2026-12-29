@@ -34,19 +34,19 @@ function SignIn({ onDone }: { onDone: () => void }) {
         <label className="block text-sm text-muted">
           Organisation
           <input
-            className="mt-1 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
+            className="mt-1 w-full rounded-sm border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
             value={slug}
             onChange={(event) => setSlug(event.target.value)}
             placeholder="acme"
             autoComplete="organization"
           />
         </label>
-        <button className="w-full rounded bg-accent px-3 py-2 text-sm font-medium text-ink">
+        <button className="w-full rounded-sm bg-accent px-3 py-2 text-sm font-medium text-ink">
           Continue to your provider
         </button>
         <button
           type="button"
-          className="w-full text-xs text-muted hover:text-slate-300"
+          className="block w-full text-xs text-muted hover:text-slate-300"
           onClick={() => setSso(false)}
         >
           Use a password instead
@@ -76,7 +76,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
       <label className="block text-sm text-muted">
         Email
         <input
-          className="mt-1 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
+          className="mt-1 w-full rounded-sm border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           autoComplete="username"
@@ -85,7 +85,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
       <label className="block text-sm text-muted">
         Password
         <input
-          className="mt-1 w-full rounded border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
+          className="mt-1 w-full rounded-sm border border-line bg-ink px-3 py-2 font-mono text-sm text-slate-200"
           type="password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
@@ -94,14 +94,14 @@ function SignIn({ onDone }: { onDone: () => void }) {
       </label>
       {error ? <p className="text-sm text-fail">{error}</p> : null}
       <button
-        className="w-full rounded bg-accent px-3 py-2 text-sm font-medium text-ink disabled:opacity-50"
+        className="w-full rounded-sm bg-accent px-3 py-2 text-sm font-medium text-ink disabled:opacity-50"
         disabled={busy}
       >
         {busy ? "Signing in…" : "Sign in"}
       </button>
       <button
         type="button"
-        className="w-full text-xs text-muted hover:text-slate-300"
+        className="block w-full text-xs text-muted hover:text-slate-300"
         onClick={() => setSso(true)}
       >
         Single sign-on
@@ -121,7 +121,7 @@ function StopEverything({ running }: { running: number }) {
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3">
       <button
-        className="rounded border border-fail/60 px-3 py-1.5 text-sm text-fail hover:bg-fail/10 disabled:opacity-50"
+        className="rounded-sm border border-fail/60 px-3 py-1.5 text-sm text-fail hover:bg-fail/10 disabled:opacity-50"
         disabled={stop.isPending}
         onClick={() => {
           if (window.confirm("Stop every run that you may stop now? None will have a result."))

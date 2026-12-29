@@ -16,6 +16,9 @@ reason about, one place the token lives, and no server-side copy of a credential
 that belongs to the person holding the tab. That makes CORS load-bearing, which
 is why `PLIMSOLL_CORS_ORIGINS` lists origins rather than opening them.
 
+Colours and fonts are in `src/app/globals.css`, which is all the configuration that
+Tailwind 4 has here. Its base layer also puts back what Tailwind takes from the browser.
+
 `NEXT_PUBLIC_API_URL` is baked at image build time, because Next.js inlines
 `NEXT_PUBLIC_*` into the client bundle.
 
