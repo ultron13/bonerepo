@@ -172,7 +172,8 @@ closed while its secrets are shared would promise what it does not keep.
 2. **Secrets and keys for a project.** Built. What was stored before is for every project,
    and stays so.
 3. **Members.** Built. The four roles, guests, closing a project, and the pages for it.
-4. **Groups from single sign-on.** This one can come a release later.
+4. **Groups from single sign-on.** This one can come a release later. It has
+   [a design of its own](09-roles-from-groups.md), which is proposed.
 
 ## Done means
 
