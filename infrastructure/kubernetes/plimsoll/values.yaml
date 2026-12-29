@@ -60,7 +60,14 @@ generators:
   # accepts this object and enforces nothing, so check that yours does not.
   egress: []
   # The object store, which generators fetch their plan from and upload results
-  # to. Required, and open to every run.
+  # to. Required, and open to every run, on these ports alone:
+  #
+  #   objectStoreEgress:
+  #     - cidr: 198.51.100.7/32
+  #       ports: [443]
+  #
+  # Inside the cluster it is the port of the pod, not of its service. Azure and Google
+  # are always at 443, and need no ports here.
   objectStoreEgress: []
 
 # Where plans and results are kept. docs/storage.md has what each cloud needs.

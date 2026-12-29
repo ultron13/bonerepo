@@ -55,6 +55,19 @@ if helm template plim "$CHART" --set storage.kind=azure > /dev/null 2>&1; then
   echo "An Azure install without an account was accepted" >&2; exit 1
 fi
 
+# The store is open on its own port, and one that nobody named is asked for.
+store() {
+  helm template plim "$CHART" -s templates/generator-quota.yaml \
+    --set 'generators.objectStoreEgress[0].cidr=198.51.100.7/32' "$@"
+}
+store --set 'generators.objectStoreEgress[0].ports[0]=9000' > "$WORK/store.yaml"
+grep -A3 '198.51.100.7/32' "$WORK/store.yaml" | grep -q 'port: 9000 }'
+store --set storage.kind=gcs > "$WORK/store.yaml"
+grep -A3 '198.51.100.7/32' "$WORK/store.yaml" | grep -q 'port: 443 }'
+if store > /dev/null 2>&1; then
+  echo "An object store without a port was accepted" >&2; exit 1
+fi
+
 helm template plim "$CHART" --set metrics.podMonitor.enabled=true \
   --set metrics.prometheusRule.enabled=true > "$WORK/metrics.yaml"
 grep -q 'kind: PodMonitor' "$WORK/metrics.yaml"
@@ -111,6 +124,7 @@ export DEMO_ADDRESS FIXTURE_ADDRESS GENERATOR_IMAGE="$REGISTRY/plimsoll-generato
 helm install plim "$CHART" -n plimsoll --set image.tag="$TAG" \
   --set config.gitAllowedHosts=script-fixture.backing.svc \
   --set "generators.objectStoreEgress[0].cidr=$(address objectstore)/32" \
+  --set "generators.objectStoreEgress[0].ports[0]=8333" \
   --set "generators.egress[0].cidr=$DEMO_ADDRESS/32" \
   --wait --timeout 6m
 # The demo plan names its target "demo-target", so both namespaces that look

@@ -35,6 +35,8 @@ spec:
           for host, port, expected in [
               ("plim-api.plimsoll.svc", 80, True),
               ("objectstore.backing.svc", 8333, True),
+              # The same pod: what runs the store, which no generator has to do with.
+              ("objectstore.backing.svc", 9333, False),
               ("demo-target.backing.svc", 8080, False),
               ("postgres.backing.svc", 5432, False),
               ("redis.backing.svc", 6379, False),

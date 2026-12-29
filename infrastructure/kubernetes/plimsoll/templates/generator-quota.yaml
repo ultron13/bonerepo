@@ -56,6 +56,14 @@ spec:
             except:
               {{- toYaml . | nindent 14 }}
             {{- end }}
+      {{- $ports := .ports }}
+      {{- if and (not $ports) (ne $.Values.storage.kind "s3") }}
+      {{- $ports = list 443 }}
+      {{- end }}
+      ports:
+        {{- range required (printf "generators.objectStoreEgress: say on which ports the object store at %s listens, as ports: [443]" .cidr) $ports }}
+        - { protocol: TCP, port: {{ . }} }
+        {{- end }}
 {{- end }}
 ---
 # Everything else in this namespace, whatever label it carries or forgot to.

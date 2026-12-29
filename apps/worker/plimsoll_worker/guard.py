@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-from plimsoll_worker.addresses import look_up_all
+from plimsoll_worker.addresses import look_up, look_up_all
 
 READY = "guarding"
 EVERY_SECONDS = 2
@@ -42,8 +42,18 @@ def resolvers(text: str) -> set[str]:
     return {address.split("%", 1)[0] for address in found}
 
 
-def rules(addresses: set[str], networks: list[str], dns: set[str], *, version: int) -> str:
-    """The whole table, replaced at once: there is no moment without one."""
+def rules(
+    addresses: set[str],
+    networks: list[str],
+    dns: set[str],
+    control: set[tuple[str, int]],
+    *,
+    version: int,
+) -> str:
+    """The whole table, replaced at once: there is no moment without one.
+
+    A target is open on every port, because its owner permitted it. The control plane and
+    the object store are open on their own port only."""
 
     def mine(values: set[str]) -> list[str]:
         return sorted(v for v in values if ipaddress.ip_network(v, strict=False).version == version)
@@ -58,6 +68,9 @@ def rules(addresses: set[str], networks: list[str], dns: set[str], *, version: i
     for address in mine(dns):
         for protocol in ("udp", "tcp"):
             lines.append(f"-A OUTPUT -d {address} -p {protocol} --dport 53 -j ACCEPT")
+    for address, port in sorted(control):
+        if mine({address}):
+            lines.append(f"-A OUTPUT -d {address} -p tcp --dport {port} -j ACCEPT")
     lines += [f"-A OUTPUT -d {target} -j ACCEPT" for target in mine(addresses | set(networks))]
     # Refused at once and not left to time out: a plan that goes where it may not
     # should say so, and not look like a slow target.
@@ -79,26 +92,28 @@ def _has_ipv6() -> bool:
 
 def main() -> int:
     asked = json.loads(os.environ["PLIMSOLL_GUARD"])
-    hosts = [*asked["hosts"], *asked["control"]]
     versions = (4, 6) if _has_ipv6() else (4,)
     known: set[str] = set()
-    applied: tuple[set[str], set[str]] | None = None
+    control: set[tuple[str, int]] = set()
+    applied: tuple[set[str], set[tuple[str, int]], set[str]] | None = None
     ends = time.monotonic() + LONGEST_SECONDS
     while time.monotonic() < ends:
         # Added to and never taken from. An address a name has stopped giving is one
         # the generator may still be holding a connection to.
-        known |= look_up_all(hosts)
+        known |= look_up_all(asked["hosts"])
+        control |= {(found, port) for host, port in asked["control"] for found in look_up(host)}
         dns = resolvers(RESOLV.read_text())
-        if applied != (known, dns):
+        if applied != (known, control, dns):
             try:
                 for version in versions:
-                    apply(rules(known, asked["networks"], dns, version=version), version=version)
+                    table = rules(known, asked["networks"], dns, control, version=version)
+                    apply(table, version=version)
             except (subprocess.CalledProcessError, OSError) as exc:
                 print(f"failed: {getattr(exc, 'stderr', None) or exc}", flush=True)
                 return 1
             if applied is None:
                 print(READY, flush=True)
-            applied = (set(known), dns)
+            applied = (set(known), set(control), dns)
         time.sleep(EVERY_SECONDS)
     return 0
 

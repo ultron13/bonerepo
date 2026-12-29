@@ -17,7 +17,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlsplit
 
 import sqlalchemy as sa
 from sqlalchemy.exc import InterfaceError, OperationalError
@@ -66,6 +65,7 @@ from plimsoll_contracts.metrics import percentile
 from plimsoll_contracts.performance_tests import SlaRuleSpec
 from plimsoll_contracts.runs import TERMINAL_GENERATOR_STATUSES, GeneratorStatus, RunStatus
 from plimsoll_contracts.targets import reachable
+from plimsoll_worker.addresses import place_of
 from plimsoll_worker.bundle import BundleRef, stage
 from plimsoll_worker.events import (
     RUN_COMPLETED,
@@ -211,7 +211,7 @@ class Orchestrator:
         # And the disks of its generators.
         self._disk_after: dict[uuid.UUID, float] = {}
         # The API and the object store, as a generator knows them.
-        self._control: list[str] = []
+        self._control: list[tuple[str, int]] = []
 
     def runtime(self, name: str) -> Any:
         """Built once each and kept: a client carries a connection pool, and
@@ -381,8 +381,7 @@ class Orchestrator:
         if not self._control:
             # Asked of the store and not of a setting: each cloud's is somewhere else.
             store = await asyncio.to_thread(presign_get, bundle_key(run.id), seconds=60)
-            found = {urlsplit(address).hostname for address in (INTERNAL_API_URL, store)}
-            self._control = sorted(filter(None, found))
+            self._control = sorted({place_of(address) for address in (INTERNAL_API_URL, store)})
         await (await self._runtime_for(run, org_id)).limit_egress(
             run.id,
             [
