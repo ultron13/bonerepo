@@ -191,7 +191,7 @@ class Settings(BaseSettings):
     # turns the safeguards off.
     environment: str = "production"
     log_level: str = "INFO"
-    version: str = "0.1.7"
+    version: str = "0.1.8"
     git_sha: str = "unknown"
 
     @property

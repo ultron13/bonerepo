@@ -5,7 +5,7 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.8 (2026-12-29)
 
 ### Security
 
@@ -30,6 +30,21 @@ version may change an interface.
 - The page of a run that goes on no longer merges all of it at each look. A measurement that
   arrives more than fifteen seconds late is in the figures when the run ends, as it was in the
   charts already.
+
+### Changed
+
+- Stored secrets are encrypted with `cryptography` 51, which brings OpenSSL 4.1. What is stored
+  opens as before, with either version.
+
+### Upgrading
+
+- **Point generator pools at `plimsoll-generator:0.1.8`.** One of 0.1.7 goes on working. It
+  does not stop by itself when its disk fills, and does not check the plan a second time; the
+  first check and the hard limit hold for it as well.
+- **If a plan was written by hand or by another tool**, validate its test after upgrading.
+- **If your cluster has a quota on `ephemeral-storage`**, each generator asks for 1 GB of it now
+  and may use 10.
+- The database does not change, so going back to 0.1.7 is possible at any time.
 
 ## 0.1.7 (2026-12-28)
 
