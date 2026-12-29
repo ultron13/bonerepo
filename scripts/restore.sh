@@ -54,8 +54,18 @@ fi
 # Only when restoring for real. A drill restores into a scratch database, and
 # must not write yesterday's artifacts over today's.
 if [ -d "$SOURCE/objects" ] && [ "$DATABASE" = "plimsoll" ]; then
-  $COMPOSE cp "$SOURCE/objects/." "api:/tmp/restore-objects/" >/dev/null
-  $COMPOSE exec -T api python -m plimsoll_api.objects import /tmp/restore-objects >/dev/null
+  # Unpacked by the application's own user. `docker cp` keeps the modes, and a backup is
+  # for its owner only: the application then found a directory it could not read, called it
+  # empty, and every file was left out without a word.
+  tar -C "$SOURCE/objects" -cf - . | $COMPOSE exec -T api sh -c \
+    "rm -rf /tmp/restore-objects && mkdir /tmp/restore-objects && tar -C /tmp/restore-objects -xf -"
+  brought="$($COMPOSE exec -T api python -m plimsoll_api.objects import /tmp/restore-objects </dev/null)"
+  $COMPOSE exec -T api rm -rf /tmp/restore-objects </dev/null
+  expected="$(find "$SOURCE/objects" -type f | wc -l)"
+  if [ "${brought%% *}" != "$((expected))" ]; then
+    echo "The backup has $((expected)) files and the store was given ${brought:-none}." >&2; exit 1
+  fi
+  echo "Files: $brought"
 fi
 
 echo "Restored. Verify before pointing traffic at it:"

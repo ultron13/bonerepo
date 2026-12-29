@@ -32,6 +32,10 @@ version may change an interface.
 
 ### Fixed
 
+- **A restore left out every file of every run, and did not say so.** The database came back
+  whole; the raw results and plans did not reach the storage. `scripts/restore.sh` now counts
+  them and stops if one is missing. The backups themselves are whole: restore an old one again
+  with the new script, and its files are there.
 - A restore no longer stops because something still has the database open.
 
 - A private key for SSH can be pasted under Targets and secrets. The field had one line, and
