@@ -112,6 +112,12 @@ In 0.1.7:
   ([ADR-0014](adr/0014-project-roles.md))
 - [x] Secrets and API keys that are for some projects
 
+In 0.1.8, from an audit of the whole:
+
+- [x] A plan that JMeter would read otherwise than the checks do is refused
+- [x] A limit on what a generator writes to its disk
+- [x] Runs of any length are judged in the same memory, and one that cannot be is closed
+
 ### Next, in this order
 
 Wrong results and ways round a control come first, then what a team needs every day.
