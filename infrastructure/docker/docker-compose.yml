@@ -22,7 +22,7 @@ services:
   # Valkey, the BSD-licensed fork that speaks the same protocol. Named for the
   # protocol, because that is what everything here depends on.
   redis:
-    image: valkey/valkey:9.1-alpine
+    image: valkey/valkey:9.2-alpine
     command: ["valkey-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     ports: ["127.0.0.1:6379:6379"]
     healthcheck:
@@ -33,7 +33,7 @@ services:
   # Anything that speaks S3 will do, and a deployment points at its own. This
   # replaced MinIO, whose public images were withdrawn.
   objectstore:
-    image: chrislusf/seaweedfs:4.58
+    image: chrislusf/seaweedfs:4.59
     command:
       - server
       - -dir=/data
