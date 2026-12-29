@@ -5,6 +5,17 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Fixed
+
+- **A percentile of few requests could be one request too low.** Of sixty, the 99th was the
+  second slowest and the slowest was in no figure but the maximum. It is now the time within
+  which at least that share was done. Runs with thousands of requests hardly change. In a run
+  of under a hundred, the 99th percentile is now the slowest request, so a limit on it can
+  fail where it passed. Runs that have ended keep the figures they had.
+- No percentile is shown above the maximum beside it any more. It could be, by up to 0.1%.
+
 ## 0.1.8 (2026-12-29)
 
 ### Security

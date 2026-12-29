@@ -94,6 +94,11 @@ A p95 is accurate to about 0.1% of its value. That is far better than the
 error introduced by averaging, and unlike averaging the error is bounded and
 known.
 
+A percentile is the time within which **at least** that share of the requests was
+done: the rank is rounded up. Of sixty requests the 99th percentile is the slowest,
+because the one before it covers only 98.3%. No percentile is shown above the maximum beside it,
+which is kept exactly.
+
 ## Aggregation windows
 
 Agents emit at a 5-second base window, and the worker writes it. Those are kept
