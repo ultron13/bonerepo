@@ -5,7 +5,10 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.12 (2026-12-30)
+
+**Upgrade if anybody signs in through Google**, because of the security fix below. If you use
+single sign-on, read *Changed* first. The database changes, and an upgrade does that itself.
 
 ### Added
 
@@ -31,8 +34,19 @@ version may change an interface.
   group alone, when one is set. **Look at who has which role before you upgrade:** what you gave
   since somebody's last sign-in now lasts.
 
+### Security
+
+- **A private Google account with a company's address no longer gets in.** Anybody can make one
+  with the address they have at work, and keep it when they leave. Accounts of Google Workspace
+  and `@gmail.com` addresses are not concerned. Who signs in with Google: look under *People*
+  for somebody who should not be there.
+
 ### Fixed
 
+- **Signing in with Okta.** It says somewhere else than Plimsoll looked whether an address is
+  verified, so by its documentation nobody could sign in. Its groups are asked for as well.
+- An issuer that ends in a slash, as with Auth0 and older Entra ID, refused everybody.
+- The hint about the claims that Entra ID needs was missing when the address was missing too.
 - **Replacing the single sign-on settings took the administrators' group away** when its field was
   left empty, and the form began empty. It begins with what is set now.
 

@@ -173,7 +173,7 @@ async def callback(
 
         try:
             discovery = await oidc.discover(provider.issuer)
-            raw_token = await oidc.exchange_code(
+            tokens = await oidc.exchange_code(
                 discovery,
                 code=code,
                 redirect_uri=_redirect_uri(),
@@ -181,10 +181,9 @@ async def callback(
                 client_secret=secret.decode(),
                 verifier=flow["verifier"],
             )
-            identity = oidc.verify(
-                raw_token,
-                keys=await oidc.signing_keys(discovery),
-                issuer=provider.issuer,
+            identity = await oidc.identify(
+                discovery,
+                tokens,
                 client_id=provider.client_id,
                 nonce=flow["nonce"],
                 groups_claim=provider.groups_claim,

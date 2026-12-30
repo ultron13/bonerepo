@@ -33,3 +33,5 @@ Unit tests and static checks need only `uv sync` and `npm ci`. Postgres, Redis a
 
 A browser test that fails once in CI leaves a screenshot and a trace: download `browser-tests` from the run, then `npx playwright show-trace trace.zip`. Look before you run it again. A failure that goes away by itself was still seen by somebody.
 - A check in a shell script is tried both ways: with the rule, and with the rule taken out. Under `pipefail`, a command that is meant to refuse fails its whole pipe, so keep its words first and look at them after.
+- `apps/api/tests/providers.py` has Entra ID, Okta and Google as their documentation describes them, each under its own host name, and `apps/api/tests/integration/test_sso_providers.py` signs in with each. When a real one behaves otherwise, change the stand-in first and see the test fail.
+- An API that runs in the test's own process gets the settings of production and not yours: try such a test with `env -i PATH=$PATH HOME=$HOME`.
