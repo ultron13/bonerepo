@@ -17,24 +17,39 @@ router = APIRouter(
 )
 
 
+async def _now(session: TenantSession) -> dict[str, str]:
+    return {
+        "newProjects": await repo.new_projects(session),
+        "signInRole": await repo.sign_in_role(session),
+    }
+
+
 @router.get("", response_model=OrganizationSettings)
 async def get_settings(session: TenantSession) -> OrganizationSettings:
-    return OrganizationSettings.model_validate({"newProjects": await repo.new_projects(session)})
+    return OrganizationSettings.model_validate(await _now(session))
 
 
 @router.put("", response_model=OrganizationSettings)
 async def replace_settings(
     body: OrganizationSettings, principal: CurrentPrincipal, session: TenantSession
 ) -> OrganizationSettings:
-    before = await repo.new_projects(session)
-    if before != body.new_projects:
+    before = await _now(session)
+    if before["newProjects"] != body.new_projects:
         await repo.set_new_projects(session, body.new_projects)
+    if body.sign_in_role is not None and before["signInRole"] != body.sign_in_role:
+        await repo.set_sign_in_role(session, body.sign_in_role)
+    after = await _now(session)
+    if after != before:
         await audit.record(
             session,
             principal=principal,
             action="organization.settings_updated",
             entity_type="organization",
             entity_id=principal.organization_id,
-            metadata={"newProjects": {"before": before, "after": body.new_projects}},
+            metadata={
+                name: {"before": before[name], "after": after[name]}
+                for name in after
+                if after[name] != before[name]
+            },
         )
-    return body
+    return OrganizationSettings.model_validate(after)

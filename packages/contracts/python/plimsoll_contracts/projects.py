@@ -55,8 +55,12 @@ class Member(BaseModel):
     user_id: uuid.UUID = Field(serialization_alias="userId")
     name: str
     email: str
-    # As it is stored. One that is not known permits nothing.
+    # The highest of what was given by hand and what their groups give. As it is stored:
+    # one that is not known permits nothing.
     role: str
+    # Null for somebody who is here only by a group. That cannot be changed or removed here.
+    given_role: str | None = Field(serialization_alias="givenRole")
+    groups: list[str]
     status: str
     created_at: datetime = Field(serialization_alias="createdAt")
 

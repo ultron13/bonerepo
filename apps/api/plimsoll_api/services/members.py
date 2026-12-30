@@ -32,6 +32,19 @@ async def _require(session: AsyncSession, project_id: uuid.UUID, user_id: uuid.U
     return row
 
 
+async def _given(session: AsyncSession, project_id: uuid.UUID, user_id: uuid.UUID) -> sa.Row[Any]:
+    """Somebody who was added by hand. What a group gives is not here to change."""
+    row = await _require(session, project_id, user_id)
+    if row.given_role is None:
+        raise PlimsollError(
+            ErrorCode.CONFLICT,
+            f"They are in this project by a group: {', '.join(row.group_names)}. Change what "
+            "that group may do, or who is in it at your identity provider. To give this "
+            "person more, add them by their address.",
+        )
+    return row
+
+
 async def _record(
     session: AsyncSession,
     principal: AccessClaims,
@@ -81,8 +94,8 @@ async def change(
     user_id: uuid.UUID,
     role: str,
 ) -> sa.Row[Any]:
-    before = await _require(session, project_id, user_id)
-    if before.role != role:
+    before = await _given(session, project_id, user_id)
+    if before.given_role != role:
         await repo.set_role(session, project_id, user_id, role)
         await _record(
             session,
@@ -90,7 +103,7 @@ async def change(
             "project.member_changed",
             project_id,
             userId=str(user_id),
-            before=before.role,
+            before=before.given_role,
             after=role,
         )
     return await _require(session, project_id, user_id)
@@ -100,7 +113,7 @@ async def remove(
     session: AsyncSession, principal: AccessClaims, project_id: uuid.UUID, user_id: uuid.UUID
 ) -> None:
     """The last of its administrators as well: the organisation's can name another."""
-    before = await _require(session, project_id, user_id)
+    before = await _given(session, project_id, user_id)
     # Written first: whoever removes themselves from a closed project cannot see it after.
     await _record(
         session,
@@ -108,7 +121,7 @@ async def remove(
         "project.member_removed",
         project_id,
         userId=str(user_id),
-        role=before.role,
+        role=before.given_role,
     )
     await repo.remove(session, project_id, user_id)
 

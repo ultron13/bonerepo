@@ -14,6 +14,7 @@ const ADMIN = {
 };
 const ISSUER = "http://idp-fixture:8082";
 const DOMAIN = "sso.example.com";
+const API = process.env.PLIMSOLL_API_URL ?? "http://localhost:8000";
 
 async function signInWithPassword(page: Page): Promise<void> {
   await page.goto("/");
@@ -78,8 +79,45 @@ test("an administrator turns on single sign-on and somebody signs in with it", a
     await expect(guestPage.getByRole("link", { name: "People" })).toHaveCount(
       0,
     );
+
+    // A group with a role in a project puts them there. The page says which group it is,
+    // and offers no button that would seem to remove them.
+    const signedIn = await page.request.post(`${API}/api/v1/auth/login`, {
+      data: ADMIN,
+    });
+    const { accessToken } = (await signedIn.json()) as { accessToken: string };
+    const headers = { authorization: `Bearer ${accessToken}` };
+    const made = await page.request.post(`${API}/api/v1/projects`, {
+      headers,
+      data: { name: `Team ${suffix}`, projectKey: `T${suffix}`.toUpperCase() },
+    });
+    const { id } = (await made.json()) as { id: string };
+    const given = await page.request.post(
+      `${API}/api/v1/projects/${id}/groups`,
+      {
+        headers,
+        data: { group: `g-${suffix}`, name: "Payments", role: "TESTER" },
+      },
+    );
+    expect(given.ok()).toBeTruthy();
+    await guestPage.request.post("http://idp-fixture:8082/control", {
+      data: { plimsoll_email: email, plimsoll_groups: `g-${suffix}` },
+    });
+    await guestPage.goto(startUrl);
+    await expect(
+      guestPage.getByRole("heading", { name: "Runs" }),
+    ).toBeVisible();
     await guest.close();
+
+    const admin = await context.newPage();
+    await admin.goto(`/projects/${id}`);
+    const them = admin.getByRole("listitem").filter({ hasText: email });
+    await expect(them).toContainText("Tester with the group Payments");
+    await expect(them.getByRole("button")).toHaveCount(0);
+    await admin.close();
   } finally {
+    // The provider remembers what it was told, for whoever signs in next.
+    await page.request.post("http://idp-fixture:8082/control", { data: {} });
     await page.getByRole("button", { name: "Turn off" }).click();
     await expect(page.getByText("No provider is configured")).toBeVisible();
   }

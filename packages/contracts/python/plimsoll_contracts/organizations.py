@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -49,3 +50,6 @@ class OrganizationSettings(BaseModel):
 
     # Who sees a project when it is made. Those that are here already stay as they are.
     new_projects: ProjectAccess = Field(alias="newProjects")
+    # What somebody is who signs in, and whom neither a person nor a group gave a role. A
+    # guest sees no open project. Left out, it stays as it is.
+    sign_in_role: Literal["VIEWER", "GUEST"] | None = Field(default=None, alias="signInRole")

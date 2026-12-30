@@ -1,4 +1,9 @@
-"""Who is in a project, and what decides what somebody may do there."""
+"""Who is in a project, and what decides what somebody may do there.
+
+What somebody holds is asked of the view `project_roles`: members that were added by hand
+and people of a group together. The table `project_members` is only what was given by hand,
+and only what changes that reads it. The view `people` is the same for the organisation.
+"""
 
 from __future__ import annotations
 
@@ -19,8 +24,9 @@ OF = {
 }
 
 _SELECT = (
-    "SELECT m.user_id, m.role, m.created_at, u.name, u.email, u.status, u.org_role "
-    "FROM project_members m JOIN users u ON u.id = m.user_id "
+    "SELECT m.user_id, m.role, m.given_role, m.group_names, m.created_at, "
+    "       u.name, u.email, u.status, u.org_role "
+    "FROM project_roles m JOIN people u ON u.id = m.user_id "
 )
 
 
@@ -35,7 +41,7 @@ async def standing(
             sa.text(
                 "SELECT p.id, p.access, m.role "  # noqa: S608
                 f"FROM {OF[of]} x JOIN projects p ON p.id = {project} "
-                "LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = :user "
+                "LEFT JOIN project_roles m ON m.project_id = p.id AND m.user_id = :user "
                 "WHERE x.id = :id"
             ),
             {"id": entity_id, "user": user_id},
@@ -49,7 +55,7 @@ async def roles_of(
     """This person's role in each of these projects, or in all of them."""
     rows = await session.execute(
         sa.text(
-            "SELECT project_id, role FROM project_members WHERE user_id = :user "
+            "SELECT project_id, role FROM project_roles WHERE user_id = :user "
             "AND (CAST(:projects AS uuid[]) IS NULL OR project_id = ANY(:projects))"
         ),
         {"user": user_id, "projects": project_ids},
@@ -94,7 +100,7 @@ async def add(
     user_id: uuid.UUID,
     role: str,
 ) -> bool:
-    """False for somebody who is one already."""
+    """False for somebody who was added already."""
     row = (
         await session.execute(
             sa.text(
@@ -134,9 +140,9 @@ async def without_membership(
     rows = (
         await session.execute(
             sa.text(
-                "SELECT u.name, count(*) OVER () AS every FROM users u "
+                "SELECT u.name, count(*) OVER () AS every FROM people u "
                 "WHERE u.status = 'ACTIVE' AND u.org_role NOT IN ('ORG_ADMIN', 'GUEST') "
-                "AND NOT EXISTS (SELECT FROM project_members m "
+                "AND NOT EXISTS (SELECT FROM project_roles m "
                 "  WHERE m.user_id = u.id AND m.project_id = :project) "
                 "ORDER BY u.name, u.id LIMIT :limit"
             ),
@@ -154,8 +160,8 @@ async def schedules(session: AsyncSession, project_id: uuid.UUID) -> list[sa.Row
                 sa.text(
                     "SELECT t.name, u.org_role, m.role FROM schedules s "
                     "JOIN performance_tests t ON t.id = s.performance_test_id "
-                    "JOIN users u ON u.id = s.runs_as "
-                    "LEFT JOIN project_members m "
+                    "JOIN people u ON u.id = s.runs_as "
+                    "LEFT JOIN project_roles m "
                     "  ON m.project_id = s.project_id AND m.user_id = s.runs_as "
                     "WHERE s.project_id = :project AND s.enabled ORDER BY t.name, s.id"
                 ),

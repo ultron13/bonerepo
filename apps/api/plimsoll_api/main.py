@@ -86,10 +86,12 @@ def create_app() -> FastAPI:
         members,
         notifications,
         oidc,
+        organization_groups,
         organization_settings,
         organizations,
         performance_tests,
         pools,
+        project_groups,
         projects,
         runs,
         schedules,
@@ -114,6 +116,8 @@ def create_app() -> FastAPI:
     app.include_router(organization_settings.router)
     app.include_router(projects.router)
     app.include_router(members.router)
+    app.include_router(project_groups.router)
+    app.include_router(organization_groups.router)
     app.include_router(credentials.router)
     app.include_router(pools.router)
     app.include_router(target_policy.router)

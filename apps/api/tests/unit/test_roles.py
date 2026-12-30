@@ -17,6 +17,7 @@ import itertools
 import pkgutil
 import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -179,3 +180,23 @@ def test_every_route_asks_in_the_project_that_it_names() -> None:
     # And that these are all, the published document says.
     published = {it for it in create_app().openapi()["paths"] if IN_A_PROJECT & set(_names(it))}
     assert seen == published and len(seen) > 20
+
+
+def test_a_role_is_asked_of_the_views_that_know_the_groups() -> None:
+    """`project_members` and `users` hold what was given by hand. A query that reads a role
+    there answers without the groups, and nobody would notice."""
+    api = Path(routers.__file__).parents[1]
+    worker = api.parents[1] / "worker" / "plimsoll_worker"
+    files = [
+        path
+        for root in (api, worker)
+        for path in root.rglob("*.py")
+        if "migrations" not in path.parts
+    ]
+    assert len(files) > 100
+    for path in files:
+        code = re.sub(r'"\s*(?:# noqa.*)?\s*f?"', "", path.read_text())
+        for found in re.finditer(r"(?<!DELETE )(?:FROM|JOIN) project_members", code):
+            raise AssertionError((path, code[found.start() - 80 : found.end()]))
+        for found in re.finditer(r"SELECT [^;]{0,200}org_role[^;]{0,60}FROM users\b", code):
+            raise AssertionError((path, found[0]))

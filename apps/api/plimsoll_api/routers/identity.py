@@ -11,12 +11,14 @@ from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
+from plimsoll_api.repositories import groups
 from plimsoll_api.repositories import identity_providers as repo
 from plimsoll_api.security import oidc
 from plimsoll_api.security.oidc import OidcError
 from plimsoll_api.security.permissions import Permission, requires
 from plimsoll_api.security.secrets import get_key_provider
 from plimsoll_api.services import audit
+from plimsoll_api.services.groups import keep_an_administrator
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.identity import IdentityProvider, IdentityProviderInput
 
@@ -77,7 +79,9 @@ async def configure(
         raise PlimsollError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
 
     ciphertext, key_ref = get_key_provider().encrypt(body.client_secret.encode())
-    row = await repo.upsert(
+    before = await repo.get_for_org(session)
+    admin_group = body.admin_group or None
+    await repo.upsert(
         session,
         org_id=principal.organization_id,
         issuer=body.issuer,
@@ -85,10 +89,20 @@ async def configure(
         ciphertext=ciphertext,
         key_ref=key_ref,
         groups_claim=body.groups_claim,
-        admin_group=body.admin_group,
+        admin_group=admin_group,
         allowed_domains=body.allowed_domains,
         created_by=principal.user_id,
     )
+    await groups.set_admin_group(
+        session, principal.organization_id, before.admin_group if before else None, admin_group
+    )
+    await repo.name_admin_group(session)
+    # The roles stay, and count again for each person when they sign in with this one.
+    same_names = before is None or before.groups_claim == body.groups_claim
+    await groups.forget_who(session, unless_from=body.issuer if same_names else None)
+    await keep_an_administrator(session, principal)
+    row = await repo.get_for_org(session)
+    assert row is not None  # Written a moment ago, in this transaction.
     await audit.record(
         session,
         principal=principal,

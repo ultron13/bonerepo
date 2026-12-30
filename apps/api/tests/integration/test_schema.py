@@ -14,6 +14,8 @@ EXPECTED_TABLES = {
     "organizations",
     "users",
     "project_members",
+    "group_roles",
+    "user_groups",
     "projects",
     "credentials",
     "script_repos",

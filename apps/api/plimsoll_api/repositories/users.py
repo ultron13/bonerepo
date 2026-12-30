@@ -13,8 +13,7 @@ async def lookup_for_login(session: AsyncSession, email: str) -> sa.Row[Any] | N
     return (
         await session.execute(
             sa.text(
-                "SELECT id, organization_id, password_hash, status, org_role "
-                "FROM auth_lookup_user(:email)"
+                "SELECT id, organization_id, password_hash, status FROM auth_lookup_user(:email)"
             ),
             {"email": email},
         )
@@ -22,13 +21,13 @@ async def lookup_for_login(session: AsyncSession, email: str) -> sa.Row[Any] | N
 
 
 async def get_profile(session: AsyncSession, user_id: uuid.UUID) -> sa.Row[Any] | None:
-    """Reads `users` directly, so the session must already be scoped to the
-    principal's organisation."""
+    """With the role that counts, given by hand or by a group. The session must already
+    be scoped to the principal's organisation."""
     return (
         await session.execute(
             sa.text(
                 "SELECT id, email, name, org_role, status, organization_id "
-                "FROM users WHERE id = :id"
+                "FROM people WHERE id = :id"
             ),
             {"id": user_id},
         )

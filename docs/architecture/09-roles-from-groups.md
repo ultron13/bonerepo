@@ -1,7 +1,7 @@
 # 9. Roles from groups
 
-> **Accepted, and the first step is built.** [ADR-0015](../adr/0015-roles-from-groups.md) has the
-> decision, and [four steps](#the-order-of-the-work) lead there.
+> **Accepted, and the first two steps are built.** [ADR-0015](../adr/0015-roles-from-groups.md)
+> has the decision, and [four steps](#the-order-of-the-work) lead there.
 
 ## What it is for
 
@@ -38,25 +38,28 @@ administrators see everything stay as in [Access to a project](08-project-access
 guest. `adminGroup` becomes the first of these. As now, administrators come only from their
 group when one is set, and the last active one is never lowered.
 
-Today each sign-in makes everybody who is no administrator a viewer, whatever role they were
-given here. That ends: a role that was given by hand stays until somebody changes it.
+Up to 0.1.11 each sign-in made everybody who is no administrator a viewer, whatever role they
+were given here. Now a role that was given by hand stays until somebody changes it.
 
 **Somebody in no group with a role in the organisation** is a viewer, as now. An
 administrator can make that *guest*, and then nobody sees an open project just because they
-can sign in.
+can sign in. It is only for whom nobody chose a role: whoever was made a viewer by hand stays
+one. We did not know which of the two somebody was, so it is kept now. At an upgrade, a viewer
+who has no password counts as one who only signed in.
 
 ## What is stored
 
 | Table | Holds |
 | --- | --- |
 | `group_roles` | The organisation, the project or none, the group as the provider writes it, a name for people, the role |
-| `user_groups` | A person, a group, and when a sign-in last confirmed it |
+| `user_groups` | A person, a group, when a sign-in last confirmed it, and at which provider |
+| `users.org_role_by_hand` | Whether somebody chose this person's role in the organisation |
 
 - Both are kept apart by organisation in the database, like every table.
 - The rule on `projects` lets in whoever has a group with a role there. It is the same rule
   that members go through, so a route cannot forget it. What somebody may *do* is read from one
-  view of members and groups together. Seven queries ask for a role in a project today, and
-  each of them has to ask the view.
+  view of members and groups together, `project_roles`, and for the organisation from another,
+  `people`. A test fails for a query that reads a role anywhere else.
 - Only groups that have a role here are kept. When the last role of a group is taken away, who
   was in it is deleted.
 - A group that is given a role for the first time counts from each person's next sign-in. Of
@@ -93,7 +96,8 @@ be what somebody typed in their profile.
 
 | What happens | Counts after |
 | --- | --- |
-| A role is taken from a group here | at once |
+| A role in a project is taken from a group here | at once |
+| A role in the organisation is taken from a group here | 15 minutes at most, like every change to one: it is in the access token |
 | Somebody is deactivated here | at once for what is new; 15 minutes at most for a page they have open |
 | Somebody leaves a group at the provider | their next sign-in: 12 hours at most, today 14 days |
 | Somebody never signs in again | 30 days, for the schedules that run as them |
@@ -118,11 +122,14 @@ Each of these is a test before it is code.
 | A group is renamed at the provider | Its people lose the project, and nobody knows why | A group that nobody has been in for 30 days is marked |
 | Two organisations have a group of the same name | One lets in the other's people | A group belongs to its organisation, held by the database |
 | Another provider is configured | A group of the same name there means something else | Who was in which group is forgotten, and the roles are shown for somebody to confirm |
+| Nobody signs in for 30 days, because the provider broke | No administrator is left to mend it | While there is no other, the one who was confirmed last stays |
+| An administrator takes the role from their own group | They lock themselves out | If nobody else is left, they keep it by hand |
+| A role is taken away while somebody signs in | Who is in the group stays behind, and counts when it is next given one | The two wait for each other |
 | Single sign-on is turned off | Roles stay that nobody can confirm | They end like the others, and turning it off says who loses what |
 | Closing a project | The warning does not count people who come in by a group | It counts them, and names the groups |
 | A project administrator who is a guest | Learns who else works here | They see how many came by a group, and the names only of those who are in the project |
 | Removing somebody who came by a group | It seems to work, and they are back | It is not offered. The page says which group it is |
-| The last administrator | A change at the provider locks everybody out | Never lowered, as now |
+| The last administrator | A change at the provider locks everybody out | Never lowered, as before |
 | A role too many | A project administrator gives one that reaches past the project | Only the four roles of a project can be given there |
 
 **Everything is in the audit log**: a role given to a group and taken away, by whom; and at a
@@ -153,23 +160,41 @@ Medians of ten, on one machine and one shape of data. The guest is faster with g
 they see more: 106 projects and not 6. It answers whether the rule can be built this way. It
 is no promise.
 
+Measured again as it was built, with 20 groups that have a role in the organisation as well:
+
+| Asked | 0.1.11 | With groups |
+| --- | --- | --- |
+| The 51 newest runs, as an administrator | under 0.1 ms | under 0.1 ms |
+| The same, as a viewer | 1.5 ms | 2.7 ms |
+| The same, as a guest | 4.0 ms | 2.5 ms |
+| The same, as a guest who sees nothing | 39 ms | 41 ms |
+| The newest runs of one project, as a viewer | 1.6 ms | 2.4 ms |
+| What somebody may do in one project | under 0.1 ms | 0.9 ms |
+| Everybody in the organisation, with their roles | 0.1 ms | 5.3 ms |
+
 Not tried: a real Entra ID, Okta or Google. What is said of them is from their documentation
 and from others who use them.
 
 ## Upgrading
 
-- `adminGroup` is carried over. Nobody gains or loses anything.
+- `adminGroup` is carried over. Nobody gains or loses anything. Tried with 200 people and 1,000
+  projects: each of them sees the same ones before, after, and when it is taken back.
+- An administrator who is one by hand and by the group has it from the group alone after their
+  next sign-in, so that it ends with the group.
 - The migration only adds. A server of the version before goes on beside it. In a closed
   project it lets somebody from a group see and not act, for as long as the upgrade lasts.
+  0.1.11 passes its own tests on this schema.
 - **Going back** takes away what groups gave, and opens nothing. Whoever came in by a group
-  is not in the project until they are added by hand.
+  is not in the project until they are added by hand. An administrator stays one, until the
+  version before asks the group at their next sign-in.
 
 ## The order of the work
 
 Each is a pull request of its own.
 
 1. **Mend what was wrong.** Built. The three faults above. It can be released by itself.
-2. **Groups in the database.** The two tables, the rule, the view, and what a sign-in keeps.
+2. **Groups in the database.** Built. The two tables, the rule, the views, what a sign-in
+   keeps, and the routes that give a group a role.
 3. **The pages**, and closing a project with its groups.
 4. **How long a sign-in lasts**, and the way back to where somebody was.
 
@@ -178,19 +203,19 @@ would promise what it does not keep.
 
 ## Done means
 
-- [ ] Somebody in a group signs in for the first time and opens the closed project
-- [ ] They leave the group, sign in again, and get 404 for every route that names something
+- [x] Somebody in a group signs in for the first time and opens the closed project
+- [x] They leave the group, sign in again, and get 404 for every route that names something
   of it, by the test that walks all routes
-- [ ] A role is taken from a group, and the next request of somebody in it gets 404
-- [ ] A token that leaves the list out changes nobody's role, and an administrator can see
+- [x] A role is taken from a group, and the next request of somebody in it gets 404
+- [x] A token that leaves the list out changes nobody's role, and an administrator can see
   that it happened
-- [ ] A token in the shape that Entra ID sends signs somebody in, and one whose address is not
+- [x] A token in the shape that Entra ID sends signs somebody in, and one whose address is not
   verified does not
-- [ ] Nobody of one organisation comes in by the group of another
+- [x] Nobody of one organisation comes in by the group of another
 - [ ] After the hours that were chosen, a session has to go through the provider
-- [ ] 31 days after the last sign-in, a schedule stops and says why
-- [ ] A database of 0.1.10 upgraded: everybody reaches exactly what they reached before
-- [ ] The newest runs take under 50 ms, for anybody, with the data above
+- [x] 31 days after the last sign-in, a schedule stops and says why
+- [x] A database of 0.1.11 upgraded: everybody reaches exactly what they reached before
+- [x] The newest runs take under 50 ms, for anybody, with the data above
 
 ## Not in this
 

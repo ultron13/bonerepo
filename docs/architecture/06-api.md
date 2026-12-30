@@ -104,15 +104,24 @@ GET    /projects/{id}
 PATCH  /projects/{id}
 DELETE /projects/{id}
 
-GET    /projects/{id}/members               # these six: project administrators
+GET    /projects/{id}/members               # these ten: project administrators
 POST   /projects/{id}/members               # {"email", "role"}: somebody of the organisation
 PATCH  /projects/{id}/members/{userId}
 DELETE /projects/{id}/members/{userId}
+GET    /projects/{id}/groups                # groups of the identity provider with a role in it
+POST   /projects/{id}/groups                # {"group", "role", "name"}: the group exactly as it is sent
+PATCH  /projects/{id}/groups/{groupRoleId}
+DELETE /projects/{id}/groups/{groupRoleId}
 GET    /projects/{id}/access                # open or closed, and what closing it would do
 PUT    /projects/{id}/access                # {"access": "MEMBERS"} closes, "ORGANIZATION" opens
 
 GET    /organization-settings               # administrators
 PUT    /organization-settings               # {"newProjects": "MEMBERS"}: they begin closed
+                                            # {"signInRole": "GUEST"}: no role given, no open project
+GET    /organization-groups                 # administrators: groups with a role in all of it
+POST   /organization-groups                 # {"group", "role", "name"}
+PATCH  /organization-groups/{groupRoleId}
+DELETE /organization-groups/{groupRoleId}
 ```
 
 A project says in `permissions` what whoever asks may do there. What they cannot see is 404,

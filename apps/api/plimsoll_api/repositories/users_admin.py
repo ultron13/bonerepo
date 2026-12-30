@@ -3,6 +3,9 @@
 Separate from `repositories.users`, which serves authentication and runs
 before an organisation is known. Everything here runs inside a tenant session,
 so row-level security is what confines it rather than a WHERE clause.
+
+What somebody holds is read from the view `people`, which puts the role that was given by
+hand and those of their groups together. `users` holds only the first.
 """
 
 from __future__ import annotations
@@ -13,29 +16,17 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+_SELECT = (
+    "SELECT id, email, name, org_role, given_role, group_names, status, created_at FROM people "
+)
+
 
 async def list_users(session: AsyncSession) -> list[sa.Row[Any]]:
-    return list(
-        (
-            await session.execute(
-                sa.text(
-                    "SELECT id, email, name, org_role, status, created_at "
-                    "FROM users ORDER BY created_at, id"
-                )
-            )
-        ).all()
-    )
+    return list((await session.execute(sa.text(_SELECT + "ORDER BY created_at, id"))).all())
 
 
 async def get(session: AsyncSession, user_id: uuid.UUID) -> sa.Row[Any] | None:
-    return (
-        await session.execute(
-            sa.text(
-                "SELECT id, email, name, org_role, status, created_at FROM users WHERE id = :id"
-            ),
-            {"id": user_id},
-        )
-    ).first()
+    return (await session.execute(sa.text(_SELECT + "WHERE id = :id"), {"id": user_id})).first()
 
 
 async def insert(
@@ -49,61 +40,59 @@ async def insert(
     # None for a user who signs in through an identity provider: there is no
     # local credential, and `authenticate` refuses a NULL password_hash.
     password_hash: str | None,
+    # Not for somebody who only signed in: nobody chose their role.
+    by_hand: bool = True,
 ) -> sa.Row[Any]:
-    return (
-        await session.execute(
-            sa.text(
-                "INSERT INTO users "
-                "(id, organization_id, email, name, org_role, password_hash, status) "
-                "VALUES (:id, :org, lower(:email), :name, :role, :hash, 'ACTIVE') "
-                "RETURNING id, email, name, org_role, status, created_at"
-            ),
-            {
-                "id": user_id,
-                "org": org_id,
-                "email": email,
-                "name": name,
-                "role": org_role,
-                "hash": password_hash,
-            },
-        )
-    ).one()
+    await session.execute(
+        sa.text(
+            "INSERT INTO users (id, organization_id, email, name, org_role, "
+            "                   org_role_by_hand, password_hash, status) "
+            "VALUES (:id, :org, lower(:email), :name, :role, :by_hand, :hash, 'ACTIVE')"
+        ),
+        {
+            "id": user_id,
+            "org": org_id,
+            "email": email,
+            "name": name,
+            "role": org_role,
+            "by_hand": by_hand,
+            "hash": password_hash,
+        },
+    )
+    row = await get(session, user_id)
+    assert row is not None  # Written a moment ago, in this transaction.
+    return row
 
 
-async def set_role(session: AsyncSession, user_id: uuid.UUID, org_role: str) -> sa.Row[Any] | None:
-    return (
-        await session.execute(
-            sa.text(
-                "UPDATE users SET org_role = :role, updated_at = now() "
-                "WHERE id = :id "
-                "RETURNING id, email, name, org_role, status, created_at"
-            ),
-            {"id": user_id, "role": org_role},
-        )
-    ).first()
+async def set_role(
+    session: AsyncSession, user_id: uuid.UUID, org_role: str, *, by_hand: bool = True
+) -> sa.Row[Any] | None:
+    await session.execute(
+        sa.text(
+            "UPDATE users SET org_role = :role, org_role_by_hand = :by_hand, "
+            "  updated_at = now() WHERE id = :id"
+        ),
+        {"id": user_id, "role": org_role, "by_hand": by_hand},
+    )
+    return await get(session, user_id)
 
 
 async def set_status(session: AsyncSession, user_id: uuid.UUID, status: str) -> sa.Row[Any] | None:
-    return (
-        await session.execute(
-            sa.text(
-                "UPDATE users SET status = :status, updated_at = now() "
-                "WHERE id = :id "
-                "RETURNING id, email, name, org_role, status, created_at"
-            ),
-            {"id": user_id, "status": status},
-        )
-    ).first()
+    await session.execute(
+        sa.text("UPDATE users SET status = :status, updated_at = now() WHERE id = :id"),
+        {"id": user_id, "status": status},
+    )
+    return await get(session, user_id)
 
 
-async def count_active_admins(session: AsyncSession, *, excluding: uuid.UUID) -> int:
-    """How many administrators would remain without this one."""
+async def count_active_admins(session: AsyncSession, *, excluding: uuid.UUID | None = None) -> int:
+    """How many administrators there are, or would remain without this one."""
     return int(
         (
             await session.execute(
                 sa.text(
-                    "SELECT count(*) FROM users "
-                    "WHERE org_role = 'ORG_ADMIN' AND status = 'ACTIVE' AND id <> :id"
+                    "SELECT count(*) FROM people WHERE org_role = 'ORG_ADMIN' "
+                    "AND status = 'ACTIVE' AND id IS DISTINCT FROM CAST(:id AS uuid)"
                 ),
                 {"id": excluding},
             )

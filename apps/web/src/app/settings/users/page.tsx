@@ -169,12 +169,18 @@ export default function UsersPage() {
                   <p className="truncate font-mono text-xs text-muted">
                     {user.email}
                   </p>
+                  {user.groups.length > 0 ? (
+                    <p className="break-words text-xs text-muted">
+                      {ROLES.find((role) => role.value === user.orgRole)?.short}{" "}
+                      with the group {user.groups.join(", ")}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   <Status value={user.status} />
                   <select
                     className="rounded-sm border border-line bg-ink px-2 py-1 text-xs text-slate-300"
-                    value={user.orgRole}
+                    value={user.givenRole ?? user.orgRole}
                     disabled={change.isPending}
                     onChange={(event) =>
                       change.mutate({

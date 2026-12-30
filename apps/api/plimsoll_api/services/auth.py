@@ -42,7 +42,10 @@ async def authenticate(
 
     await bind_session_to_org(session, row.organization_id)
 
-    access = issue_access_token(row.id, row.organization_id, row.org_role)
+    # Only now: a group's role is behind the organisation's policy.
+    profile = await user_repo.get_profile(session, row.id)
+    assert profile is not None
+    access = issue_access_token(row.id, row.organization_id, profile.org_role)
     refresh = await issue_family(session, row.id, row.organization_id)
     await audit.record_for_user(
         session,
