@@ -7,6 +7,8 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.repositories import organizations
+
 
 async def insert_family(
     session: AsyncSession,
@@ -15,12 +17,13 @@ async def insert_family(
     user_id: uuid.UUID,
     token_hash: str,
     expires_at: datetime,
+    by_sign_on: bool,
 ) -> None:
     await session.execute(
         sa.text(
             "INSERT INTO refresh_token_families "
-            "(id, organization_id, user_id, current_hash, expires_at) "
-            "VALUES (:id, :org, :user, :hash, :expires)"
+            "(id, organization_id, user_id, current_hash, expires_at, by_sign_on) "
+            "VALUES (:id, :org, :user, :hash, :expires, :by_sign_on)"
         ),
         {
             "id": family_id,
@@ -28,6 +31,7 @@ async def insert_family(
             "user": user_id,
             "hash": token_hash,
             "expires": expires_at,
+            "by_sign_on": by_sign_on,
         },
     )
 
@@ -53,6 +57,26 @@ async def find_family(session: AsyncSession, family_id: uuid.UUID) -> sa.Row[Any
             {"id": family_id},
         )
     ).first()
+
+
+async def confirmed_until(session: AsyncSession, family_id: uuid.UUID) -> sa.Row[Any]:
+    """Until when the provider's word for this session is good, or null for one that began
+    with a password. Somebody without a password can only have come from there. And where to
+    get it again, if there still is a provider."""
+    return (
+        await session.execute(
+            sa.text(
+                "SELECT CASE WHEN f.by_sign_on OR u.password_hash IS NULL "
+                "  THEN f.created_at + make_interval(hours => :hours) END AS until, "
+                "  (SELECT o.slug FROM organizations o JOIN identity_providers i "
+                "     ON i.organization_id = o.id AND i.enabled "
+                "   WHERE o.id = f.organization_id) AS slug "
+                "FROM refresh_token_families f JOIN users u ON u.id = f.user_id "
+                "WHERE f.id = :id"
+            ),
+            {"id": family_id, "hours": await organizations.sign_in_hours(session)},
+        )
+    ).one()
 
 
 async def replace_hash(session: AsyncSession, family_id: uuid.UUID, token_hash: str) -> None:

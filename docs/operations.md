@@ -321,8 +321,14 @@ last hour, your own groups are there to pick from. For an id, give a name to sho
 
 A group counts from each person's next sign-in, and the page says how many came by it. The
 highest role that somebody has counts, and 30 days after their last sign-in one from a group
-ends. **Whoever left a group keeps the role until they sign in again**, which can take 14 days.
-*Deactivate* acts at once.
+ends. **Whoever left a group keeps the role until they sign in again.** *Deactivate* acts at
+once.
+
+**After 12 hours the provider is asked again** who somebody is, as soon as any group has a role,
+the administrators' group too. Under *Single sign-on* you can choose from 1 hour to 14 days. It
+counts for sessions that are open as well, and not for a sign-in with a password. At most
+providers it is one click, and leads back to the page where somebody was. Without a group that
+has a role it is 14 days.
 
 For a script, `/api/v1/organization-groups` and `/api/v1/projects/{id}/groups` do the same.
 

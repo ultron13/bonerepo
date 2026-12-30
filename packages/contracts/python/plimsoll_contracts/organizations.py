@@ -53,3 +53,6 @@ class OrganizationSettings(BaseModel):
     # What somebody is who signs in, and whom neither a person nor a group gave a role. A
     # guest sees no open project. Left out, it stays as it is.
     sign_in_role: Literal["VIEWER", "GUEST"] | None = Field(default=None, alias="signInRole")
+    # After how many hours whoever came by single sign-on has to do so again. Left out, or
+    # what it is already, it stays as it is: 12 once a group has a role, and else 336.
+    sign_in_hours: int | None = Field(default=None, ge=1, le=336, alias="signInHours")

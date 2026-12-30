@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Cookie, Request, Response
 
@@ -21,7 +22,13 @@ from plimsoll_api.security.throttle import (
 from plimsoll_api.security.tokens import issue_access_token
 from plimsoll_api.services import audit, own_groups, security_events
 from plimsoll_api.services.auth import AuthenticationFailed, authenticate
-from plimsoll_api.services.refresh import RefreshRejected, organization_for, revoke, rotate
+from plimsoll_api.services.refresh import (
+    ConfirmAgain,
+    RefreshRejected,
+    organization_for,
+    revoke,
+    rotate,
+)
 from plimsoll_contracts.auth import LoginRequest, MeResponse, TokenResponse
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.groups import OwnGroups
@@ -99,7 +106,7 @@ async def refresh_tokens(
     profile = None
     async with session_for_org(org_id, EVERYTHING) as session:
         try:
-            new_token, user_id, rotated_org = await rotate(session, plimsoll_refresh)
+            new_token, user_id, rotated_org, until = await rotate(session, plimsoll_refresh)
         except RefreshRejected as exc:
             rejected = exc
             if exc.replayed:
@@ -117,6 +124,11 @@ async def refresh_tokens(
                 )
         else:
             profile = await user_repo.get_profile(session, user_id)
+    if isinstance(rejected, ConfirmAgain):
+        # Only whoever holds the session is told, so this says nothing of who uses what.
+        raise PlimsollError(
+            ErrorCode.UNAUTHENTICATED, str(rejected), details={"signInAgain": rejected.slug}
+        ) from rejected
     if rejected is not None:
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(rejected)) from rejected
 
@@ -133,8 +145,12 @@ async def refresh_tokens(
         _set_refresh_cookie(response, new_token)
     settings = get_settings()
     return TokenResponse(
-        access_token=issue_access_token(user_id, rotated_org, profile.org_role),
-        expires_in=settings.access_token_ttl_seconds,
+        access_token=issue_access_token(user_id, rotated_org, profile.org_role, until=until),
+        expires_in=settings.access_token_ttl_seconds
+        if until is None
+        else min(
+            settings.access_token_ttl_seconds, int((until - datetime.now(UTC)).total_seconds())
+        ),
     )
 
 

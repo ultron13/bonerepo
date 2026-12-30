@@ -16,11 +16,16 @@ version may change an interface.
   [How it works](docs/operations.md#single-sign-on).
 - **People** says where a role comes from and when it was last confirmed, and *Not chosen* takes
   back one that was given by hand.
+- When a session ends, the page says so and stays, and what you typed can be kept.
 - Before single sign-on is turned off, the page says who could no longer sign in.
 - Somebody who signs in and whom nobody gave a role can be a guest and not a viewer.
 
 ### Changed
 
+- **After 12 hours, single sign-on asks your provider again** who somebody is, and not after 14
+  days. It begins as soon as any group has a role here. **With an administrators' group, that is
+  when you upgrade.** At most providers it is one click, and leads back to the page where you
+  were. An administrator can choose from 1 hour to 14 days. Passwords are not concerned.
 - **A role that you give under *People* stays.** Until now each single sign-on made everybody a
   viewer again who was not in the administrators' group. Administrators still come from that
   group alone, when one is set. **Look at who has which role before you upgrade:** what you gave

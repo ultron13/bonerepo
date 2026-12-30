@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { apiBase, readToken, refreshSession } from "./api";
+import { apiBase, onSession, readToken, refreshSession } from "./api";
 import type { LiveEvent, MetricEvent, RunStatus } from "./types";
 
 export interface LiveWindow {
@@ -32,6 +32,7 @@ export function useLiveRun(runId: string, active: boolean) {
     if (!active) return;
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let waiting: (() => void) | undefined;
 
     const open = () => {
       const connection = new WebSocket(`${apiBase().replace(/^http/, "ws")}/ws/runs/${runId}`);
@@ -46,7 +47,16 @@ export function useLiveRun(runId: string, active: boolean) {
         if (closed || event.code === 1000 || event.code === 4404) return;
         retry = setTimeout(() => {
           if (event.code !== 4401) return open();
-          void refreshSession().then((alive) => alive && !closed && open());
+          void refreshSession().then((alive) => {
+            if (closed) return;
+            if (alive) return open();
+            // Until somebody has signed in again, in this tab or beside it.
+            waiting = onSession(() => {
+              if (!readToken()) return;
+              waiting?.();
+              open();
+            });
+          });
         }, 2_000);
       };
       connection.onmessage = receive;
@@ -77,6 +87,7 @@ export function useLiveRun(runId: string, active: boolean) {
     return () => {
       closed = true;
       clearTimeout(retry);
+      waiting?.();
       socket.current?.close();
     };
   }, [runId, active]);

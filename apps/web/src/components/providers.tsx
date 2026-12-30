@@ -2,9 +2,11 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import { readToken, refreshSession } from "@/lib/api";
+import { SignInAgain } from "@/components/sign-in-again";
+import { endedAt, onSession, readToken, refreshSession } from "@/lib/api";
+import { rememberPlace } from "@/lib/place";
 
 /**
  * Finds out who is here before anything asks the API for anything.
@@ -19,6 +21,9 @@ function Session({ children }: { children: ReactNode }) {
   // The page an identity provider returns to does its own trade.
   const signingIn = path.startsWith("/sign-in");
   const [known, setKnown] = useState(false);
+  // Whether a page was shown, which is then left as it is when the session ends.
+  const [shown, setShown] = useState(false);
+  const ended = useSyncExternalStore(onSession, endedAt, () => null);
 
   useEffect(() => {
     if (signingIn || known) return;
@@ -27,7 +32,11 @@ function Session({ children }: { children: ReactNode }) {
       .catch(() => false)
       .then((alive) => {
         if (left) return;
-        if (!alive && path !== "/") router.replace("/");
+        if (!alive && !endedAt() && path !== "/") {
+          rememberPlace();
+          router.replace("/");
+        }
+        setShown(alive || !endedAt());
         setKnown(true);
       });
     return () => {
@@ -35,7 +44,14 @@ function Session({ children }: { children: ReactNode }) {
     };
   }, [known, path, router, signingIn]);
 
-  return known || signingIn ? children : null;
+  if (signingIn) return children;
+  if (!known) return null;
+  return (
+    <>
+      {shown || !ended ? children : null}
+      {ended ? <SignInAgain slug={ended} over={shown} /> : null}
+    </>
+  );
 }
 
 export function Providers({ children }: { children: ReactNode }) {

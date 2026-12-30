@@ -129,6 +129,53 @@ test("an administrator turns on single sign-on and somebody signs in with it", a
     await expect(guestPage.getByText(/still sees it.*Payments \(1 person\)/)).toBeVisible();
     await guestPage.getByRole("button", { name: "Leave it open" }).click();
 
+    // The session ends while something is typed. It is said on the page, which stays.
+    const slug = new URL(startUrl).pathname.split("/").at(-2);
+    const ends = async () => {
+      await guestPage.route("**/api/v1/**", (route) =>
+        route.fulfill({
+          status: 401,
+          headers: {
+            "access-control-allow-origin": new URL(address).origin,
+            "access-control-allow-credentials": "true",
+            "access-control-allow-headers": "authorization,content-type",
+            "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE",
+          },
+          json: {
+            error: {
+              code: "UNAUTHENTICATED",
+              message: "ended",
+              requestId: "x",
+              details: route.request().url().endsWith("/refresh") ? { signInAgain: slug } : {},
+            },
+          },
+        }),
+      );
+      await guestPage.getByRole("button", { name: "Close to everybody but members" }).click();
+      await expect(guestPage.getByText("Your sign-in has ended.")).toBeVisible();
+      await guestPage.unroute("**/api/v1/**");
+    };
+    await guestPage.getByRole("textbox", { name: "Name to show" }).fill("Not saved yet");
+    await ends();
+    // Beside it, in a new tab, and what was typed is still there.
+    const [beside] = await Promise.all([
+      guest.waitForEvent("page"),
+      guestPage.getByRole("link", { name: "Use a new tab" }).click(),
+    ]);
+    await expect(beside.getByRole("heading", { name: "Runs" })).toBeVisible();
+    await beside.close();
+    await guestPage.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(guestPage.getByText("Your sign-in has ended.")).toHaveCount(0);
+    await expect(guestPage.getByRole("textbox", { name: "Name to show" })).toHaveValue(
+      "Not saved yet",
+    );
+    // Or in the same tab, which leads back to the page.
+    await guestPage.getByRole("button", { name: "Leave it open" }).click();
+    await ends();
+    await guestPage.getByRole("button", { name: "Sign in again" }).click();
+    await expect(guestPage.getByRole("heading", { name: `Team ${suffix}` })).toBeVisible();
+    expect(guestPage.url()).toBe(address);
+
     // Where a role comes from, and the way back from one that was chosen here.
     await page.getByRole("link", { name: "← Runs" }).click();
     await page.getByRole("link", { name: "People" }).click();

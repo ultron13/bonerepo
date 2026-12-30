@@ -1,7 +1,7 @@
 # 9. Roles from groups
 
-> **Accepted, and the first three steps are built.** [ADR-0015](../adr/0015-roles-from-groups.md)
-> has the decision, and [four steps](#the-order-of-the-work) lead there.
+> **Accepted and built.** [ADR-0015](../adr/0015-roles-from-groups.md) has the decision. It is
+> released with the version after 0.1.11.
 
 ## What it is for
 
@@ -99,15 +99,21 @@ be what somebody typed in their profile.
 | A role in a project is taken from a group here | at once |
 | A role in the organisation is taken from a group here | 15 minutes at most, like every change to one: it is in the access token |
 | Somebody is deactivated here | at once for what is new; 15 minutes at most for a page they have open |
-| Somebody leaves a group at the provider | their next sign-in: 12 hours at most, today 14 days |
+| Somebody leaves a group at the provider | their next sign-in: 12 hours at most, or what was chosen |
 | Somebody never signs in again | 30 days, for the schedules that run as them |
 
 - The 12 hours begin when the first group is given a role. An organisation without any keeps
-  its fourteen days, so an upgrade changes nothing.
+  its fourteen days. One that has an administrators' group has a group with a role, so for it
+  they begin with the upgrade.
+- When a session ends is worked out each time it is carried on, from when it began. A change to
+  how long counts for sessions that are open, and nobody has to be signed out for it.
+- An access token does not outlive its session: twelve hours, and not twelve and a quarter.
 - They count for a session that began at the provider. Whoever has a password as well can
-  sign in with that, which confirms no group.
-- When a session ends, the page says so, and leads through the provider and back to where
-  somebody was.
+  sign in with that, which confirms no group. For somebody without one, every session began at
+  the provider, also those from before the upgrade.
+- When a session ends, the page says so and stays. *Sign in again* leads through the provider and
+  back to the same page. In a new tab, what was typed and not saved is kept as well. Where
+  somebody was stays in their browser, and is not told to the provider.
 - A schedule that stops says why, and somebody who may can turn it on in their own name.
 - An API key belongs to the organisation and to nobody's groups. It lasts until it is revoked
   or expires, as now. The audit log says who made each.
@@ -140,7 +146,7 @@ sign-in, which roles somebody gained and lost. Not which groups they are in.
 - **Project, "Who can see it"**: below the people, the groups with their role, and how many
   signed in from each. A person who came by a group says so, and has no *Remove*.
 - **Single sign-on**: the groups with a role in the organisation, what everybody else gets, how
-  long a sign-in lasts (with step 4), and the groups of one's own last sign-in. These are on a
+  long a sign-in lasts, and the groups of one's own last sign-in. These are on a
   project's page as well.
 - **People**: where a role comes from, and when it was last confirmed. *Not chosen* takes back a
   role that was given by hand. Without it, one tap would outrank the groups for ever.
@@ -201,7 +207,7 @@ Each is a pull request of its own.
 2. **Groups in the database.** Built. The two tables, the rule, the views, what a sign-in
    keeps, and the routes that give a group a role.
 3. **The pages**, and closing a project with its groups. Built.
-4. **How long a sign-in lasts**, and the way back to where somebody was.
+4. **How long a sign-in lasts**, and the way back to where somebody was. Built.
 
 The second to the fourth are in one release. A role that is lost only after fourteen days
 would promise what it does not keep.
@@ -217,7 +223,7 @@ would promise what it does not keep.
 - [x] A token in the shape that Entra ID sends signs somebody in, and one whose address is not
   verified does not
 - [x] Nobody of one organisation comes in by the group of another
-- [ ] After the hours that were chosen, a session has to go through the provider
+- [x] After the hours that were chosen, a session has to go through the provider
 - [x] 31 days after the last sign-in, a schedule stops and says why
 - [x] A database of 0.1.11 upgraded: everybody reaches exactly what they reached before
 - [x] The newest runs take under 50 ms, for anybody, with the data above

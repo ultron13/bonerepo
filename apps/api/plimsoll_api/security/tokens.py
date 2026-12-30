@@ -37,15 +37,19 @@ class AccessClaims:
     for_projects: bool = False
 
 
-def issue_access_token(user_id: uuid.UUID, org_id: uuid.UUID, role: str) -> str:
+def issue_access_token(
+    user_id: uuid.UUID, org_id: uuid.UUID, role: str, *, until: datetime | None = None
+) -> str:
+    """`until` is when the session ends, if that is before the token would."""
     settings = get_settings()
     now = datetime.now(UTC)
+    expires = now + timedelta(seconds=settings.access_token_ttl_seconds)
     payload = {
         "sub": str(user_id),
         "org": str(org_id),
         "role": role,
         "iat": now,
-        "exp": now + timedelta(seconds=settings.access_token_ttl_seconds),
+        "exp": expires if until is None else min(expires, until),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
 

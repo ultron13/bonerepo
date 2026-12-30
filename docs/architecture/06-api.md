@@ -92,7 +92,7 @@ GET /api/v1/runs?limit=50&cursor=eyJydW4iOi...
 ```http
 POST /auth/login
 POST /auth/logout
-POST /auth/refresh
+POST /auth/refresh         # 401 with details.signInAgain: the provider of that organisation has to be asked again
 GET  /auth/me
 GET  /auth/me/groups       # the groups in one's own last sign-in, for an hour
 ```
@@ -119,6 +119,7 @@ PUT    /projects/{id}/access                # {"access": "MEMBERS"} closes, "ORG
 GET    /organization-settings               # administrators
 PUT    /organization-settings               # {"newProjects": "MEMBERS"}: they begin closed
                                             # {"signInRole": "GUEST"}: no role given, no open project
+                                            # {"signInHours": 12}: 1 to 336, then the provider is asked again
 GET    /organization-groups                 # administrators: groups with a role in all of it
 POST   /organization-groups                 # {"group", "role", "name"}
 PATCH  /organization-groups/{groupRoleId}

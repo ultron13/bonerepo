@@ -59,6 +59,32 @@ async def sign_in_role(session: AsyncSession) -> str:
     return found or "VIEWER"
 
 
+async def sign_in_hours(session: AsyncSession) -> int:
+    """After how many hours a provider is asked again who somebody is. Until an administrator
+    says: twelve as soon as a group has a role, because leaving it counts only then, and
+    else the fourteen days that a session lasts."""
+    return int(
+        await session.scalar(
+            sa.text(
+                "SELECT COALESCE(CAST(settings ->> 'signInHours' AS int), "
+                "  CASE WHEN EXISTS (SELECT FROM group_roles) THEN 12 ELSE 336 END) "
+                "FROM organizations"
+            )
+        )
+        or 12
+    )
+
+
+async def set_sign_in_hours(session: AsyncSession, hours: int) -> None:
+    await session.execute(
+        sa.text(
+            "UPDATE organizations SET updated_at = now(), "
+            "  settings = settings || jsonb_build_object('signInHours', CAST(:hours AS int))"
+        ),
+        {"hours": hours},
+    )
+
+
 async def set_sign_in_role(session: AsyncSession, role: str) -> None:
     await session.execute(
         sa.text(

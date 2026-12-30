@@ -181,6 +181,8 @@ class RefreshTokenFamily(Base):
     current_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # It began at the identity provider, which has to confirm it again after some hours.
+    by_sign_on: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

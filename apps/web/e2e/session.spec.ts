@@ -49,6 +49,12 @@ test("signing out ends the session", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await page.goto("/projects");
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+
+  // And whoever signs in then is brought to where they wanted to go.
+  await page.getByRole("textbox", { name: "Email" }).fill(ADMIN.email);
+  await page.getByRole("textbox", { name: "Password" }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 });
 
 test("a target is permitted and withdrawn from the browser", async ({ page }) => {

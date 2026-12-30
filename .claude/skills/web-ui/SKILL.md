@@ -15,6 +15,7 @@ Next.js App Router, strict TypeScript, TanStack Query. Read the guide in `node_m
 - Show every state: loading, empty, error, and *partial*. A failed or degraded run must say why, on the page.
 - A list may have more pages. Follow `nextCursor`.
 - Dates arrive in UTC and are localised when rendered.
+- A session can end while somebody types. `src/components/sign-in-again.tsx` says so over the page and leaves it as it is, so do not navigate away on a 401 yourself. `src/lib/place.ts` remembers where to come back to.
 - A form that replaces something begins with what is there. Left empty, a field would take away what nobody meant to.
 - What cannot be taken back, or shuts somebody out, says whom it touches before it is done, by name, and asks the server for it at that moment: *Turn off* in `src/app/settings/sso/page.tsx`, closing a project in `src/components/members.tsx`.
 - An `Input` with a hint has the hint in its accessible name, so a browser test finds it by `/^Group Exactly/` and not by the exact label.
