@@ -1,6 +1,6 @@
 # 9. Roles from groups
 
-> **Accepted, and not built yet.** [ADR-0015](../adr/0015-roles-from-groups.md) has the
+> **Accepted, and the first step is built.** [ADR-0015](../adr/0015-roles-from-groups.md) has the
 > decision, and [four steps](#the-order-of-the-work) lead there.
 
 ## What it is for
@@ -75,18 +75,19 @@ So a group is compared exactly as it was sent, and can have a name beside its id
 sets this up is shown the groups of **their own** last sign-in, to copy from. They are kept for
 an hour and shown to nobody else.
 
-### Wrong today
+### What was wrong
 
-Tried against the code of 0.1.10 with tokens of these shapes:
+Tried against the code of 0.1.10 with tokens of these shapes. It is mended:
 
-| The provider sends | Today | Should be |
+| The provider sends | In 0.1.10 | Now |
 | --- | --- | --- |
 | A list of groups | Read | |
 | One group, as a word and not a list | No groups | One group |
 | A mark that the list was too long | No groups. **An administrator becomes a viewer** | What was known stays |
 | No `email_verified`, as Entra ID does | **Nobody can sign in** | Its own mark, `xms_edov`, is taken for it |
 
-These are mended first, whatever is decided about the rest.
+`xms_edov` is taken from Microsoft's own addresses only. At another provider the same word may
+be what somebody typed in their profile.
 
 ## How long somebody keeps a role
 
@@ -167,7 +168,7 @@ and from others who use them.
 
 Each is a pull request of its own.
 
-1. **Mend what is wrong today.** The three faults above. It can be released by itself.
+1. **Mend what was wrong.** Built. The three faults above. It can be released by itself.
 2. **Groups in the database.** The two tables, the rule, the view, and what a sign-in keeps.
 3. **The pages**, and closing a project with its groups.
 4. **How long a sign-in lasts**, and the way back to where somebody was.

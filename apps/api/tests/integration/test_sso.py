@@ -183,6 +183,40 @@ def test_losing_the_group_takes_administration_away_again(
         assert client.get("/api/v1/auth/me").json()["orgRole"] == "VIEWER"
 
 
+def _role(response: httpx.Response) -> str:
+    with httpx.Client(base_url=API_URL, timeout=30) as client:
+        client.headers["Authorization"] = f"Bearer {_token_from(response)}"
+        return str(client.get("/api/v1/auth/me").json()["orgRole"])
+
+
+def test_the_only_group_can_come_as_a_word(configured: dict[str, str]) -> None:
+    email = f"word-{uuid.uuid4().hex[:8]}@{DOMAIN}"
+    said = {"plimsoll_groups": "plimsoll-admins", "plimsoll_groups_as": "word"}
+    assert _role(_sign_in(configured["startUrl"], plimsoll_email=email, **said)) == "ORG_ADMIN"
+
+
+def test_groups_that_were_left_out_change_nobody(
+    admin_client: httpx.Client, configured: dict[str, str]
+) -> None:
+    """Somebody in too many groups is not in none. It gives nothing either, and it is in
+    the audit log, because it goes on until the provider is told which to send."""
+    boss, new = (f"{who}-{uuid.uuid4().hex[:8]}@{DOMAIN}" for who in ("many", "new"))
+    _sign_in(configured["startUrl"], plimsoll_email=boss, plimsoll_groups="plimsoll-admins")
+    out = {"plimsoll_groups_as": "left-out"}
+    assert _role(_sign_in(configured["startUrl"], plimsoll_email=boss, **out)) == "ORG_ADMIN"
+    assert _role(_sign_in(configured["startUrl"], plimsoll_email=new, **out)) == "VIEWER"
+
+    said = admin_client.get("/api/v1/audit-logs", params={"action": "auth.sso_groups_left_out"})
+    people = {
+        user["email"]: user["id"] for user in admin_client.get("/api/v1/users").json()["items"]
+    }
+    assert {people[boss], people[new]} <= {item["entityId"] for item in said.json()["items"]}
+
+    # When the list comes again, it counts again.
+    back = _sign_in(configured["startUrl"], plimsoll_email=boss, plimsoll_groups="other")
+    assert _role(back) == "VIEWER"
+
+
 def test_a_guest_stays_one(admin_client: httpx.Client, configured: dict[str, str]) -> None:
     """Not being in the administrators' group makes somebody a viewer, who sees every open
     project. For a guest that would be more, given by nobody."""

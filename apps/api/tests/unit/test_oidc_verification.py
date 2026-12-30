@@ -179,10 +179,86 @@ def test_the_groups_claim_is_read_from_where_the_provider_puts_it() -> None:
     assert _verify(token, groups_claim="roles").groups == ["platform-admins"]
 
 
-def test_a_groups_claim_that_is_not_a_list_yields_no_groups() -> None:
-    """A provider sending a string where a list was expected must not end up
-    granting something by accident."""
-    assert _verify(_token(groups="plimsoll-admins")).groups == []
+def test_the_only_group_can_be_a_word() -> None:
+    """Some providers send one group as a word and two as a list. It is one group, whatever
+    is in its name, and never letter by letter."""
+    assert _verify(_token(groups="plimsoll-admins")).groups == ["plimsoll-admins"]
+    assert _verify(_token(groups="sales, plimsoll-admins")).groups == ["sales, plimsoll-admins"]
+
+
+@pytest.mark.parametrize("groups", [None, "", [], {"plimsoll-admins": True}, 7])
+def test_what_is_no_group_yields_none(groups: Any) -> None:
+    assert _verify(_token(groups=groups)).groups == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"_claim_names": {"groups": "src1"}, "_claim_sources": {"src1": {"endpoint": "x"}}},
+        {"hasgroups": True},
+    ],
+)
+def test_groups_that_were_left_out_are_not_none(said: dict[str, Any]) -> None:
+    """Entra ID sends no list at all for somebody in more than two hundred."""
+    assert _verify(_token(groups=None, **said)).groups is None
+
+
+def test_something_else_that_was_left_out_says_nothing_of_the_groups() -> None:
+    assert _verify(_token(groups=None, _claim_names={"photo": "src1"})).groups == []
+
+
+ENTRA = "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0"
+
+
+def _entra(issuer: str = ENTRA, **claims: Any) -> oidc.Identity:
+    claims = {"iss": issuer, "email_verified": None, **claims}
+    return oidc.verify(
+        _token(**claims),
+        keys=PyJWKSet.from_json(_jwks(_KEY)),
+        issuer=issuer,
+        client_id=CLIENT_ID,
+        nonce=NONCE,
+        groups_claim="groups",
+    )
+
+
+@pytest.mark.parametrize("said", [True, "true", "True", "1", 1])
+def test_entra_verifies_an_address_in_its_own_words(said: Any) -> None:
+    """It never sends `email_verified`, so nobody could sign in with it."""
+    assert _entra(xms_edov=said).email == "sam@example.com"
+
+
+@pytest.mark.parametrize("said", [False, "false", "0", 0, "", "yes", [True], {"true": 1}])
+def test_entra_saying_no_is_a_no(said: Any) -> None:
+    with pytest.raises(OidcError, match="has not verified") as refused:
+        _entra(xms_edov=said)
+    # The setting is there. It is the address that is wrong.
+    assert "optional claims" not in str(refused.value)
+
+
+def test_entra_saying_nothing_says_what_to_set() -> None:
+    with pytest.raises(OidcError, match="optional claims email and xms_edov"):
+        _entra()
+
+
+def test_an_address_that_is_not_verified_stays_so_whatever_else_is_said() -> None:
+    with pytest.raises(OidcError, match="has not verified"):
+        _entra(email_verified=False, xms_edov=True)
+
+
+@pytest.mark.parametrize(
+    "issuer",
+    [
+        ISSUER,
+        "https://login.microsoftonline.com.example.com/t/v2.0",
+        "https://example.com/login.microsoftonline.com/v2.0",
+        "http://login.microsoftonline.com/t/v2.0",
+    ],
+)
+def test_nobody_else_can_use_the_words_of_entra(issuer: str) -> None:
+    """At another provider the same claim may be what somebody typed in their profile."""
+    with pytest.raises(OidcError, match="has not verified"):
+        _entra(issuer, xms_edov=True)
 
 
 async def test_a_discovery_document_naming_a_different_issuer_is_refused(

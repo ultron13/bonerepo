@@ -14,6 +14,14 @@ version may change an interface.
 
 ### Fixed
 
+- **Signing in with Microsoft Entra ID.** Nobody could, because it never says that an address
+  is verified in the usual way. Its own mark is taken now.
+  [What to set there](docs/operations.md#single-sign-on).
+- **Somebody in more groups than the provider sends** was read as being in none, and an
+  administrator became a viewer. Their role stays as it was now, and it is in the audit log.
+- The only group of somebody was not read when the provider sent it as a word and not as a
+  list. **Look at who is in your administrators' group:** somebody who was passed over because
+  of this becomes an administrator at their next sign-in.
 - **The results of a run on a phone.** The tables were wider than the page, and their numbers
   nearly touched. A table now moves sideways in its own box, and the name of the transaction
   stays in view.
