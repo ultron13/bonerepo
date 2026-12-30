@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { refreshSession } from "@/lib/api";
+import { takePlace } from "@/lib/place";
 
 /**
  * Where an identity provider hands somebody back.
@@ -22,7 +23,7 @@ export default function CompleteSignIn() {
     refreshSession()
       .then((alive) => {
         if (!alive) throw new Error("The sign-in could not be completed.");
-        router.replace("/");
+        router.replace(takePlace() ?? "/");
       })
       .catch((cause) =>
         setProblem(

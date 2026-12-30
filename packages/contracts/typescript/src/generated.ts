@@ -2215,6 +2215,8 @@ export interface components {
             newProjects: "ORGANIZATION" | "MEMBERS";
             /** Signinrole */
             signInRole?: ("VIEWER" | "GUEST") | null;
+            /** Signinhours */
+            signInHours?: number | null;
         };
         /**
          * OwnGroups

@@ -233,7 +233,7 @@ async def callback(
                 entity_id=user_id,
                 address=client_address(request),
             )
-        refresh = await issue_family(session, user_id, org_id)
+        refresh = await issue_family(session, user_id, org_id, by_sign_on=True)
     await own_groups.keep(org_id, user_id, identity.groups)
 
     # No token in the URL. The refresh cookie set below is what the browser

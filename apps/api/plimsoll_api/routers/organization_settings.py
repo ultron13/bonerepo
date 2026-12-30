@@ -17,10 +17,11 @@ router = APIRouter(
 )
 
 
-async def _now(session: TenantSession) -> dict[str, str]:
+async def _now(session: TenantSession) -> dict[str, str | int]:
     return {
         "newProjects": await repo.new_projects(session),
         "signInRole": await repo.sign_in_role(session),
+        "signInHours": await repo.sign_in_hours(session),
     }
 
 
@@ -38,6 +39,8 @@ async def replace_settings(
         await repo.set_new_projects(session, body.new_projects)
     if body.sign_in_role is not None and before["signInRole"] != body.sign_in_role:
         await repo.set_sign_in_role(session, body.sign_in_role)
+    if body.sign_in_hours is not None and before["signInHours"] != body.sign_in_hours:
+        await repo.set_sign_in_hours(session, body.sign_in_hours)
     after = await _now(session)
     if after != before:
         await audit.record(

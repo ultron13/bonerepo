@@ -108,7 +108,7 @@ that lets humans and policy act *before* execution:
 | Users | JWT access token (short-lived) + rotating refresh token |
 | CI and automation | API keys, `plim_live_*` / `plim_test_*` |
 | Generator agents | Short-lived, run-scoped token, single run, expires with it |
-| Enterprise | OIDC (v0.3); SAML and LDAP (v1.0) |
+| Enterprise | OIDC, asked again after 12 hours or what was chosen; SAML and LDAP (v1.0) |
 
 **Roles** are in the organisation (administrator, performance engineer, tester, viewer, and
 guest, who holds nothing) and in a project (project administrator, engineer, tester, viewer).

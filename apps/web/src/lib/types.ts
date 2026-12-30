@@ -574,4 +574,6 @@ export interface OrganizationSettings {
   newProjects: Project["access"];
   /** What somebody is whom neither a person nor a group gave a role. */
   signInRole: "VIEWER" | "GUEST";
+  /** After how many hours whoever came by single sign-on has to do so again. */
+  signInHours: number;
 }

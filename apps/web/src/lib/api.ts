@@ -6,6 +6,8 @@
  * copy of a credential that belongs to the person holding the tab.
  */
 
+import { rememberPlace, takePlace } from "@/lib/place";
+
 // Empty means the host this page came from, which is right wherever one ingress
 // serves both. `make dev` serves them on two ports and bakes the other one in.
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -61,6 +63,33 @@ export function apiBase(): string {
   return BASE || (typeof window === "undefined" ? "" : window.location.origin);
 }
 
+/**
+ * The organisation whose provider has to say again who this is, once a session that began
+ * there is over. Not a reason to leave the page: what somebody typed is still on it.
+ */
+let ended: string | null = null;
+const listeners = new Set<() => void>();
+
+export function endedAt(): string | null {
+  return ended;
+}
+
+/** Called when a session ends that way, and when somebody has signed in again. */
+export function onSession(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function setEnded(slug: string | null): void {
+  if (slug === ended) return;
+  ended = slug;
+  listeners.forEach((listener) => listener());
+}
+
+export function signOnUrl(slug: string): string {
+  return `${apiBase()}/api/v1/auth/oidc/${encodeURIComponent(slug)}/start`;
+}
+
 let refreshing: Promise<boolean> | null = null;
 
 /**
@@ -78,9 +107,14 @@ export function refreshSession(): Promise<boolean> {
     });
     if (!response.ok) {
       accessToken = null;
+      const body = (await response.json().catch(() => null)) as {
+        error?: { details?: { signInAgain?: string } };
+      } | null;
+      setEnded(body?.error?.details?.signInAgain ?? null);
       return false;
     }
     accessToken = ((await response.json()) as { accessToken: string }).accessToken;
+    setEnded(null);
     return true;
   }).finally(() => {
     refreshing = null;
@@ -120,6 +154,9 @@ async function request<T>(
       ...(init.headers ?? {}),
     },
   });
+  const again = () => new ApiError(401, "UNAUTHENTICATED", "Sign in again to go on.");
+  // A page asks every few seconds. The answer changes when somebody signs in, not before.
+  if (ended && !signingIn) throw again();
   let response = await send(accessToken);
 
   if (response.status === 401 && !signingIn) {
@@ -128,7 +165,11 @@ async function request<T>(
     if (await refreshSession()) response = await send(accessToken);
     if (response.status === 401) {
       accessToken = null;
-      if (typeof window !== "undefined") window.location.href = "/";
+      if (ended) throw again();
+      if (typeof window !== "undefined") {
+        rememberPlace();
+        window.location.href = "/";
+      }
       throw new ApiError(401, "UNAUTHENTICATED", "The session has expired.");
     }
   }
@@ -226,6 +267,7 @@ export async function signOut(): Promise<void> {
     await request("/api/v1/auth/logout", { method: "POST" }, true);
   } finally {
     accessToken = null;
+    takePlace();
     window.location.href = "/";
   }
 }

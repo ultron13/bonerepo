@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Card, Empty, Status } from "@/components/ui";
-import { api, apiBase, readToken, signIn, signOut } from "@/lib/api";
+import { api, readToken, signIn, signOnUrl, signOut } from "@/lib/api";
+import { takePlace } from "@/lib/place";
 import { useProjects } from "@/lib/projects";
 import { TERMINAL, type Me, type Page, type Run } from "@/lib/types";
 
@@ -27,7 +28,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
           // A full navigation, not fetch: the provider answers with a redirect
           // to its own sign-in page, which is a place the browser has to go
           // rather than a response to read.
-          window.location.href = `${apiBase()}/api/v1/auth/oidc/${encodeURIComponent(slug)}/start`;
+          window.location.href = signOnUrl(slug);
         }}
       >
         <h1 className="text-xl font-semibold text-slate-100">Plimsoll</h1>
@@ -248,6 +249,9 @@ export default function Home() {
     return (
       <SignIn
         onDone={() => {
+          // Where they were when they had to sign in.
+          const place = takePlace();
+          if (place) return router.replace(place);
           setSignedIn(true);
           router.refresh();
         }}

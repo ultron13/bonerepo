@@ -183,17 +183,22 @@ function TurnOff() {
   );
 }
 
-function EverybodyElse() {
+function hours(count: number): string {
+  if (count % 24 !== 0 || count < 48) return count === 1 ? "1 hour" : `${count} hours`;
+  return `${count / 24} days`;
+}
+
+function SignIns() {
   const queries = useQueryClient();
   const settings = useQuery({
     queryKey: ["organization-settings"],
     queryFn: () => api.get<OrganizationSettings>("/api/v1/organization-settings"),
   });
   const save = useMutation({
-    mutationFn: (signInRole: string) =>
+    mutationFn: (change: { signInRole?: string; signInHours?: number }) =>
       api.put<OrganizationSettings>("/api/v1/organization-settings", {
         newProjects: settings.data?.newProjects,
-        signInRole,
+        ...change,
       }),
     onSuccess: (now) => {
       queries.setQueryData(["organization-settings"], now);
@@ -203,17 +208,31 @@ function EverybodyElse() {
   if (settings.isError) return <p className="text-sm text-fail">{settings.error.message}</p>;
   if (!settings.data) return null;
   return (
-    <div className="mb-6 border-b border-line pb-6">
+    <div className="mb-6 space-y-4 border-b border-line pb-6">
       <Select
         label="Without a role from a group or a person, somebody who signs in is a"
         value={settings.data.signInRole}
-        onChange={(value) => save.mutate(value)}
+        onChange={(value) => save.mutate({ signInRole: value })}
         options={[
           { value: "VIEWER", label: "Viewer — reads every open project" },
           { value: "GUEST", label: "Guest — sees only the projects they are let into" },
         ]}
       />
-      {save.isError ? <p className="mt-3 text-sm text-fail">{save.error.message}</p> : null}
+      <div>
+        <Select
+          label="Ask the provider again who somebody is after"
+          value={String(settings.data.signInHours)}
+          onChange={(value) => save.mutate({ signInHours: Number(value) })}
+          options={[...new Set([1, 4, 8, 12, 24, 168, 336, settings.data.signInHours])]
+            .sort((one, other) => one - other)
+            .map((count) => ({ value: String(count), label: hours(count) }))}
+        />
+        <p className="mt-1 text-xs text-muted">
+          Whoever left a group keeps its role for this long at most. It counts for whoever is signed
+          in now as well, and not for a sign-in with a password.
+        </p>
+      </div>
+      {save.isError ? <p className="text-sm text-fail">{save.error.message}</p> : null}
     </div>
   );
 }
@@ -294,7 +313,7 @@ export default function SsoPage() {
 
       {current || groups.data?.items.length ? (
         <Card title="Roles in the organisation">
-          <EverybodyElse />
+          <SignIns />
           <h3 className="mb-1 text-sm font-semibold text-slate-300">Groups</h3>
           <p className="mb-3 text-xs text-muted">
             Whoever is in a group has its role in every open project. For one project, give it a

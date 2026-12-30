@@ -62,10 +62,12 @@ async def test_rotation_returns_a_new_token(user: tuple[uuid.UUID, uuid.UUID]) -
     user_id, org_id = user
     async with session_for_org(org_id, EVERYTHING) as session:
         first = await issue_family(session, user_id, org_id)
-        second, returned_user, returned_org = await rotate(session, first)
+        second, returned_user, returned_org, until = await rotate(session, first)
     assert second != first
     assert returned_user == user_id
     assert returned_org == org_id
+    # Somebody without a password came from the provider.
+    assert until is not None
 
 
 async def test_reusing_a_consumed_token_revokes_the_family(
@@ -74,9 +76,9 @@ async def test_reusing_a_consumed_token_revokes_the_family(
     user_id, org_id = user
     async with session_for_org(org_id, EVERYTHING) as session:
         first = await issue_family(session, user_id, org_id)
-        middle, _, _ = await rotate(session, first)
+        middle, *_ = await rotate(session, first)
         assert middle is not None
-        second, _, _ = await rotate(session, middle)
+        second, *_ = await rotate(session, middle)
         assert second is not None
 
     async with session_for_org(org_id, EVERYTHING) as session:
@@ -108,7 +110,7 @@ async def test_a_rotated_token_can_be_rotated_again(
     async with session_for_org(org_id, EVERYTHING) as session:
         token = await issue_family(session, user_id, org_id)
         for _ in range(3):
-            rotated, _, _ = await rotate(session, token)
+            rotated, *_ = await rotate(session, token)
             assert rotated is not None
             token = rotated
     assert token
