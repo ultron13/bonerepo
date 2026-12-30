@@ -14,11 +14,13 @@ import uuid
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 _SELECT = (
     "SELECT id, email, name, org_role, given_role, group_names, status, created_at, "
-    "  (SELECT max(g.seen_at) FROM user_groups g WHERE g.user_id = people.id) AS groups_seen_at "
+    "  (SELECT max(g.seen_at) FROM user_groups g WHERE g.user_id = people.id) AS groups_seen_at, "
+    "  (SELECT max(i.other_at) FROM user_identities i WHERE i.user_id = people.id) AS other_at "
     "FROM people "
 )
 
@@ -115,3 +117,18 @@ async def revoke_all_refresh_tokens(session: AsyncSession, user_id: uuid.UUID) -
         ),
         {"id": user_id},
     )
+
+
+async def set_email(session: AsyncSession, user_id: uuid.UUID, email: str) -> bool:
+    """False if somebody has that address already, here or in another organisation."""
+    try:
+        async with session.begin_nested():
+            await session.execute(
+                sa.text(
+                    "UPDATE users SET email = lower(:email), updated_at = now() WHERE id = :id"
+                ),
+                {"id": user_id, "email": email},
+            )
+    except IntegrityError:
+        return False
+    return True

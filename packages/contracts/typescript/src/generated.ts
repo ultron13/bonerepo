@@ -410,6 +410,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{user_id}/same-person": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Same Person
+         * @description Whoever came with this address and another id at the provider is this person.
+         */
+        post: operations["same_person_api_v1_users__user_id__same_person_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/somebody-new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Somebody New
+         * @description The address is somebody else's now: this account ends, and lets go of it.
+         */
+        post: operations["somebody_new_api_v1_users__user_id__somebody_new_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks": {
         parameters: {
             query?: never;
@@ -3197,6 +3237,8 @@ export interface components {
             groups: string[];
             /** Groupsseenat */
             groupsSeenAt: string | null;
+            /** Otherat */
+            otherAt: string | null;
             /**
              * Status
              * @enum {string}
@@ -3250,6 +3292,8 @@ export interface components {
             groups: string[];
             /** Groupsseenat */
             groupsSeenAt: string | null;
+            /** Otherat */
+            otherAt: string | null;
             /**
              * Status
              * @enum {string}
@@ -4009,6 +4053,68 @@ export interface operations {
         };
     };
     reactivate_user_api_v1_users__user_id__reactivate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    same_person_api_v1_users__user_id__same_person_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    somebody_new_api_v1_users__user_id__somebody_new_post: {
         parameters: {
             query?: never;
             header?: never;

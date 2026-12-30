@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.errors import PlimsollError
-from plimsoll_api.repositories import organizations
+from plimsoll_api.repositories import organizations, user_identities
 from plimsoll_api.repositories import users_admin as repo
 from plimsoll_api.security.passwords import hash_password
 from plimsoll_contracts.errors import ErrorCode
@@ -114,3 +114,36 @@ async def reactivate(session: AsyncSession, user_id: uuid.UUID) -> sa.Row[Any]:
     if row is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such user in this organisation.")
     return row
+
+
+async def same_person(session: AsyncSession, user_id: uuid.UUID) -> sa.Row[Any]:
+    """Whoever came with their address and another id at the provider is them, made anew
+    there. That id counts from now on, and the one before no longer does."""
+    if await repo.get(session, user_id) is None:
+        raise PlimsollError(ErrorCode.NOT_FOUND, "No such user in this organisation.")
+    try:
+        taken = await user_identities.take_other(session, user_id)
+    except IntegrityError as exc:
+        raise PlimsollError(
+            ErrorCode.CONFLICT, "Whoever came has an account of their own by now."
+        ) from exc
+    if not taken:
+        raise PlimsollError(ErrorCode.CONFLICT, "Nobody else came with this person's address.")
+    row = await repo.get(session, user_id)
+    assert row is not None
+    return row
+
+
+async def somebody_new(session: AsyncSession, user_id: uuid.UUID) -> sa.Row[Any]:
+    """The address is somebody else's now. This account ends and lets go of it, and whoever
+    has it gets one of their own when they next sign in."""
+    row = await deactivate(session, user_id)
+    await user_identities.drop_other(session, user_id)
+    local, _, domain = str(row.email).rpartition("@")
+    # Not one that can be written to. What it was stays readable, for the audit log's sake.
+    freed = f"former-{user_id.hex[:8]}-{local}"[:200] + f"@{domain}"
+    if not await repo.set_email(session, user_id, freed):
+        raise PlimsollError(ErrorCode.CONFLICT, "This was done for this person before.")
+    released = await repo.get(session, user_id)
+    assert released is not None
+    return released

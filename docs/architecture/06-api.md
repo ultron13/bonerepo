@@ -124,6 +124,8 @@ GET    /organization-groups                 # administrators: groups with a role
 POST   /organization-groups                 # {"group", "role", "name"}
 PATCH  /organization-groups/{groupRoleId}
 DELETE /organization-groups/{groupRoleId}
+POST   /users/{id}/same-person              # whoever came with this address is them, made anew at the provider
+POST   /users/{id}/somebody-new             # it is not: deactivate this account and free its address
 GET    /identity-provider/turning-off       # whom it would shut out to turn single sign-on off
 ```
 

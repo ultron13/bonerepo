@@ -400,6 +400,7 @@ def test_every_table_is_under_the_rule_or_says_why_not() -> None:
         "refresh_token_history",
         "target_policies",
         "user_groups",
+        "user_identities",
         "users",
         "alembic_version",
     }

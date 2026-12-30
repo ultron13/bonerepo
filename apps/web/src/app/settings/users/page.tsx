@@ -13,6 +13,61 @@ import type { OrganizationSettings, OrgRole, Page as Paged, User, UserInvited } 
 
 const MONTH = 30 * 24 * 3600 * 1000;
 
+/** Somebody came with this address, and is another person by what the provider says. Only an
+ * administrator can know: an account made anew there looks the same as somebody new. */
+function Another({
+  user,
+  busy,
+  onDecide,
+}: {
+  user: User;
+  busy: boolean;
+  onDecide: (what: "same-person" | "somebody-new") => void;
+}) {
+  if (!user.otherAt) return null;
+  const on = new Date(user.otherAt).toLocaleDateString(undefined, { dateStyle: "medium" });
+  const button =
+    "rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50";
+  return (
+    <div className="w-full space-y-2 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-slate-200">
+      <p>
+        On {on} somebody tried to sign in with this address, and your identity provider says it is
+        another account than before. Who is it?
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <button
+          className={button}
+          disabled={busy}
+          onClick={() => {
+            if (
+              window.confirm(
+                `Whoever has ${user.email} at your provider now gets this account, with everything ${user.name} may do. Is it ${user.name}?`,
+              )
+            )
+              onDecide("same-person");
+          }}
+        >
+          Still {user.name}
+        </button>
+        <button
+          className={button}
+          disabled={busy}
+          onClick={() => {
+            if (
+              window.confirm(
+                `Deactivate the account of ${user.name}? Whoever has ${user.email} now gets a new one when they next sign in.`,
+              )
+            )
+              onDecide("somebody-new");
+          }}
+        >
+          Somebody new
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Where somebody's role comes from, when nobody chose it here or a group gives more. */
 function From({ user }: { user: User }) {
   const [now] = useState(() => Date.now());
@@ -126,7 +181,18 @@ export default function UsersPage() {
     onSuccess: refresh,
   });
 
-  const problem = [invite.error, change.error, setActive.error].find(
+  const decide = useMutation({
+    mutationFn: ({ id, what }: { id: string; what: string }) =>
+      api.post<User>(`/api/v1/users/${id}/${what}`),
+    onSettled: refresh,
+  });
+
+  const problem = [
+    invite.error,
+    change.error,
+    setActive.error,
+    decide.error,
+  ].find(
     Boolean,
   ) as Error | undefined;
 
@@ -198,6 +264,11 @@ export default function UsersPage() {
                     {user.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
                   </button>
                 </div>
+                <Another
+                  user={user}
+                  busy={decide.isPending}
+                  onDecide={(what) => decide.mutate({ id: user.id, what })}
+                />
               </li>
             ))}
           </ul>

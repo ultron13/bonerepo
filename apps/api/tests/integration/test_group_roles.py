@@ -559,6 +559,7 @@ def alone() -> Iterator[tuple[uuid.UUID, uuid.UUID]]:
 
 class Provider:
     issuer = "https://login.example"
+    client_id = "plimsoll"
     allowed_domains = ("alone.example",)
 
 
@@ -567,7 +568,7 @@ async def _arrives(org: uuid.UUID, who: str, *groups: str) -> uuid.UUID:
         found = await oidc.sign_in(
             session,
             org_id=org,
-            identity=Identity("s", f"{who}-{org.hex[:8]}@alone.example", who, list(groups)),
+            identity=Identity(who, f"{who}-{org.hex[:8]}@alone.example", who, list(groups)),
             provider=Provider,
         )
     return found.user_id

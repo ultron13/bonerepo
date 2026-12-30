@@ -144,6 +144,21 @@ CREATE TABLE user_groups (
     PRIMARY KEY (user_id, group_name),
     FOREIGN KEY (organization_id, user_id) REFERENCES users (organization_id, id) ON DELETE CASCADE
 );
+
+-- Whom a provider means by an id of its own. An address can be given to somebody new.
+CREATE TABLE user_identities (
+    organization_id  UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id          UUID NOT NULL,
+    issuer           VARCHAR(512) NOT NULL,
+    subject          VARCHAR(512) NOT NULL,     -- `sub` in the token
+    client_id        VARCHAR(512) NOT NULL,     -- some providers have another `sub` for each application
+    other_subject    VARCHAR(512),              -- who came with this person's address, until somebody says who it is
+    other_at         TIMESTAMPTZ,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, issuer, subject),
+    UNIQUE (user_id, issuer),
+    FOREIGN KEY (organization_id, user_id) REFERENCES users (organization_id, id) ON DELETE CASCADE
+);
 ```
 
 `users.org_role` and `project_members` hold what was **given by hand**. What somebody holds is

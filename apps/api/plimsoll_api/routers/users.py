@@ -34,6 +34,7 @@ def _response(row: Any) -> User:
         given_role=row.given_role,
         groups=row.group_names,
         groups_seen_at=row.groups_seen_at,
+        other_at=row.other_at,
         status=row.status,
         created_at=row.created_at,
     )
@@ -106,6 +107,38 @@ async def reactivate_user(
         session,
         principal=principal,
         action="user.reactivated",
+        entity_type="user",
+        entity_id=user_id,
+    )
+    return _response(row)
+
+
+@router.post("/{user_id}/same-person", response_model=User)
+async def same_person(
+    user_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
+) -> User:
+    """Whoever came with this address and another id at the provider is this person."""
+    row = await service.same_person(session, user_id)
+    await audit.record(
+        session,
+        principal=principal,
+        action="user.same_person",
+        entity_type="user",
+        entity_id=user_id,
+    )
+    return _response(row)
+
+
+@router.post("/{user_id}/somebody-new", response_model=User)
+async def somebody_new(
+    user_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
+) -> User:
+    """The address is somebody else's now: this account ends, and lets go of it."""
+    row = await service.somebody_new(session, user_id)
+    await audit.record(
+        session,
+        principal=principal,
+        action="user.address_released",
         entity_type="user",
         entity_id=user_id,
     )
