@@ -5,7 +5,10 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.11 (2026-12-30)
+
+**Upgrade if you sign in through an identity provider**, and first look at who is in your
+administrators' group there. The database does not change.
 
 ### Changed
 
