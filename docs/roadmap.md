@@ -139,7 +139,7 @@ Nothing is left here before v0.3.
 - [x] **Project roles.** Somebody without a membership gets "not found" for
   another project's tests, runs and files.
   [How it works](architecture/08-project-access.md). Roles from groups in single sign-on are
-  [being built](architecture/09-roles-from-groups.md): the database has them, the pages are left
+  [being built](architecture/09-roles-from-groups.md): how long a sign-in lasts is left
 - **User-hours.** A ceiling for a month, for the organisation and for a project
 - **Sign-off.** Accepting a result needs a permission and a reason, cannot be edited
   afterwards, and is printed on the report

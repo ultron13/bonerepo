@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.errors import PlimsollError
+from plimsoll_api.repositories import organizations
 from plimsoll_api.repositories import users_admin as repo
 from plimsoll_api.security.passwords import hash_password
 from plimsoll_contracts.errors import ErrorCode
@@ -56,8 +57,11 @@ async def invite(
     return row, password
 
 
-async def change_role(session: AsyncSession, user_id: uuid.UUID, org_role: str) -> sa.Row[Any]:
+async def change_role(
+    session: AsyncSession, user_id: uuid.UUID, org_role: str | None
+) -> sa.Row[Any]:
     """What a person gives by hand. A group of theirs may give more, and the highest counts.
+    With none, nobody gave them anything: they are what everybody is who signs in.
 
     Demoting the last administrator is refused for the same reason deactivating them is:
     it would leave the organisation unadministrable."""
@@ -66,7 +70,12 @@ async def change_role(session: AsyncSession, user_id: uuid.UUID, org_role: str) 
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such user in this organisation.")
     # What is refused is taken back with it.
     async with session.begin_nested():
-        row = await repo.set_role(session, user_id, org_role)
+        row = await repo.set_role(
+            session,
+            user_id,
+            org_role or await organizations.sign_in_role(session),
+            by_hand=org_role is not None,
+        )
         assert row is not None  # The row was read a moment ago inside this transaction.
         if (
             current.org_role == "ORG_ADMIN"

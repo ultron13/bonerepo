@@ -23,7 +23,9 @@ class UserInvite(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    org_role: OrgRole = Field(alias="orgRole")
+    # Null takes back what was given by hand: then their groups decide, or what everybody
+    # is who signs in.
+    org_role: OrgRole | None = Field(alias="orgRole")
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -39,6 +41,8 @@ class User(BaseModel):
     # Null for somebody who only signed in: nobody chose a role for them.
     given_role: OrgRole | None = Field(serialization_alias="givenRole")
     groups: list[str]
+    # When a sign-in last said which groups they are in. A role from one ends 30 days later.
+    groups_seen_at: datetime | None = Field(serialization_alias="groupsSeenAt")
     status: UserStatus
     created_at: datetime = Field(serialization_alias="createdAt")
 

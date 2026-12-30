@@ -20,7 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from plimsoll_api.db.reach import EVERYTHING, guest, person
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.repositories import groups as repo
-from plimsoll_api.repositories import users_admin
+from plimsoll_api.repositories import identity_providers, users_admin
 from plimsoll_api.security.oidc import Identity
 from plimsoll_api.services import oidc
 from tests.integration.conftest import API_URL
@@ -458,6 +458,95 @@ def test_a_group_of_another_provider_is_another_group(
     assert people.admin.get(f"{path}/groups").json()["items"][0]["group"] == group
 
 
+def test_how_many_are_in_a_group(
+    people: People,  # noqa: F811
+    project: str,
+    configured: dict[str, str],  # noqa: F811
+) -> None:
+    group, path = _new("team"), f"/api/v1/projects/{project}/groups"
+    role = _give(people.admin, path, group, "VIEWER")
+
+    def count() -> int:
+        [found] = people.admin.get(path).json()["items"]
+        return int(found["people"])
+
+    assert count() == 0
+    one, two = Somebody(configured["startUrl"]), Somebody(configured["startUrl"])
+    one.signs_in(group)
+    two.signs_in(group)
+    assert count() == 2
+    _last_seen(configured["org"], one.email, timedelta(days=31))
+    assert count() == 1
+    people.admin.post(f"/api/v1/users/{_id(people, two.email)}/deactivate")
+    assert count() == 0
+    assert people.admin.patch(f"{path}/{role}", json={"role": "TESTER"}).json()["people"] == 0
+
+
+def test_the_groups_of_a_sign_in_are_shown_to_its_own_person(
+    people: People,  # noqa: F811
+    configured: dict[str, str],  # noqa: F811
+) -> None:
+    path, group = "/api/v1/auth/me/groups", _new("team")
+    somebody = Somebody(configured["startUrl"])
+    # Every one of them, though none has a role here.
+    assert somebody.signs_in(group, "a").get(path).json() == {
+        "singleSignOn": True,
+        "groups": sorted(["a", group]),
+        "leftOut": False,
+    }
+    other = Somebody(configured["startUrl"]).signs_in("b")
+    assert group not in other.get(path).text
+    assert somebody.signs_in(plimsoll_groups_as="left-out").get(path).json() == {
+        "singleSignOn": True,
+        "groups": None,
+        "leftOut": True,
+    }
+    # Somebody with a password has none, and neither has a key.
+    mine = people.admin.get(path).json()
+    assert mine["groups"] is None and mine["leftOut"] is False
+    key = people.admin.post("/api/v1/api-keys", json={"name": "k", "scopes": ["test.read"]}).json()
+    answer = httpx.get(API_URL + path, headers={"Authorization": f"Bearer {key['secret']}"})
+    assert answer.status_code == 403
+    people.admin.delete(f"/api/v1/api-keys/{key['id']}")
+
+
+def test_a_role_by_hand_can_be_taken_back(
+    people: People,  # noqa: F811
+    org_groups: None,
+    configured: dict[str, str],  # noqa: F811
+) -> None:
+    group = _new("team")
+    _give(people.admin, ORG_GROUPS, group, "TESTER")
+    somebody = Somebody(configured["startUrl"])
+    somebody.signs_in(group)
+    path = f"/api/v1/users/{somebody.me['id']}"
+    chosen = people.admin.patch(path, json={"orgRole": "PERFORMANCE_ENGINEER"}).json()
+    assert (chosen["orgRole"], chosen["givenRole"]) == ("PERFORMANCE_ENGINEER",) * 2
+    back = people.admin.patch(path, json={"orgRole": None}).json()
+    assert (back["orgRole"], back["givenRole"]) == ("TESTER", None)
+    assert back["groupsSeenAt"] is not None
+    # Left out is a mistake and not the same as none.
+    assert people.admin.patch(path, json={}).status_code == 422
+
+
+def test_turning_it_off_says_whom_that_shuts_out(
+    people: People,  # noqa: F811
+    project: str,
+    configured: dict[str, str],  # noqa: F811
+) -> None:
+    path = "/api/v1/identity-provider/turning-off"
+    before = people.admin.get(path).json()
+    assert before["administratorLeft"] is True
+    group = _new("team")
+    _give(people.admin, f"/api/v1/projects/{project}/groups", group, "VIEWER")
+    somebody = Somebody(configured["startUrl"])
+    somebody.signs_in(group)
+    after = people.admin.get(path).json()
+    assert after["shutOut"] == before["shutOut"] + 1
+    assert after["rolesEnd"] == before["rolesEnd"] + 1
+    assert somebody.client.get(path).status_code == 403
+
+
 # In an organisation of its own, where nobody else is an administrator.
 
 
@@ -543,6 +632,20 @@ async def test_the_last_administrator_is_not_lowered_by_signing_in(
     await _arrives(org, "next", "admins")
     await _arrives(org, "boss")
     assert await _is(org, boss) == "VIEWER"
+
+
+async def test_an_administrator_without_a_password_is_not_left(
+    alone: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    org, by_hand = alone
+    await _group(org, "admins", "ORG_ADMIN")
+    await _arrives(org, "boss", "admins")
+    for left in (True, False):
+        async with session_for_org(org, EVERYTHING) as session:
+            said = await identity_providers.without_it(session, limit=50)
+        assert said.administrator_left is left
+        assert (said.shut_out_names, said.roles_end_names) == (["boss"], ["boss"])
+        await _run(org, "UPDATE users SET status = 'SUSPENDED' WHERE id = :id", id=by_hand)
 
 
 async def test_nobody_comes_in_by_a_group_of_another_organisation(

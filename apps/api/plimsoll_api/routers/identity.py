@@ -20,7 +20,7 @@ from plimsoll_api.security.secrets import get_key_provider
 from plimsoll_api.services import audit
 from plimsoll_api.services.groups import keep_an_administrator
 from plimsoll_contracts.errors import ErrorCode
-from plimsoll_contracts.identity import IdentityProvider, IdentityProviderInput
+from plimsoll_contracts.identity import IdentityProvider, IdentityProviderInput, TurningOff
 
 # Configuring who may sign in is the most consequential setting here, so it
 # takes the highest permission and is written to the audit trail either way.
@@ -125,6 +125,12 @@ async def current(principal: CurrentPrincipal, session: TenantSession) -> Identi
             ErrorCode.NOT_FOUND, "No identity provider is configured for this organisation."
         )
     return _response(row, await _slug_for(principal.organization_id))
+
+
+@router.get("/turning-off", response_model=TurningOff)
+async def turning_off(session: TenantSession) -> TurningOff:
+    """What removing it would do. Nothing changes here."""
+    return TurningOff.model_validate((await repo.without_it(session, limit=50))._asdict())
 
 
 @router.delete("", status_code=204)

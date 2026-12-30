@@ -7,35 +7,27 @@ import { useState } from "react";
 import { Form, Input, Select } from "@/components/form";
 import { Card, Empty, Status } from "@/components/ui";
 import { api } from "@/lib/api";
+import { byGroups } from "@/lib/names";
+import { ORG_ROLES, orgRole } from "@/lib/roles";
 import type { OrganizationSettings, OrgRole, Page as Paged, User, UserInvited } from "@/lib/types";
 
-const ROLES: { value: OrgRole; label: string; short: string }[] = [
-  {
-    value: "GUEST",
-    short: "Guest",
-    label: "Guest — sees only the projects they are added to",
-  },
-  {
-    value: "VIEWER",
-    short: "Viewer",
-    label: "Viewer — can read projects, scripts and results",
-  },
-  {
-    value: "TESTER",
-    short: "Tester",
-    label: "Tester — can also start runs, but not change what runs",
-  },
-  {
-    value: "PERFORMANCE_ENGINEER",
-    short: "Engineer",
-    label: "Engineer — can also author tests, scripts and thresholds",
-  },
-  {
-    value: "ORG_ADMIN",
-    short: "Administrator",
-    label: "Administrator — can also change settings, people and credentials",
-  },
-];
+const MONTH = 30 * 24 * 3600 * 1000;
+
+/** Where somebody's role comes from, when nobody chose it here or a group gives more. */
+function From({ user }: { user: User }) {
+  const [now] = useState(() => Date.now());
+  const seen = user.groupsSeenAt ? new Date(user.groupsSeenAt) : null;
+  const on = seen?.toLocaleDateString(undefined, { dateStyle: "medium" });
+  const what =
+    user.groups.length > 0
+      ? `${byGroups(orgRole(user.orgRole), user.groups)}. Confirmed ${on}`
+      : seen !== null && now - seen.getTime() > MONTH
+        ? `${orgRole(user.orgRole)}. What their groups gave has ended: last sign-in ${on}`
+        : user.givenRole === null
+          ? `${orgRole(user.orgRole)}, like everybody who signs in`
+          : null;
+  return what ? <p className="break-words text-xs text-muted">{what}</p> : null;
+}
 
 function Invited({
   user,
@@ -121,7 +113,7 @@ export default function UsersPage() {
   // organisation without an administrator, so the API's message is what gets
   // shown rather than a rule guessed at again here.
   const change = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: OrgRole }) =>
+    mutationFn: ({ id, role }: { id: string; role: OrgRole | null }) =>
       api.patch<User>(`/api/v1/users/${id}`, { orgRole: role }),
     onSuccess: refresh,
   });
@@ -162,34 +154,32 @@ export default function UsersPage() {
             {users.data.items.map((user) => (
               <li
                 key={user.id}
-                className="flex items-center justify-between gap-4 py-3"
+                className="flex flex-wrap items-center justify-between gap-3 py-3"
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm text-slate-200">{user.name}</p>
                   <p className="truncate font-mono text-xs text-muted">
                     {user.email}
                   </p>
-                  {user.groups.length > 0 ? (
-                    <p className="break-words text-xs text-muted">
-                      {ROLES.find((role) => role.value === user.orgRole)?.short}{" "}
-                      with the group {user.groups.join(", ")}
-                    </p>
-                  ) : null}
+                  <From user={user} />
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   <Status value={user.status} />
                   <select
+                    aria-label={`Role of ${user.name}`}
                     className="rounded-sm border border-line bg-ink px-2 py-1 text-xs text-slate-300"
-                    value={user.givenRole ?? user.orgRole}
+                    value={user.givenRole ?? ""}
                     disabled={change.isPending}
                     onChange={(event) =>
                       change.mutate({
                         id: user.id,
-                        role: event.target.value as OrgRole,
+                        role: (event.target.value || null) as OrgRole | null,
                       })
                     }
                   >
-                    {ROLES.map((role) => (
+                    {/* The way back from a role that was chosen here. */}
+                    <option value="">Not chosen</option>
+                    {ORG_ROLES.map((role) => (
                       <option key={role.value} value={role.value}>
                         {role.short}
                       </option>
@@ -237,7 +227,7 @@ export default function UsersPage() {
             label="Role"
             value={orgRole}
             onChange={setOrgRole}
-            options={ROLES.map((role) => ({
+            options={ORG_ROLES.map((role) => ({
               value: role.value,
               label: role.label,
             }))}

@@ -4,9 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Form, Input, Select } from "@/components/form";
+import { Groups, useGroups, useOwnGroups } from "@/components/groups";
 import { Card, Empty } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { AccessChange, Member, Page, Project, ProjectRole } from "@/lib/types";
+import { byGroups, people, some } from "@/lib/names";
+import type { AccessChange, GroupRole, Member, Page, Project, ProjectRole } from "@/lib/types";
 
 const ROLES: { value: ProjectRole; short: string; label: string }[] = [
   {
@@ -93,7 +95,7 @@ function People({ projectId }: { projectId: string }) {
                 <p className="break-all font-mono text-xs text-muted">{member.email}</p>
                 {member.groups.length > 0 ? (
                   <p className="break-words text-xs text-muted">
-                    {short(member.role)} with the group {member.groups.join(", ")}
+                    {byGroups(short(member.role), member.groups)}
                   </p>
                 ) : null}
               </div>
@@ -156,16 +158,8 @@ function People({ projectId }: { projectId: string }) {
   );
 }
 
-const SHOWN = 10;
-
-/** The first few, and how many more. Fifty names hide what stands below them. */
-function some(names: string[], all = names.length): string {
-  const more = all - Math.min(names.length, SHOWN);
-  return names.slice(0, SHOWN).join(", ") + (more > 0 ? ` and ${more} more` : "");
-}
-
 /** What closing does, before it is done. */
-function Closing({ said }: { said: AccessChange }) {
+function Closing({ said, groups }: { said: AccessChange; groups: GroupRole[] }) {
   const kinds = [...new Set(said.goesOn.map((item) => item.kind))];
   return (
     <div className="mb-4 space-y-3 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-slate-200">
@@ -175,6 +169,12 @@ function Closing({ said }: { said: AccessChange }) {
           : `${said.loses === 1 ? "1 person loses" : `${said.loses} people lose`} sight of this project` +
             (said.losesNames.length > 0 ? `: ${some(said.losesNames, said.loses)}.` : ".")}
       </p>
+      {groups.length > 0 ? (
+        <p className="break-words">
+          Whoever is in one of these groups still sees it, and so does anybody who joins one:{" "}
+          {groups.map((it) => `${it.name ?? it.group} (${people(it.people)})`).join(", ")}.
+        </p>
+      ) : null}
       {said.schedulesStop.length > 0 ? (
         <p>
           These schedules stop, because whoever they belong to can no longer run the test:{" "}
@@ -211,6 +211,7 @@ function Access({ projectId }: { projectId: string }) {
   const queries = useQueryClient();
   const [asked, setAsked] = useState(false);
   const path = `/api/v1/projects/${projectId}/access`;
+  const groups = useGroups(`/api/v1/projects/${projectId}/groups`);
   const access = useQuery({
     queryKey: ["access", projectId],
     queryFn: () => api.get<AccessChange>(path),
@@ -236,10 +237,12 @@ function Access({ projectId }: { projectId: string }) {
     <div className="mb-6 border-b border-line pb-6">
       <p role="status" className="mb-3 text-sm text-slate-200">
         {closed
-          ? "Closed: only its members and the organisation's administrators see it."
+          ? "Closed: only its members" +
+            (groups.data?.items.length ? ", the groups below" : "") +
+            " and the organisation's administrators see it."
           : "Open: everybody in the organisation sees it, except guests who are not members."}
       </p>
-      {asked && !closed ? <Closing said={access.data} /> : null}
+      {asked && !closed ? <Closing said={access.data} groups={groups.data?.items ?? []} /> : null}
       <div className="flex flex-wrap gap-3">
         {closed ? (
           <button
@@ -270,6 +273,7 @@ function Access({ projectId }: { projectId: string }) {
             className={button}
             onClick={() => {
               void access.refetch();
+              void groups.refetch();
               setAsked(true);
             }}
           >
@@ -286,11 +290,43 @@ function Access({ projectId }: { projectId: string }) {
   );
 }
 
+/** Not there for an organisation without single sign-on, whose people are in no groups. */
+function FromGroups({ projectId }: { projectId: string }) {
+  const queries = useQueryClient();
+  const path = `/api/v1/projects/${projectId}/groups`;
+  const groups = useGroups(path);
+  const own = useOwnGroups();
+  if (!own.data?.singleSignOn && !groups.data?.items.length) return null;
+  return (
+    <div className="mt-6 border-t border-line pt-6">
+      <h3 className="mb-1 text-sm font-semibold text-slate-300">Groups from single sign-on</h3>
+      <p className="mb-3 text-xs text-muted">
+        Whoever is in a group has its role here. Of several roles the highest counts.
+      </p>
+      <Groups
+        path={path}
+        roles={ROLES}
+        where="in this project"
+        onChanged={() =>
+          Promise.all(
+            [
+              ["members", projectId],
+              ["access", projectId],
+              ["project", projectId],
+            ].map((queryKey) => queries.invalidateQueries({ queryKey })),
+          )
+        }
+      />
+    </div>
+  );
+}
+
 export function Members({ projectId }: { projectId: string }) {
   return (
     <Card title="Who can see it">
       <Access projectId={projectId} />
       <People projectId={projectId} />
+      <FromGroups projectId={projectId} />
     </Card>
   );
 }

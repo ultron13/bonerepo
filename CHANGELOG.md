@@ -11,8 +11,12 @@ version may change an interface.
 
 - **A group of your identity provider can have a role**, in one project or in the organisation.
   Whoever is in it has that role when they sign in, and loses it when they leave the group and
-  sign in again. For now [through the API only](docs/operations.md#single-sign-on); the pages
-  follow before the release.
+  sign in again. A project's administrators do it on the project's page, and an administrator
+  for the whole organisation under *Single sign-on*.
+  [How it works](docs/operations.md#single-sign-on).
+- **People** says where a role comes from and when it was last confirmed, and *Not chosen* takes
+  back one that was given by hand.
+- Before single sign-on is turned off, the page says who could no longer sign in.
 - Somebody who signs in and whom nobody gave a role can be a guest and not a viewer.
 
 ### Changed
@@ -21,6 +25,11 @@ version may change an interface.
   viewer again who was not in the administrators' group. Administrators still come from that
   group alone, when one is set. **Look at who has which role before you upgrade:** what you gave
   since somebody's last sign-in now lasts.
+
+### Fixed
+
+- **Replacing the single sign-on settings took the administrators' group away** when its field was
+  left empty, and the form began empty. It begins with what is set now.
 
 ## 0.1.11 (2026-12-30)
 

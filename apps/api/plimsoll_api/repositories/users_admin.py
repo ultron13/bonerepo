@@ -17,7 +17,9 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 _SELECT = (
-    "SELECT id, email, name, org_role, given_role, group_names, status, created_at FROM people "
+    "SELECT id, email, name, org_role, given_role, group_names, status, created_at, "
+    "  (SELECT max(g.seen_at) FROM user_groups g WHERE g.user_id = people.id) AS groups_seen_at "
+    "FROM people "
 )
 
 

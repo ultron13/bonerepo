@@ -115,3 +115,28 @@ async def name_admin_group(session: AsyncSession) -> None:
             "  ORDER BY r.group_name = i.admin_group DESC NULLS LAST, r.created_at, r.id LIMIT 1)"
         )
     )
+
+
+async def without_it(session: AsyncSession, *, limit: int) -> sa.Row[Any]:
+    """Whom it would touch to have no provider any more: how many, and the first names."""
+    return (
+        await session.execute(
+            sa.text(
+                "WITH everybody AS ("
+                "  SELECT p.name, p.id, p.org_role, u.password_hash IS NULL AS shut_out, "
+                "    EXISTS (SELECT FROM user_groups g WHERE g.user_id = p.id "
+                "      AND g.seen_at > now() - interval '30 days') AS by_group "
+                "  FROM people p JOIN users u ON u.id = p.id WHERE p.status = 'ACTIVE') "
+                "SELECT count(*) FILTER (WHERE shut_out) AS shut_out, "
+                "  count(*) FILTER (WHERE by_group) AS roles_end, "
+                "  ARRAY(SELECT name FROM everybody WHERE shut_out "
+                "        ORDER BY name, id LIMIT :limit) AS shut_out_names, "
+                "  ARRAY(SELECT name FROM everybody WHERE by_group "
+                "        ORDER BY name, id LIMIT :limit) AS roles_end_names, "
+                "  COALESCE(bool_or(org_role = 'ORG_ADMIN' AND NOT shut_out), false) "
+                "    AS administrator_left "
+                "FROM everybody"
+            ),
+            {"limit": limit},
+        )
+    ).one()

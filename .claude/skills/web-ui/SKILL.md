@@ -15,6 +15,9 @@ Next.js App Router, strict TypeScript, TanStack Query. Read the guide in `node_m
 - Show every state: loading, empty, error, and *partial*. A failed or degraded run must say why, on the page.
 - A list may have more pages. Follow `nextCursor`.
 - Dates arrive in UTC and are localised when rendered.
+- A form that replaces something begins with what is there. Left empty, a field would take away what nobody meant to.
+- What cannot be taken back, or shuts somebody out, says whom it touches before it is done, by name, and asks the server for it at that moment: *Turn off* in `src/app/settings/sso/page.tsx`, closing a project in `src/components/members.tsx`.
+- An `Input` with a hint has the hint in its accessible name, so a browser test finds it by `/^Group Exactly/` and not by the exact label.
 - Controls have labels, focus is visible, and status is never colour alone.
 - Charts are drawn in `src/components/charts.tsx`, by hand: four small ones that share a moment, each with one scale. No second scale on a chart. Colours were checked for people who do not tell them all apart; add none without checking. Every figure is also in the table below them, and arrow keys do what the pointer does.
 - Colours are named in `@theme` in `src/app/globals.css`; there is no `tailwind.config`. What its base layer says is there because Tailwind 4 drops it, and `e2e/look.spec.ts` holds it.

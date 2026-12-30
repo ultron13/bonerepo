@@ -10,6 +10,7 @@ from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import AnonymousSession, CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.observability import AUTH_FAILURES
+from plimsoll_api.repositories import identity_providers
 from plimsoll_api.repositories import users as user_repo
 from plimsoll_api.security.throttle import (
     client_address,
@@ -18,11 +19,12 @@ from plimsoll_api.security.throttle import (
     refuse_if_throttled,
 )
 from plimsoll_api.security.tokens import issue_access_token
-from plimsoll_api.services import audit, security_events
+from plimsoll_api.services import audit, own_groups, security_events
 from plimsoll_api.services.auth import AuthenticationFailed, authenticate
 from plimsoll_api.services.refresh import RefreshRejected, organization_for, revoke, rotate
 from plimsoll_contracts.auth import LoginRequest, MeResponse, TokenResponse
 from plimsoll_contracts.errors import ErrorCode
+from plimsoll_contracts.groups import OwnGroups
 
 logger = logging.getLogger(__name__)
 
@@ -178,4 +180,18 @@ async def me(principal: CurrentPrincipal, session: TenantSession) -> MeResponse:
         name=profile.name,
         org_role=profile.org_role,
         organization_id=str(profile.organization_id),
+    )
+
+
+@router.get("/me/groups", response_model=OwnGroups)
+async def my_groups(principal: CurrentPrincipal, session: TenantSession) -> OwnGroups:
+    """How the provider writes the groups of whoever asks, and of nobody else."""
+    if principal.user_id is None:
+        raise PlimsollError(
+            ErrorCode.PERMISSION_DENIED, "This endpoint describes a user, not an API key."
+        )
+    provider = await identity_providers.get_for_org(session)
+    groups, left_out = await own_groups.of(principal.organization_id, principal.user_id)
+    return OwnGroups(
+        single_sign_on=provider is not None and provider.enabled, groups=groups, left_out=left_out
     )
