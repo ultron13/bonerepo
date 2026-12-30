@@ -471,6 +471,8 @@ export interface User {
   /** Null for somebody who only signed in: nobody chose a role for them. */
   givenRole: OrgRole | null;
   groups: string[];
+  /** When a sign-in last said which groups they are in. */
+  groupsSeenAt: string | null;
   status: "ACTIVE" | "SUSPENDED";
   createdAt: string;
 }
@@ -538,6 +540,34 @@ export interface ApiKey {
 export interface ApiKeyCreated extends ApiKey {
   /** Returned once, at creation. There is no endpoint that shows it again. */
   secret: string;
+}
+
+/** A group of the identity provider, and its role in a project or in the organisation. */
+export interface GroupRole {
+  id: string;
+  /** Exactly as the provider sends it. */
+  group: string;
+  name: string | null;
+  role: string;
+  /** Who is in it by a sign-in of the last thirty days. */
+  people: number;
+  createdAt: string;
+}
+
+export interface OwnGroups {
+  singleSignOn: boolean;
+  /** Null when there was no sign-in through the provider in the last hour. */
+  groups: string[] | null;
+  leftOut: boolean;
+}
+
+/** What it would do to turn single sign-on off. */
+export interface TurningOff {
+  shutOut: number;
+  shutOutNames: string[];
+  rolesEnd: number;
+  rolesEndNames: string[];
+  administratorLeft: boolean;
 }
 
 export interface OrganizationSettings {

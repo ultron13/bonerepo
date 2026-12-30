@@ -306,28 +306,28 @@ changes on it. Entra ID does that for somebody in more than 200 groups. Tell it 
 as below. Until then, take administration from such a person under *People*.
 
 **A role that you give under *People* stays** until somebody changes it. The one exception is
-an administrator, who comes from the group alone when one is set. Somebody whom nobody gave a
-role is a viewer. To make them guests, who see no open project until somebody lets them in:
+an administrator, who comes from the group alone when one is set. *Not chosen* takes your
+choice back, and then their groups decide.
 
-```bash
-curl -X PUT https://plimsoll.example.com/api/v1/organization-settings \
-  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -d '{"newProjects": "ORGANIZATION", "signInRole": "GUEST"}'
-```
+**Any other group can have a role too:**
 
-**Any other group can have a role too**, in one project or in the organisation. There is no page
-for it yet:
+- in the whole organisation, under *Single sign-on*, *Roles in the organisation*. There you also
+  choose what somebody is without a role: a viewer, or a guest, who sees no open project until
+  somebody lets them in;
+- in one project, on its page under *Who can see it*. The project's administrators do that.
 
-```bash
-curl -X POST https://plimsoll.example.com/api/v1/projects/$PROJECT/groups \
-  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -d '{"group": "payments-team", "role": "PERFORMANCE_ENGINEER"}'
-```
+Write the group exactly as your provider sends it. If you signed in through the provider in the
+last hour, your own groups are there to pick from. For an id, give a name to show beside it.
 
-`/api/v1/organization-groups` takes the same for the whole organisation. Write the group exactly
-as your provider sends it. It counts from each person's next sign-in, the highest role that
-somebody has counts, and 30 days after their last sign-in it ends. **Whoever left a group keeps
-the role until they sign in again**, which can take 14 days. *Deactivate* acts at once.
+A group counts from each person's next sign-in, and the page says how many came by it. The
+highest role that somebody has counts, and 30 days after their last sign-in one from a group
+ends. **Whoever left a group keeps the role until they sign in again**, which can take 14 days.
+*Deactivate* acts at once.
+
+For a script, `/api/v1/organization-groups` and `/api/v1/projects/{id}/groups` do the same.
+
+**Before you turn single sign-on off**, the page says who has no password and could no longer
+sign in. Make sure that an administrator with a password is left.
 
 **Microsoft Entra ID** needs three settings in its app registration, under *Token
 configuration*. Nobody can sign in without the first two:

@@ -94,6 +94,7 @@ POST /auth/login
 POST /auth/logout
 POST /auth/refresh
 GET  /auth/me
+GET  /auth/me/groups       # the groups in one's own last sign-in, for an hour
 ```
 
 ### Projects
@@ -122,6 +123,7 @@ GET    /organization-groups                 # administrators: groups with a role
 POST   /organization-groups                 # {"group", "role", "name"}
 PATCH  /organization-groups/{groupRoleId}
 DELETE /organization-groups/{groupRoleId}
+GET    /identity-provider/turning-off       # whom it would shut out to turn single sign-on off
 ```
 
 A project says in `permissions` what whoever asks may do there. What they cannot see is 404,

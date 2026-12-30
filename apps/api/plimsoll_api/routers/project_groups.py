@@ -23,7 +23,12 @@ router = APIRouter(
 
 def group_response(row: Any) -> GroupRole:
     return GroupRole(
-        id=row.id, group=row.group_name, name=row.name, role=row.role, created_at=row.created_at
+        id=row.id,
+        group=row.group_name,
+        name=row.name,
+        role=row.role,
+        people=row.people,
+        created_at=row.created_at,
     )
 
 

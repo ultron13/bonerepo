@@ -13,8 +13,8 @@ const ADMIN = {
   password: "plimsoll-demo-password",
 };
 const ISSUER = "http://idp-fixture:8082";
-const DOMAIN = "sso.example.com";
-const API = process.env.PLIMSOLL_API_URL ?? "http://localhost:8000";
+// Not the one that the API's tests clear: whoever made a project cannot be deleted.
+const DOMAIN = "browser.example.com";
 
 async function signInWithPassword(page: Page): Promise<void> {
   await page.goto("/");
@@ -80,45 +80,85 @@ test("an administrator turns on single sign-on and somebody signs in with it", a
       0,
     );
 
-    // A group with a role in a project puts them there. The page says which group it is,
-    // and offers no button that would seem to remove them.
-    const signedIn = await page.request.post(`${API}/api/v1/auth/login`, {
-      data: ADMIN,
-    });
-    const { accessToken } = (await signedIn.json()) as { accessToken: string };
-    const headers = { authorization: `Bearer ${accessToken}` };
-    const made = await page.request.post(`${API}/api/v1/projects`, {
-      headers,
-      data: { name: `Team ${suffix}`, projectKey: `T${suffix}`.toUpperCase() },
-    });
-    const { id } = (await made.json()) as { id: string };
-    const given = await page.request.post(
-      `${API}/api/v1/projects/${id}/groups`,
-      {
-        headers,
-        data: { group: `g-${suffix}`, name: "Payments", role: "TESTER" },
-      },
+    const as = async (groups: string) => {
+      await guestPage.request.post("http://idp-fixture:8082/control", {
+        data: { plimsoll_email: email, plimsoll_groups: groups },
+      });
+      await guestPage.goto(startUrl);
+      await expect(guestPage.getByRole("heading", { name: "Runs" })).toBeVisible();
+    };
+
+    // A role for a group in the whole organisation, given on this page.
+    await page.getByRole("textbox", { name: /^Group Exactly/ }).fill(`eng-${suffix}`);
+    await page.getByRole("textbox", { name: "Name to show" }).fill(`Engineers ${suffix}`);
+    await page
+      .getByRole("combobox", { name: "Role of the group in the organisation" })
+      .selectOption("TESTER");
+    await page.getByRole("button", { name: "Add group" }).click();
+    const engineers = page.getByRole("listitem").filter({ hasText: `eng-${suffix}` });
+    await expect(engineers).toContainText("Nobody signed in from it yet");
+    // The settings were not touched by that, and are still filled in.
+    await expect(page.getByRole("textbox", { name: "Administrator group" })).toHaveValue(
+      "plimsoll-admins",
     );
-    expect(given.ok()).toBeTruthy();
-    await guestPage.request.post("http://idp-fixture:8082/control", {
-      data: { plimsoll_email: email, plimsoll_groups: `g-${suffix}` },
-    });
-    await guestPage.goto(startUrl);
-    await expect(
-      guestPage.getByRole("heading", { name: "Runs" }),
-    ).toBeVisible();
+
+    // Somebody of that group makes a project, and gives it to a group of their own by
+    // picking it from the list of theirs.
+    await page
+      .getByRole("combobox", { name: `Role of the group Engineers ${suffix}` })
+      .selectOption("PERFORMANCE_ENGINEER");
+    await expect(engineers.getByRole("combobox")).toHaveValue("PERFORMANCE_ENGINEER");
+    await as(`eng-${suffix},pay-${suffix}`);
+    await guestPage.getByRole("link", { name: "Projects" }).click();
+    await guestPage.getByRole("textbox", { name: "Name" }).fill(`Team ${suffix}`);
+    await guestPage.getByRole("textbox", { name: "Project key" }).fill(`T${suffix}`);
+    await guestPage.getByRole("button", { name: "Create project" }).click();
+    await guestPage.getByRole("link", { name: `T${suffix}`.toUpperCase() }).click();
+    await guestPage.getByRole("button", { name: `pay-${suffix}` }).click();
+    await guestPage.getByRole("textbox", { name: "Name to show" }).fill("Payments");
+    await guestPage.getByRole("button", { name: "Add group" }).click();
+    const payments = guestPage.getByRole("listitem").filter({ hasText: "Payments" });
+    // Nobody is known to be in it until they next sign in.
+    await expect(payments.last()).toContainText("Nobody signed in from it yet");
+
+    const address = guestPage.url();
+    await as(`eng-${suffix},pay-${suffix}`);
+    await guestPage.goto(address);
+    await expect(payments.last()).toContainText("1 person signed in from it");
+    await guestPage.getByRole("button", { name: "Close to everybody but members" }).click();
+    await expect(guestPage.getByText(/still sees it.*Payments \(1 person\)/)).toBeVisible();
+    await guestPage.getByRole("button", { name: "Leave it open" }).click();
+
+    // Where a role comes from, and the way back from one that was chosen here.
+    await page.getByRole("link", { name: "← Runs" }).click();
+    await page.getByRole("link", { name: "People" }).click();
+    const them = page.getByRole("listitem").filter({ hasText: email });
+    await expect(them).toContainText(`Engineer with the group Engineers ${suffix}. Confirmed`);
+    await expect(them.getByRole("combobox")).toHaveValue("");
+    await them.getByRole("combobox").selectOption("ORG_ADMIN");
+    await expect(them).toContainText("Administrator with the group");
+    await them.getByRole("combobox").selectOption("");
+    await expect(them).toContainText("Engineer with the group");
     await guest.close();
 
-    const admin = await context.newPage();
-    await admin.goto(`/projects/${id}`);
-    const them = admin.getByRole("listitem").filter({ hasText: email });
-    await expect(them).toContainText("Tester with the group Payments");
-    await expect(them.getByRole("button")).toHaveCount(0);
-    await admin.close();
+    // Taking the group's role away, which is asked first.
+    await page.getByRole("link", { name: "← Runs" }).click();
+    await page.getByRole("link", { name: "Single sign-on" }).click();
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toContain("1 person may lose it");
+      void dialog.accept();
+    });
+    await engineers.getByRole("button", { name: /^Remove/ }).click();
+    await expect(engineers).toHaveCount(0);
   } finally {
     // The provider remembers what it was told, for whoever signs in next.
     await page.request.post("http://idp-fixture:8082/control", { data: {} });
+    // Said before it is done: this person has no password.
     await page.getByRole("button", { name: "Turn off" }).click();
+    await expect(
+      page.getByText(/can no longer sign in, because they have no password/),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Turn it off now" }).click();
     await expect(page.getByText("No provider is configured")).toBeVisible();
   }
 });

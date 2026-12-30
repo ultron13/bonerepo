@@ -93,6 +93,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Groups
+         * @description How the provider writes the groups of whoever asks, and of nobody else.
+         */
+        get: operations["my_groups_api_v1_auth_me_groups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-logs": {
         parameters: {
             query?: never;
@@ -214,6 +234,26 @@ export interface paths {
          * @description Idempotent: removing what is already absent is the outcome wanted.
          */
         delete: operations["remove_api_v1_identity_provider_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/identity-provider/turning-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Turning Off
+         * @description What removing it would do. Nothing changes here.
+         */
+        get: operations["turning_off_api_v1_identity_provider_turning_off_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1996,6 +2036,8 @@ export interface components {
             name: string | null;
             /** Role */
             role: string;
+            /** People */
+            people: number;
             /**
              * Createdat
              * Format: date-time
@@ -2173,6 +2215,19 @@ export interface components {
             newProjects: "ORGANIZATION" | "MEMBERS";
             /** Signinrole */
             signInRole?: ("VIEWER" | "GUEST") | null;
+        };
+        /**
+         * OwnGroups
+         * @description The groups in somebody's own last sign-in, to copy one from. Nobody else is shown
+         *     them, and they are kept for an hour.
+         */
+        OwnGroups: {
+            /** Singlesignon */
+            singleSignOn: boolean;
+            /** Groups */
+            groups: string[] | null;
+            /** Leftout */
+            leftOut: boolean;
         };
         /** Page[ApiKeyResponse] */
         Page_ApiKeyResponse_: {
@@ -3105,6 +3160,22 @@ export interface components {
              */
             controller: boolean;
         };
+        /**
+         * TurningOff
+         * @description What it would do to turn single sign-on off, for somebody to read before.
+         */
+        TurningOff: {
+            /** Shutout */
+            shutOut: number;
+            /** Shutoutnames */
+            shutOutNames: string[];
+            /** Rolesend */
+            rolesEnd: number;
+            /** Rolesendnames */
+            rolesEndNames: string[];
+            /** Administratorleft */
+            administratorLeft: boolean;
+        };
         /** User */
         User: {
             /** Id */
@@ -3122,6 +3193,8 @@ export interface components {
             givenRole: ("ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST") | null;
             /** Groups */
             groups: string[];
+            /** Groupsseenat */
+            groupsSeenAt: string | null;
             /**
              * Status
              * @enum {string}
@@ -3173,6 +3246,8 @@ export interface components {
             givenRole: ("ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST") | null;
             /** Groups */
             groups: string[];
+            /** Groupsseenat */
+            groupsSeenAt: string | null;
             /**
              * Status
              * @enum {string}
@@ -3188,11 +3263,8 @@ export interface components {
         };
         /** UserUpdate */
         UserUpdate: {
-            /**
-             * Orgrole
-             * @enum {string}
-             */
-            orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
+            /** Orgrole */
+            orgRole: ("ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST") | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -3466,6 +3538,26 @@ export interface operations {
             };
         };
     };
+    my_groups_api_v1_auth_me_groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnGroups"];
+                };
+            };
+        };
+    };
     list_audit_logs_api_v1_audit_logs_get: {
         parameters: {
             query?: {
@@ -3673,6 +3765,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    turning_off_api_v1_identity_provider_turning_off_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurningOff"];
+                };
             };
         };
     };

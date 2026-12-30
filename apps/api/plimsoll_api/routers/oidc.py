@@ -30,7 +30,7 @@ from plimsoll_api.security import oidc
 from plimsoll_api.security.oidc import OidcError
 from plimsoll_api.security.secrets import get_key_provider
 from plimsoll_api.security.throttle import client_address
-from plimsoll_api.services import audit, security_events
+from plimsoll_api.services import audit, own_groups, security_events
 from plimsoll_api.services import oidc as service
 from plimsoll_api.services.refresh import issue_family
 from plimsoll_contracts.errors import ErrorCode
@@ -234,6 +234,7 @@ async def callback(
                 address=client_address(request),
             )
         refresh = await issue_family(session, user_id, org_id)
+    await own_groups.keep(org_id, user_id, identity.groups)
 
     # No token in the URL. The refresh cookie set below is what the browser
     # carries back, and the page it lands on trades that for an access token

@@ -57,4 +57,21 @@ class GroupRole(BaseModel):
     group: str
     name: str | None
     role: str
+    # Who is in it by a sign-in of the last thirty days. None can mean that it is written
+    # otherwise at the provider.
+    people: int
     created_at: datetime = Field(serialization_alias="createdAt")
+
+
+class OwnGroups(BaseModel):
+    """The groups in somebody's own last sign-in, to copy one from. Nobody else is shown
+    them, and they are kept for an hour."""
+
+    model_config = ConfigDict(serialize_by_alias=True)
+
+    # Whether the organisation has a provider at all.
+    single_sign_on: bool = Field(serialization_alias="singleSignOn")
+    # Null when there was no sign-in through the provider in the last hour.
+    groups: list[str] | None
+    # The provider said that there are too many to send.
+    left_out: bool = Field(serialization_alias="leftOut")

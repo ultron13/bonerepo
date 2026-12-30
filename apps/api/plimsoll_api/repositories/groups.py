@@ -8,7 +8,13 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-_COLUMNS = "id, project_id, group_name, name, role, created_at"
+_COLUMNS = (
+    "id, project_id, group_name, name, role, created_at, "
+    "(SELECT count(*) FROM user_groups g JOIN users u ON u.id = g.user_id "
+    "  WHERE g.organization_id = group_roles.organization_id "
+    "    AND g.group_name = group_roles.group_name AND u.status = 'ACTIVE' "
+    "    AND g.seen_at > now() - interval '30 days') AS people"
+)
 # A project's own, or for no project those of the organisation.
 _HERE = "project_id IS NOT DISTINCT FROM CAST(:project AS uuid) "
 

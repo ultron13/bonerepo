@@ -121,8 +121,9 @@ def _overall(requests: list[list[str]]) -> int:
 
 async def _round(row: Row) -> None:
     """This row's turn, however many others are due."""
-    row.due_now()
-    async with session_for_org(None, EVERYTHING) as session:
+    # In one transaction. Between two, the stack's own worker can see it as due and take it.
+    async with session_for_org(row.org, EVERYTHING) as session:
+        await session.execute(sa.text("UPDATE result_exports SET due_at = now()"))
         due = await repo.claim(session, limit=1000, hold_seconds=5)
     for item in due:
         if item.run_id == row.run:
@@ -188,11 +189,19 @@ async def test_a_receiver_that_was_away_is_caught_up_with(
 async def test_two_workers_do_not_take_the_same_one(row: Row) -> None:
     async with session_for_org(None, EVERYTHING) as session:
         await repo.claim(session, limit=1000, hold_seconds=1)
-    row.due_now()
-    async with session_for_org(None, EVERYTHING) as one, session_for_org(None, EVERYTHING) as other:
-        first = await repo.claim(one, limit=1000, hold_seconds=60)
-        second = await repo.claim(other, limit=1000, hold_seconds=60)
-    taken = [item.run_id for item in [*first, *second] if item.run_id == row.run]
+    # The stack's worker is a third, and now and then the one that gets it.
+    for _ in range(5):
+        row.due_now()
+        async with (
+            session_for_org(None, EVERYTHING) as one,
+            session_for_org(None, EVERYTHING) as other,
+        ):
+            first = await repo.claim(one, limit=1000, hold_seconds=60)
+            second = await repo.claim(other, limit=1000, hold_seconds=60)
+        taken = [item.run_id for item in [*first, *second] if item.run_id == row.run]
+        assert len(taken) <= 1
+        if taken:
+            break
     assert taken == [row.run]
 
 

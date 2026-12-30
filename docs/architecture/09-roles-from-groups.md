@@ -1,6 +1,6 @@
 # 9. Roles from groups
 
-> **Accepted, and the first two steps are built.** [ADR-0015](../adr/0015-roles-from-groups.md)
+> **Accepted, and the first three steps are built.** [ADR-0015](../adr/0015-roles-from-groups.md)
 > has the decision, and [four steps](#the-order-of-the-work) lead there.
 
 ## What it is for
@@ -119,7 +119,7 @@ Each of these is a test before it is code.
 | Where | What would go wrong | What is done |
 | --- | --- | --- |
 | The list was left out | Everybody loses their projects because one setting changed at the provider | What was known stays, up to its 30 days |
-| A group is renamed at the provider | Its people lose the project, and nobody knows why | A group that nobody has been in for 30 days is marked |
+| A group is renamed at the provider | Its people lose the project, and nobody knows why | A group shows how many signed in from it, and is marked when there was nobody for 30 days |
 | Two organisations have a group of the same name | One lets in the other's people | A group belongs to its organisation, held by the database |
 | Another provider is configured | A group of the same name there means something else | Who was in which group is forgotten, and the roles are shown for somebody to confirm |
 | Nobody signs in for 30 days, because the provider broke | No administrator is left to mend it | While there is no other, the one who was confirmed last stays |
@@ -140,8 +140,13 @@ sign-in, which roles somebody gained and lost. Not which groups they are in.
 - **Project, "Who can see it"**: below the people, the groups with their role, and how many
   signed in from each. A person who came by a group says so, and has no *Remove*.
 - **Single sign-on**: the groups with a role in the organisation, what everybody else gets, how
-  long a sign-in lasts, and the groups of one's own last sign-in.
-- **People**: where a role comes from, and since when it was not confirmed.
+  long a sign-in lasts (with step 4), and the groups of one's own last sign-in. These are on a
+  project's page as well.
+- **People**: where a role comes from, and when it was last confirmed. *Not chosen* takes back a
+  role that was given by hand. Without it, one tap would outrank the groups for ever.
+
+Before single sign-on is turned off, its page says who has no password and so could no longer
+sign in, whose role would end, and whether an administrator with a password is left.
 
 ## What was tried
 
@@ -195,7 +200,7 @@ Each is a pull request of its own.
 1. **Mend what was wrong.** Built. The three faults above. It can be released by itself.
 2. **Groups in the database.** Built. The two tables, the rule, the views, what a sign-in
    keeps, and the routes that give a group a role.
-3. **The pages**, and closing a project with its groups.
+3. **The pages**, and closing a project with its groups. Built.
 4. **How long a sign-in lasts**, and the way back to where somebody was.
 
 The second to the fourth are in one release. A role that is lost only after fourteen days

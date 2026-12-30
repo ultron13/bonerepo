@@ -38,6 +38,21 @@ class IdentityProviderInput(BaseModel):
         return sorted({entry.strip().lstrip("@").lower() for entry in value if entry.strip()})
 
 
+class TurningOff(BaseModel):
+    """What it would do to turn single sign-on off, for somebody to read before."""
+
+    model_config = ConfigDict(serialize_by_alias=True)
+
+    # Have no password here, so that this was their only way in. The first of their names.
+    shut_out: int = Field(serialization_alias="shutOut")
+    shut_out_names: list[str] = Field(serialization_alias="shutOutNames")
+    # Have a role by a group, which then ends thirty days after their last sign-in.
+    roles_end: int = Field(serialization_alias="rolesEnd")
+    roles_end_names: list[str] = Field(serialization_alias="rolesEndNames")
+    # Whether an administrator is left who can sign in with a password.
+    administrator_left: bool = Field(serialization_alias="administratorLeft")
+
+
 class IdentityProvider(BaseModel):
     model_config = ConfigDict(serialize_by_alias=True)
 

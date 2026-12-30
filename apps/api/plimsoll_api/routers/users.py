@@ -33,6 +33,7 @@ def _response(row: Any) -> User:
         org_role=row.org_role,
         given_role=row.given_role,
         groups=row.group_names,
+        groups_seen_at=row.groups_seen_at,
         status=row.status,
         created_at=row.created_at,
     )
