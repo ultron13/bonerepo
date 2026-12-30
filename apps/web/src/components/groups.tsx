@@ -161,8 +161,12 @@ export function Groups({
                     className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
                     aria-label={`Remove the group ${called}`}
                     disabled={change.isPending}
-                    onClick={() => {
-                      const whom = item.people > 0 ? ` ${people(item.people)} may lose it.` : "";
+                    onClick={async () => {
+                      // The list can be a moment old, and this is what somebody decides by.
+                      const { data, isError } = await groups.refetch();
+                      if (isError) return;
+                      const count = data?.items.find((it) => it.id === item.id)?.people ?? 0;
+                      const whom = count > 0 ? ` ${people(count)} may lose it.` : "";
                       if (window.confirm(`Take the role ${where} from ${called}?${whom}`))
                         change.mutate({ id: item.id, to: null });
                     }}

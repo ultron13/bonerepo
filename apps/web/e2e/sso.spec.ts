@@ -190,6 +190,11 @@ test("an administrator turns on single sign-on and somebody signs in with it", a
 
     // Taking the group's role away, which is asked first.
     await page.getByRole("link", { name: "← Runs" }).click();
+    // Quicker than the list, which still shows what was so when this page was last open.
+    await page.route("**/api/v1/organization-groups", async (route) => {
+      await new Promise((done) => setTimeout(done, 1_500));
+      await route.continue();
+    });
     await page.getByRole("link", { name: "Single sign-on" }).click();
     page.once("dialog", (dialog) => {
       expect(dialog.message()).toContain("1 person may lose it");
