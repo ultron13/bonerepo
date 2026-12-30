@@ -24,7 +24,7 @@ results. It reports to nobody, and one install knows nothing of another.
 **Install it**
 
 ```bash
-git clone --branch v0.1.10 https://github.com/ultron13/bonerepo.git plimsoll
+git clone --branch v0.1.11 https://github.com/ultron13/bonerepo.git plimsoll
 cd plimsoll
 ./infrastructure/single-server/server.sh install \
   --host plimsoll.example.com --admin you@example.com --organisation "Your company"
@@ -95,7 +95,7 @@ a `plimsoll.dump` in it: the third line removes the database for good.
 ls -l ~/plimsoll-server/backups/before-*
 server.sh compose down
 docker volume rm plimsoll-server_database plimsoll-server_queue
-git checkout v0.1.9                         # the version you had
+git checkout v0.1.10                        # the version you had
 server.sh upgrade --no-backup
 server.sh restore ~/plimsoll-server/backups/before-...
 ```
