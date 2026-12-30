@@ -241,6 +241,8 @@ A refusal is an event too, so an attack can be seen while it happens.
 | `audit.auth.session_replayed` | A session that was already used was presented again | It is ended. Reset that password, and read what the account did |
 | `audit.auth.sso_refused` | The identity provider's answer did not hold | Usually a setting. Many: look at the provider's own log |
 | `audit.auth.sso_groups_left_out` | Somebody is in more groups than the provider sends, and it sent none. Their role stayed as it was | [Tell the provider which groups to send](#single-sign-on). Until then, leaving the administrators' group changes nothing for them |
+| `audit.auth.sso_roles_changed` | A sign-in gave somebody a role or took one, because their groups changed. It says which | Nothing, if you expected it |
+| `audit.organization.group_added`, `group_changed` | A group was given a role in the whole organisation | With `ORG_ADMIN`, ask who did it: everybody in that group administers |
 | `audit.run.target_refused` | A run was aimed where it may not go | Ask who started it |
 | `audit.caller.throttled` | A person or a key went over its rate. Once a minute | A loop in a script, or a key that leaked |
 | `audit.webhook.suspended` | A receiver was given up on | Mend it, and resume it |
@@ -303,9 +305,29 @@ leave an organisation with nobody able to fix the configuration that caused it.
 changes on it. Entra ID does that for somebody in more than 200 groups. Tell it which to send,
 as below. Until then, take administration from such a person under *People*.
 
-**A guest stays a guest.** Everybody else who is not in `adminGroup` is made a viewer at each
-sign-in, whatever role they were given here. Give them more in the projects they work on: a
-role in a project is not touched.
+**A role that you give under *People* stays** until somebody changes it. The one exception is
+an administrator, who comes from the group alone when one is set. Somebody whom nobody gave a
+role is a viewer. To make them guests, who see no open project until somebody lets them in:
+
+```bash
+curl -X PUT https://plimsoll.example.com/api/v1/organization-settings \
+  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"newProjects": "ORGANIZATION", "signInRole": "GUEST"}'
+```
+
+**Any other group can have a role too**, in one project or in the organisation. There is no page
+for it yet:
+
+```bash
+curl -X POST https://plimsoll.example.com/api/v1/projects/$PROJECT/groups \
+  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"group": "payments-team", "role": "PERFORMANCE_ENGINEER"}'
+```
+
+`/api/v1/organization-groups` takes the same for the whole organisation. Write the group exactly
+as your provider sends it. It counts from each person's next sign-in, the highest role that
+somebody has counts, and 30 days after their last sign-in it ends. **Whoever left a group keeps
+the role until they sign in again**, which can take 14 days. *Deactivate* acts at once.
 
 **Microsoft Entra ID** needs three settings in its app registration, under *Token
 configuration*. Nobody can sign in without the first two:

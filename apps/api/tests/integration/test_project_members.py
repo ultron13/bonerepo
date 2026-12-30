@@ -105,7 +105,7 @@ NEEDS = {
 
 
 def _needs(method: str, path: str) -> Permission:
-    if re.search(r"/(members|access)\b", path):
+    if re.search(r"/(members|groups|access)\b", path):
         return Permission.PROJECT_ADMIN
     if (method, path) in NEEDS:
         return NEEDS[method, path]
@@ -275,7 +275,7 @@ def test_new_projects_can_begin_closed(people: People) -> None:
     _, _, engineer = people.one("PERFORMANCE_ENGINEER")
     _, _, other = people.one("PERFORMANCE_ENGINEER")
     settings = "/api/v1/organization-settings"
-    assert people.admin.get(settings).json() == {"newProjects": "ORGANIZATION"}
+    assert people.admin.get(settings).json()["newProjects"] == "ORGANIZATION"
     assert engineer.put(settings, json={"newProjects": "MEMBERS"}).status_code == 403
     assert people.admin.put(settings, json={"newProjects": "MEMBERS"}).status_code == 200
     try:

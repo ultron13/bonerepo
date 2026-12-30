@@ -137,11 +137,10 @@ and the page says so. A key for a project cannot list, start or stop anything ou
 cannot hold `admin.system`, with which it could make itself a wider one, and cannot make a
 project, which it would not see.
 
-**Single sign-on.** Each sign-in makes somebody an administrator or a viewer, by one group.
-A guest stays a guest: a viewer sees every open project, and not being in a group says
-nothing of that. With step 4, a group can be given a role in a project. As for administrators today,
-the group is right in both directions: whoever leaves it loses the role at the next
-sign-in. A role that a person gave by hand is left alone.
+**Single sign-on.** A group can be given a role in a project and in the organisation, and the
+highest that somebody has counts. The group is right in both directions: whoever leaves it
+loses the role at the next sign-in. A role that a person gave by hand is left alone.
+[Roles from groups](09-roles-from-groups.md) has the details.
 
 ## Upgrading
 

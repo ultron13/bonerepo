@@ -28,7 +28,8 @@ Layers, each with one job:
 
 - **A number for the whole organisation** is counted inside `whole_organization(session)`. A closed project's runs are hidden from the person who asks and still use up the ceiling.
 - A secret is opened for a project: `credentials.variables(session, project_id)`, `repo.usable(session, id, project_id)`. Never look one up by its id alone; `apps/api/tests/integration/test_project_secrets.py` asks from the wrong project.
-- `project_members` knows only its organisation, because `projects` asks it. Whatever reads or writes it asks `projects.require` first.
+- `project_members` and `group_roles` know only their organisation, because `projects` asks them. Whatever reads or writes them asks `projects.require` first.
+- **What somebody holds** is read from the views `project_roles` and `people`. `project_members` and `users.org_role` are only what was given by hand, without the groups of single sign-on; `apps/api/tests/unit/test_roles.py` fails for a query that reads a role there. Whatever may take administration away ends with `keep_an_administrator` (`apps/api/plimsoll_api/services/groups.py`).
 - `principal.for_projects` is a key that is for some projects. What makes something outside a project has to refuse it.
 - `apps/api/tests/integration/test_project_reach.py` asks every route that names a project, test, run, schedule or repository. A list under a project begins with `projects.require`, so a hidden one is 404 and not empty.
 - Another organisation's row answers 404, not 403: 403 confirms that it exists. `test_cross_tenant_api.py` is where to add the case.

@@ -392,12 +392,14 @@ def test_every_table_is_under_the_rule_or_says_why_not() -> None:
     }
     of_the_organisation = {
         "generator_pools",
+        "group_roles",
         "idempotency_keys",
         "organizations",
         "project_members",
         "refresh_token_families",
         "refresh_token_history",
         "target_policies",
+        "user_groups",
         "users",
         "alembic_version",
     }

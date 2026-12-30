@@ -51,6 +51,28 @@ async def new_projects(session: AsyncSession) -> str:
     return found or "ORGANIZATION"
 
 
+async def sign_in_role(session: AsyncSession) -> str:
+    """What somebody is whom nobody gave a role, and no group of theirs either."""
+    found: str | None = await session.scalar(
+        sa.text("SELECT settings ->> 'signInRole' FROM organizations")
+    )
+    return found or "VIEWER"
+
+
+async def set_sign_in_role(session: AsyncSession, role: str) -> None:
+    await session.execute(
+        sa.text(
+            "UPDATE organizations SET updated_at = now(), "
+            "  settings = settings || jsonb_build_object('signInRole', CAST(:role AS text))"
+        ),
+        {"role": role},
+    )
+    await session.execute(
+        sa.text("UPDATE users SET org_role = :role, updated_at = now() WHERE NOT org_role_by_hand"),
+        {"role": role},
+    )
+
+
 async def set_new_projects(session: AsyncSession, access: str) -> None:
     await session.execute(
         sa.text(

@@ -97,8 +97,21 @@ async def find_user_by_email(session: AsyncSession, email: str) -> sa.Row[Any] |
     return (
         await session.execute(
             sa.text(
-                "SELECT id, email, name, org_role, status FROM users WHERE email = lower(:email)"
+                "SELECT id, email, name, org_role, given_role, status FROM people "
+                "WHERE email = lower(:email)"
             ),
             {"email": email},
         )
     ).first()
+
+
+async def name_admin_group(session: AsyncSession) -> None:
+    """The version before this one knows of one group, and asks it here."""
+    await session.execute(
+        sa.text(
+            "UPDATE identity_providers i SET updated_at = now(), admin_group = ("
+            "  SELECT r.group_name FROM group_roles r "
+            "  WHERE r.project_id IS NULL AND r.role = 'ORG_ADMIN' "
+            "  ORDER BY r.group_name = i.admin_group DESC NULLS LAST, r.created_at, r.id LIMIT 1)"
+        )
+    )

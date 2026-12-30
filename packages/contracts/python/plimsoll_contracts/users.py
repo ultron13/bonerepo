@@ -34,7 +34,11 @@ class User(BaseModel):
     id: str
     email: str
     name: str
+    # The highest of what was given by hand and what their groups give.
     org_role: OrgRole = Field(serialization_alias="orgRole")
+    # Null for somebody who only signed in: nobody chose a role for them.
+    given_role: OrgRole | None = Field(serialization_alias="givenRole")
+    groups: list[str]
     status: UserStatus
     created_at: datetime = Field(serialization_alias="createdAt")
 

@@ -57,22 +57,26 @@ async def invite(
 
 
 async def change_role(session: AsyncSession, user_id: uuid.UUID, org_role: str) -> sa.Row[Any]:
-    """Demoting the last administrator is refused for the same reason
-    deactivating them is: it would leave the organisation unadministrable."""
+    """What a person gives by hand. A group of theirs may give more, and the highest counts.
+
+    Demoting the last administrator is refused for the same reason deactivating them is:
+    it would leave the organisation unadministrable."""
     current = await repo.get(session, user_id)
     if current is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such user in this organisation.")
-    if (
-        current.org_role == "ORG_ADMIN"
-        and org_role != "ORG_ADMIN"
-        and await repo.count_active_admins(session, excluding=user_id) == 0
-    ):
-        raise PlimsollError(
-            ErrorCode.VALIDATION_FAILED,
-            "This is the last active administrator. Promote somebody else first.",
-        )
-    row = await repo.set_role(session, user_id, org_role)
-    assert row is not None  # The row was read a moment ago inside this transaction.
+    # What is refused is taken back with it.
+    async with session.begin_nested():
+        row = await repo.set_role(session, user_id, org_role)
+        assert row is not None  # The row was read a moment ago inside this transaction.
+        if (
+            current.org_role == "ORG_ADMIN"
+            and row.org_role != "ORG_ADMIN"
+            and await repo.count_active_admins(session, excluding=user_id) == 0
+        ):
+            raise PlimsollError(
+                ErrorCode.VALIDATION_FAILED,
+                "This is the last active administrator. Promote somebody else first.",
+            )
     return row
 
 

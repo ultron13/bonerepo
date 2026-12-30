@@ -9,8 +9,16 @@ import { api } from "@/lib/api";
 import type { AccessChange, Member, Page, Project, ProjectRole } from "@/lib/types";
 
 const ROLES: { value: ProjectRole; short: string; label: string }[] = [
-  { value: "VIEWER", short: "Viewer", label: "Viewer — reads tests and results" },
-  { value: "TESTER", short: "Tester", label: "Tester — also starts and stops runs" },
+  {
+    value: "VIEWER",
+    short: "Viewer",
+    label: "Viewer — reads tests and results",
+  },
+  {
+    value: "TESTER",
+    short: "Tester",
+    label: "Tester — also starts and stops runs",
+  },
   {
     value: "PERFORMANCE_ENGINEER",
     short: "Engineer",
@@ -22,6 +30,8 @@ const ROLES: { value: ProjectRole; short: string; label: string }[] = [
     label: "Project administrator — also decides who is in it",
   },
 ];
+
+const short = (role: string) => ROLES.find((item) => item.value === role)?.short ?? role;
 
 const GOES_ON: Record<AccessChange["goesOn"][number]["kind"], string> = {
   API_KEY: "API keys for every project",
@@ -81,33 +91,46 @@ function People({ projectId }: { projectId: string }) {
                   )}
                 </p>
                 <p className="break-all font-mono text-xs text-muted">{member.email}</p>
+                {member.groups.length > 0 ? (
+                  <p className="break-words text-xs text-muted">
+                    {short(member.role)} with the group {member.groups.join(", ")}
+                  </p>
+                ) : null}
               </div>
-              <div className="flex shrink-0 items-center gap-3">
-                <select
-                  aria-label={`Role of ${member.name}`}
-                  className="rounded-sm border border-line bg-ink px-2 py-1 text-xs text-slate-300"
-                  value={member.role}
-                  disabled={change.isPending}
-                  onChange={(event) => change.mutate({ id: member.userId, to: event.target.value })}
-                >
-                  {ROLES.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.short}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
-                  aria-label={`Remove ${member.name}`}
-                  disabled={change.isPending}
-                  onClick={() => {
-                    if (window.confirm(`Remove ${member.name} from this project?`))
-                      change.mutate({ id: member.userId, to: null });
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
+              {/* What a group gives is changed at the group, and not here. */}
+              {member.givenRole === null ? null : (
+                <div className="flex shrink-0 items-center gap-3">
+                  <select
+                    aria-label={`Role of ${member.name}`}
+                    className="rounded-sm border border-line bg-ink px-2 py-1 text-xs text-slate-300"
+                    value={member.givenRole}
+                    disabled={change.isPending}
+                    onChange={(event) =>
+                      change.mutate({
+                        id: member.userId,
+                        to: event.target.value,
+                      })
+                    }
+                  >
+                    {ROLES.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.short}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+                    aria-label={`Remove ${member.name}`}
+                    disabled={change.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Remove ${member.name} from this project?`))
+                        change.mutate({ id: member.userId, to: null });
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -150,9 +173,7 @@ function Closing({ said }: { said: AccessChange }) {
         {said.loses === 0
           ? "Nobody loses sight of this project: whoever sees it is a member or an administrator."
           : `${said.loses === 1 ? "1 person loses" : `${said.loses} people lose`} sight of this project` +
-            (said.losesNames.length > 0
-              ? `: ${some(said.losesNames, said.loses)}.`
-              : ".")}
+            (said.losesNames.length > 0 ? `: ${some(said.losesNames, said.loses)}.` : ".")}
       </p>
       {said.schedulesStop.length > 0 ? (
         <p>

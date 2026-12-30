@@ -689,6 +689,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Groups */
+        get: operations["list_project_groups_api_v1_projects__project_id__groups_get"];
+        put?: never;
+        /**
+         * Add Project Group
+         * @description Counts for each person from their next sign-in, or at once if it had a role here
+         *     already, because who is in it is known then.
+         */
+        post: operations["add_project_group_api_v1_projects__project_id__groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/groups/{group_role_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Project Group */
+        delete: operations["remove_project_group_api_v1_projects__project_id__groups__group_role_id__delete"];
+        options?: never;
+        head?: never;
+        /** Change Project Group */
+        patch: operations["change_project_group_api_v1_projects__project_id__groups__group_role_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/organization-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Organization Groups */
+        get: operations["list_organization_groups_api_v1_organization_groups_get"];
+        put?: never;
+        /** Add Organization Group */
+        post: operations["add_organization_group_api_v1_organization_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization-groups/{group_role_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Organization Group */
+        delete: operations["remove_organization_group_api_v1_organization_groups__group_role_id__delete"];
+        options?: never;
+        head?: never;
+        /** Change Organization Group */
+        patch: operations["change_organization_group_api_v1_organization_groups__group_role_id__patch"];
+        trace?: never;
+    };
     "/api/v1/credentials": {
         parameters: {
             query?: never;
@@ -1907,6 +1983,25 @@ export interface components {
             /** Name */
             name: string | null;
         };
+        /** GroupRole */
+        GroupRole: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Group */
+            group: string;
+            /** Name */
+            name: string | null;
+            /** Role */
+            role: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1990,6 +2085,10 @@ export interface components {
             email: string;
             /** Role */
             role: string;
+            /** Givenrole */
+            givenRole: string | null;
+            /** Groups */
+            groups: string[];
             /** Status */
             status: string;
             /**
@@ -2046,6 +2145,25 @@ export interface components {
             /** Admintemporarypassword */
             adminTemporaryPassword: string;
         };
+        /** OrganizationGroupCreate */
+        OrganizationGroupCreate: {
+            /** Group */
+            group: string;
+            /** Name */
+            name?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
+        };
+        /** OrganizationGroupUpdate */
+        OrganizationGroupUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Role */
+            role?: ("ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST") | null;
+        };
         /** OrganizationSettings */
         OrganizationSettings: {
             /**
@@ -2053,6 +2171,8 @@ export interface components {
              * @enum {string}
              */
             newProjects: "ORGANIZATION" | "MEMBERS";
+            /** Signinrole */
+            signInRole?: ("VIEWER" | "GUEST") | null;
         };
         /** Page[ApiKeyResponse] */
         Page_ApiKeyResponse_: {
@@ -2086,6 +2206,13 @@ export interface components {
         Page_Destination_: {
             /** Items */
             items: components["schemas"]["Destination"][];
+            /** Nextcursor */
+            nextCursor?: string | null;
+        };
+        /** Page[GroupRole] */
+        Page_GroupRole_: {
+            /** Items */
+            items: components["schemas"]["GroupRole"][];
             /** Nextcursor */
             nextCursor?: string | null;
         };
@@ -2288,6 +2415,25 @@ export interface components {
             environment?: string | null;
             /** Tags */
             tags?: string[];
+        };
+        /** ProjectGroupCreate */
+        ProjectGroupCreate: {
+            /** Group */
+            group: string;
+            /** Name */
+            name?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "PROJECT_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER";
+        };
+        /** ProjectGroupUpdate */
+        ProjectGroupUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Role */
+            role?: ("PROJECT_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER") | null;
         };
         /**
          * ProjectLimits
@@ -2972,6 +3118,10 @@ export interface components {
              * @enum {string}
              */
             orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
+            /** Givenrole */
+            givenRole: ("ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST") | null;
+            /** Groups */
+            groups: string[];
             /**
              * Status
              * @enum {string}
@@ -3019,6 +3169,10 @@ export interface components {
              * @enum {string}
              */
             orgRole: "ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST";
+            /** Givenrole */
+            givenRole: ("ORG_ADMIN" | "PERFORMANCE_ENGINEER" | "TESTER" | "VIEWER" | "GUEST") | null;
+            /** Groups */
+            groups: string[];
             /**
              * Status
              * @enum {string}
@@ -4574,6 +4728,255 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessChange"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_groups_api_v1_projects__project_id__groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_GroupRole_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_project_group_api_v1_projects__project_id__groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRole"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_project_group_api_v1_projects__project_id__groups__group_role_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                group_role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_project_group_api_v1_projects__project_id__groups__group_role_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                group_role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectGroupUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRole"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_organization_groups_api_v1_organization_groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_GroupRole_"];
+                };
+            };
+        };
+    };
+    add_organization_group_api_v1_organization_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRole"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_organization_group_api_v1_organization_groups__group_role_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_organization_group_api_v1_organization_groups__group_role_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationGroupUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupRole"];
                 };
             };
             /** @description Validation Error */

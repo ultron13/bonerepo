@@ -189,12 +189,12 @@ async def callback(
                 nonce=flow["nonce"],
                 groups_claim=provider.groups_claim,
             )
-            # The role is reconciled with the provider inside sign_in and read
-            # back from the record when the refresh cookie is traded for an
-            # access token, so it is not carried through this response.
-            user_id, _role = await service.sign_in(
+            # The role is read when the refresh cookie is traded for an access token, so
+            # it is not carried through this response.
+            signed_in = await service.sign_in(
                 session, org_id=org_id, identity=identity, provider=provider
             )
+            user_id = signed_in.user_id
         except OidcError as exc:
             AUTH_FAILURES.labels(reason="single_sign_on").inc()
             security_events.later(security_events.sso_refused(org_id, client_address(request)))
@@ -210,6 +210,17 @@ async def callback(
             metadata={"issuer": provider.issuer, "subject": identity.subject},
             address=client_address(request),
         )
+        if signed_in.changed:
+            await audit.record_for_user(
+                session,
+                org_id=org_id,
+                user_id=user_id,
+                action="auth.sso_roles_changed",
+                entity_type="user",
+                entity_id=user_id,
+                metadata=signed_in.changed,
+                address=client_address(request),
+            )
         if identity.groups is None:
             # Nothing was given or taken on it. Somebody has to know, because the provider
             # goes on leaving them out until it is told which to send.

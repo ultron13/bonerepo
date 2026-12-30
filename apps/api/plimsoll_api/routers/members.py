@@ -35,6 +35,8 @@ def _response(row: Any) -> Member:
         name=row.name,
         email=row.email,
         role=row.role,
+        given_role=row.given_role,
+        groups=row.group_names,
         status=row.status,
         created_at=row.created_at,
     )

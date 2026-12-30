@@ -438,7 +438,11 @@ export interface Member {
   userId: string;
   name: string;
   email: string;
+  /** The highest of what was given by hand and what their groups give. */
   role: string;
+  /** Null for somebody who is here only by a group, which is not changed here. */
+  givenRole: string | null;
+  groups: string[];
   status: "ACTIVE" | "SUSPENDED";
   createdAt: string;
 }
@@ -462,7 +466,11 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  /** The highest of what was given by hand and what their groups give. */
   orgRole: OrgRole;
+  /** Null for somebody who only signed in: nobody chose a role for them. */
+  givenRole: OrgRole | null;
+  groups: string[];
   status: "ACTIVE" | "SUSPENDED";
   createdAt: string;
 }
@@ -534,4 +542,6 @@ export interface ApiKeyCreated extends ApiKey {
 
 export interface OrganizationSettings {
   newProjects: Project["access"];
+  /** What somebody is whom neither a person nor a group gave a role. */
+  signInRole: "VIEWER" | "GUEST";
 }

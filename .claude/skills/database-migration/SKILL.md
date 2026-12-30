@@ -42,3 +42,6 @@ A new cross-tenant function: a grant to `plimsoll_auth` and a `cross_organisatio
 - `INSERT … RETURNING` needs the new row to be visible as well. A policy that depends on a second row refuses the first.
 - A count for the whole organisation is wrong, and silent, as soon as a policy hides part of it.
 - Try it before proposing it: `createdb -T` a copy, fill it, `EXPLAIN ANALYZE` as `plimsoll_app`, and drop it.
+- A policy that is changed is written out whole. Take it from `pg_policies` on a database that is up to date, and not from the migration that first made it: a later one may have added to it. Compare the two again after `downgrade`.
+- A `CHECK` lets a row through when it comes out as `NULL`. `role IN ('A', CASE WHEN … THEN 'B' END)` permits everything: write `OR` and `AND`. Try a value that has to be refused.
+- A view gets `WITH (security_invoker = true)`, or it shows what its owner may see.

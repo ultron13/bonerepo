@@ -5,6 +5,23 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Added
+
+- **A group of your identity provider can have a role**, in one project or in the organisation.
+  Whoever is in it has that role when they sign in, and loses it when they leave the group and
+  sign in again. For now [through the API only](docs/operations.md#single-sign-on); the pages
+  follow before the release.
+- Somebody who signs in and whom nobody gave a role can be a guest and not a viewer.
+
+### Changed
+
+- **A role that you give under *People* stays.** Until now each single sign-on made everybody a
+  viewer again who was not in the administrators' group. Administrators still come from that
+  group alone, when one is set. **Look at who has which role before you upgrade:** what you gave
+  since somebody's last sign-in now lasts.
+
 ## 0.1.11 (2026-12-30)
 
 **Upgrade if you sign in through an identity provider**, and first look at who is in your

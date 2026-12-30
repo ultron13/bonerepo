@@ -106,6 +106,7 @@ CREATE TABLE users (
     password_hash    TEXT,                      -- Argon2id; NULL for SSO users
     status           VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
     org_role         VARCHAR(50) NOT NULL DEFAULT 'VIEWER',
+    org_role_by_hand BOOLEAN NOT NULL DEFAULT true,  -- false: a sign-in gave it, and nobody chose
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (organization_id, email)
@@ -119,7 +120,35 @@ CREATE TABLE project_members (
     organization_id UUID NOT NULL,              -- both keys name it: a member is of the same one
     PRIMARY KEY (project_id, user_id)
 );
+
+-- What a group of the identity provider may do: in one project, or with NULL everywhere.
+CREATE TABLE group_roles (
+    id               UUID PRIMARY KEY,
+    organization_id  UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id       UUID,
+    group_name       VARCHAR(256) NOT NULL,     -- exactly as the provider sends it
+    name             VARCHAR(255),              -- for people, beside an id
+    role             VARCHAR(50) NOT NULL,      -- PROJECT_ADMIN in a project only, ORG_ADMIN and GUEST outside only
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id) ON DELETE CASCADE,
+    UNIQUE NULLS NOT DISTINCT (organization_id, group_name, project_id)
+);
+
+-- Who was found in one of those groups. A group without a role here is not kept.
+CREATE TABLE user_groups (
+    organization_id  UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id          UUID NOT NULL,
+    group_name       VARCHAR(256) NOT NULL,
+    issuer           VARCHAR(512) NOT NULL,     -- the same name at another provider is another group
+    seen_at          TIMESTAMPTZ NOT NULL,      -- the last sign-in that said so; it counts for 30 days
+    PRIMARY KEY (user_id, group_name),
+    FOREIGN KEY (organization_id, user_id) REFERENCES users (organization_id, id) ON DELETE CASCADE
+);
 ```
+
+`users.org_role` and `project_members` hold what was **given by hand**. What somebody holds is
+read from the views `people` and `project_roles`, which add what their groups give. See
+[roles from groups](09-roles-from-groups.md).
 
 Roles: `SUPER_ADMIN`, `ORG_ADMIN`, `PROJECT_ADMIN`, `PERFORMANCE_ENGINEER`,
 `TESTER`, `VIEWER`, `GUEST`, `SERVICE_ACCOUNT`. The first and the last are not in use. How a

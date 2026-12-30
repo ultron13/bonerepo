@@ -116,7 +116,7 @@ async def active(session: AsyncSession, user_id: uuid.UUID | None) -> list[sa.Ro
                 sa.text(
                     "SELECT r.id, p.access, m.role FROM test_runs r "
                     "JOIN projects p ON p.id = r.project_id "
-                    "LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = :user "
+                    "LEFT JOIN project_roles m ON m.project_id = p.id AND m.user_id = :user "
                     "WHERE r.status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED') "
                     "ORDER BY r.created_at, r.id"
                 ),
