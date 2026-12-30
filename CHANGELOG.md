@@ -5,7 +5,10 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.13 (2026-12-31)
+
+**Upgrade if anybody signs in through an identity provider**, because of the security fix below.
+The database changes, and an upgrade does that itself.
 
 ### Security
 
@@ -14,6 +17,10 @@ version may change an interface.
   whoever had it before, with everything they may do. Now they do not get in, and an
   administrator says under *People* whether it is still the same person. Whoever signed in
   before is known from the audit log.
+
+  **An address that somebody new already signed in with stays theirs:** who signed in last is
+  taken to be the person. If your company gives addresses on, look for them under *People* and in
+  the members of each project, and take away what was not meant for them.
 
 ### Changed
 
