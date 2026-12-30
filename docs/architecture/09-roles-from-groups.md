@@ -1,7 +1,7 @@
 # 9. Roles from groups
 
-> **Accepted and built.** [ADR-0015](../adr/0015-roles-from-groups.md) has the decision. It is
-> released with the version after 0.1.11.
+> **Accepted and built.** [ADR-0015](../adr/0015-roles-from-groups.md) has the decision. It
+> came with 0.1.12.
 
 ## What it is for
 
@@ -183,8 +183,8 @@ Measured again as it was built, with 20 groups that have a role in the organisat
 | What somebody may do in one project | under 0.1 ms | 0.9 ms |
 | Everybody in the organisation, with their roles | 0.1 ms | 5.3 ms |
 
-Not tried: a real Entra ID, Okta or Google. What is said of them is from their documentation
-and from others who use them.
+Not tried: a real Entra ID, Okta or Google. They are tried against stand-ins
+(`apps/api/tests/providers.py`) that behave as their documentation says.
 
 ## Upgrading
 

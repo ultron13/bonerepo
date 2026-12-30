@@ -16,6 +16,12 @@ Every check here exists because skipping it is a known way in:
   checked, and provisioning on one lets anybody who can register at the
   provider inherit an account by choosing an address. Microsoft Entra ID never
   sends it, and has a mark of its own that is taken for it from Microsoft alone.
+  From Google it is not enough: it is true for a private account with the address
+  of a company as well.
+
+What a token leaves out, a provider may say at its `/userinfo`. Okta says there and
+nowhere else whether an address is verified. It is asked with the access token of the
+same sign-in, and only believed about the same person.
 
 PKCE is used even though this is a confidential client with a secret. It costs
 one hash and removes the authorisation code from the set of things worth
@@ -35,6 +41,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import secrets
 from dataclasses import dataclass
 from typing import Any
@@ -70,8 +77,12 @@ MICROSOFT = frozenset(
         "sts.chinacloudapi.cn",
     }
 )
+GOOGLE = "https://accounts.google.com"
 # A provider's description of itself, its keys or a token. None is near this.
 MOST_BYTES = 1024 * 1024
+
+
+logger = logging.getLogger(__name__)
 
 
 class OidcError(Exception):
@@ -83,7 +94,17 @@ class Discovery:
     authorization_endpoint: str
     token_endpoint: str
     jwks_uri: str
+    # As the provider writes it, and so as its tokens do. Some end in a slash.
     issuer: str
+    userinfo_endpoint: str | None = None
+    scopes: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Tokens:
+    id_token: str
+    # For `/userinfo`, and nothing else is ever asked with it.
+    access_token: str | None
 
 
 @dataclass(frozen=True)
@@ -147,7 +168,7 @@ async def _checked_address(url: str) -> str | None:
 
 
 async def _ask(
-    method: str, url: str, form: dict[str, str] | None = None
+    method: str, url: str, form: dict[str, str] | None = None, *, bearer: str | None = None
 ) -> tuple[int, dict[str, Any]]:
     """What the provider answers. Redirects are not followed: where one leads was not
     checked."""
@@ -165,7 +186,7 @@ async def _ask(
                 method,
                 address_url(address, url) if address else url,
                 data=form,
-                headers={"host": host},
+                headers={"host": host} | ({"authorization": f"Bearer {bearer}"} if bearer else {}),
                 extensions={"sni_hostname": parts.hostname},
             ) as response,
         ):
@@ -200,6 +221,8 @@ async def discover(issuer: str) -> Discovery:
             token_endpoint=document["token_endpoint"],
             jwks_uri=document["jwks_uri"],
             issuer=document["issuer"],
+            userinfo_endpoint=document.get("userinfo_endpoint") or None,
+            scopes=frozenset(document.get("scopes_supported") or ()),
         )
     except KeyError as exc:
         raise OidcError(f"The provider's discovery document is missing {exc}.") from exc
@@ -229,8 +252,18 @@ async def prove(issuer: str) -> None:
     first person who signs in."""
     discovery = await discover(issuer)
     await signing_keys(discovery)
-    # Only looked at: it answers nothing but a code.
+    # Only looked at: they answer nothing but a code, and a token.
     await _checked_address(discovery.token_endpoint)
+    if discovery.userinfo_endpoint:
+        await _checked_address(discovery.userinfo_endpoint)
+
+
+def _scope(discovery: Discovery) -> str:
+    """Okta sends groups only to whoever asks for them. Nobody else is asked: most providers
+    refuse the whole sign-in for one word that they do not know."""
+    okta = urlsplit(discovery.authorization_endpoint).path == "/oauth2/v1/authorize"
+    wanted = "openid email profile"
+    return f"{wanted} groups" if okta and "groups" in discovery.scopes else wanted
 
 
 def authorization_url(
@@ -246,7 +279,7 @@ def authorization_url(
         "response_type": "code",
         "client_id": client_id,
         "redirect_uri": redirect_uri,
-        "scope": "openid email profile",
+        "scope": _scope(discovery),
         "state": state,
         "nonce": nonce,
         "code_challenge": challenge_for(verifier),
@@ -264,8 +297,8 @@ async def exchange_code(
     client_id: str,
     client_secret: str,
     verifier: str,
-) -> str:
-    """Trade the authorisation code for an ID token. Returns the raw token."""
+) -> Tokens:
+    """Trade the authorisation code for an ID token, which is not looked at here."""
     form = {
         "grant_type": "authorization_code",
         "code": code,
@@ -283,7 +316,8 @@ async def exchange_code(
     token = body.get("id_token")
     if not token:
         raise OidcError("The identity provider returned no ID token.")
-    return str(token)
+    access = body.get("access_token")
+    return Tokens(str(token), access if isinstance(access, str) and access else None)
 
 
 def _from_microsoft(issuer: str) -> bool:
@@ -298,8 +332,27 @@ def _address_verified(claims: dict[str, Any], issuer: str) -> bool:
     account is in. It is documented as a boolean and arrives as a word or a number as well.
     """
     if "email_verified" in claims or not _from_microsoft(issuer):
-        return claims.get("email_verified") is True
+        return claims.get("email_verified") is True and not _private_google(claims, issuer)
     return str(claims.get("xms_edov")).lower() in {"true", "1"}
+
+
+def _private_google(claims: dict[str, Any], issuer: str) -> bool:
+    """An account that no organisation has made, with an address that is not Google's.
+
+    Anybody can make one with the address they have at work, and still has it when they no
+    longer work there. Google names the organisation in `hd`, and says that without it the
+    address proves nothing.
+    """
+    return (
+        issuer.rstrip("/") == GOOGLE
+        and not claims.get("hd")
+        and not str(claims.get("email")).lower().endswith("@gmail.com")
+    )
+
+
+def _elsewhere(claims: dict[str, Any], name: str) -> bool:
+    named = claims.get("_claim_names")
+    return (isinstance(named, dict) and name in named) or claims.get("hasgroups") is True
 
 
 def _groups(claims: dict[str, Any], name: str) -> list[str] | None:
@@ -314,23 +367,60 @@ def _groups(claims: dict[str, Any], name: str) -> list[str] | None:
     if isinstance(found, str) and found:
         # Some send the only one as a word. Never split: a name may have a comma in it.
         return [found]
-    elsewhere = claims.get("_claim_names")
-    if (isinstance(elsewhere, dict) and name in elsewhere) or claims.get("hasgroups") is True:
-        return None
-    return []
+    return None if _elsewhere(claims, name) else []
 
 
-def verify(
-    raw_token: str,
-    *,
-    keys: PyJWKSet,
-    issuer: str,
-    client_id: str,
-    nonce: str,
-    groups_claim: str,
+async def _with_userinfo(
+    claims: dict[str, Any], discovery: Discovery, access_token: str | None, groups_claim: str
+) -> dict[str, Any]:
+    """The claims, and what is missing among them from `/userinfo`. What the token says is
+    signed, and stays."""
+    no_groups = groups_claim not in claims and not _elsewhere(claims, groups_claim)
+    if (
+        not discovery.userinfo_endpoint
+        or not access_token
+        or not (no_groups or "email" not in claims or "email_verified" not in claims)
+        # It has nothing there on whether an address is proven, nor on groups.
+        or _from_microsoft(discovery.issuer)
+    ):
+        return claims
+    try:
+        status, said = await _ask("GET", discovery.userinfo_endpoint, bearer=access_token)
+        if status != 200:
+            raise OidcError(f"/userinfo answered {status}")
+    except OidcError as exc:
+        logger.warning("a provider's /userinfo could not be read: %s", exc)
+        # Not known is not the same as none.
+        return claims | {"hasgroups": True} if no_groups else claims
+    if said.get("sub") != claims["sub"]:
+        raise OidcError("The identity provider described somebody else.")
+    wanted = {"name", "preferred_username", groups_claim}
+    # An address and whether it is verified belong together.
+    if str(claims.get("email", said.get("email"))).lower() == str(said.get("email")).lower():
+        wanted |= {"email", "email_verified"}
+    return {name: value for name, value in said.items() if name in wanted} | claims
+
+
+async def identify(
+    discovery: Discovery, tokens: Tokens, *, client_id: str, nonce: str, groups_claim: str
 ) -> Identity:
-    """Everything in this module's docstring, in one place, before a person is
-    signed in on the strength of this token."""
+    """Who has signed in, by the token and whatever the provider adds to it."""
+    claims = read(
+        tokens.id_token,
+        keys=await signing_keys(discovery),
+        issuer=discovery.issuer,
+        client_id=client_id,
+        nonce=nonce,
+    )
+    claims = await _with_userinfo(claims, discovery, tokens.access_token, groups_claim)
+    return person(claims, issuer=discovery.issuer, groups_claim=groups_claim)
+
+
+def read(
+    raw_token: str, *, keys: PyJWKSet, issuer: str, client_id: str, nonce: str
+) -> dict[str, Any]:
+    """What a token says, once it is sure that it is the provider's, for this deployment and
+    for this sign-in. Without this nothing in it means anything."""
     try:
         wanted = jwt.get_unverified_header(raw_token)["kid"]
         key = next(
@@ -345,7 +435,8 @@ def verify(
             key.key,
             algorithms=["RS256", "RS384", "RS512", "ES256", "ES384"],
             audience=client_id,
-            issuer=issuer,
+            # Google may write its own without the scheme, and says so.
+            issuer=[issuer, "accounts.google.com"] if issuer == GOOGLE else issuer,
             leeway=CLOCK_SKEW_SECONDS,
             options={"require": ["exp", "iat", "sub", "aud", "iss"]},
         )
@@ -356,17 +447,25 @@ def verify(
         # The token is genuine and was not minted for this sign-in. Accepting
         # it would let one obtained anywhere else be replayed into this one.
         raise OidcError("The identity token does not belong to this sign-in.")
+    return claims
 
+
+def person(claims: dict[str, Any], *, issuer: str, groups_claim: str) -> Identity:
+    """Whom claims that were read describe, if somebody vouches for their address."""
+    help_with = ""
+    if _from_microsoft(issuer) and "xms_edov" not in claims:
+        help_with = (
+            " At Microsoft Entra ID, add the optional claims email and xms_edov to the ID token."
+        )
     email = claims.get("email")
     if not email:
-        raise OidcError("The identity provider did not return an email address.")
+        raise OidcError("The identity provider did not return an email address." + help_with)
+    if claims.get("email_verified") is True and _private_google(claims, issuer):
+        raise OidcError(
+            "This is a private Google account, which anybody can make with this address. "
+            "Sign in with the one that your organisation gave you in Google Workspace."
+        )
     if not _address_verified(claims, issuer):
-        help_with = ""
-        if _from_microsoft(issuer) and "xms_edov" not in claims:
-            help_with = (
-                " At Microsoft Entra ID, add the optional claims email and xms_edov to the "
-                "ID token."
-            )
         raise OidcError(
             "The identity provider has not verified this email address. "
             "An account is not created for an address nobody has confirmed." + help_with

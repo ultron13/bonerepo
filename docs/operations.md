@@ -344,8 +344,20 @@ configuration*. Nobody can sign in without the first two:
   `adminGroup` is an id as well.
 
 The issuer is `https://login.microsoftonline.com/<tenant id>/v2.0`, with the id of your tenant
-and not `common`. This is from Microsoft's documentation and has not been tried with a real
-tenant.
+and not `common`.
+
+**Okta**: use the address of your organisation, `https://<you>.okta.com`, as the issuer. In the
+application's sign-on settings add a groups claim named `groups` with a filter, for the ID
+token. Okta says only at its `/userinfo` whether an address is verified, and Plimsoll asks
+there.
+
+**Google** works with the issuer `https://accounts.google.com`. Only accounts of a Google
+Workspace organisation and `@gmail.com` get in: anybody can make a private Google account with
+the address they have at work, and keep it when they leave. Google sends no groups, so do not
+set `adminGroup`. Give roles by hand under *People*.
+
+These three are tried against stand-ins that behave as the providers' documentation says, and
+not yet with real accounts. If yours behaves otherwise, please open an issue.
 
 Accounts created this way have no password. `password_hash` is NULL, and
 authentication refuses that, so there is no local credential to guess rather

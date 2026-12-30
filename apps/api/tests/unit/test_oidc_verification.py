@@ -75,15 +75,17 @@ def _token(key: rsa.RSAPrivateKey = _KEY, **overrides: Any) -> str:
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test-key"})
 
 
-def _verify(token: str, *, nonce: str = NONCE, groups_claim: str = "groups") -> oidc.Identity:
-    return oidc.verify(
+def _verify(
+    token: str, *, issuer: str = ISSUER, nonce: str = NONCE, groups_claim: str = "groups"
+) -> oidc.Identity:
+    claims = oidc.read(
         token,
         keys=PyJWKSet.from_json(_jwks(_KEY)),
-        issuer=ISSUER,
+        issuer=issuer,
         client_id=CLIENT_ID,
         nonce=nonce,
-        groups_claim=groups_claim,
     )
+    return oidc.person(claims, issuer=issuer, groups_claim=groups_claim)
 
 
 def test_a_genuine_token_signs_the_person_in() -> None:
@@ -212,14 +214,7 @@ ENTRA = "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/
 
 def _entra(issuer: str = ENTRA, **claims: Any) -> oidc.Identity:
     claims = {"iss": issuer, "email_verified": None, **claims}
-    return oidc.verify(
-        _token(**claims),
-        keys=PyJWKSet.from_json(_jwks(_KEY)),
-        issuer=issuer,
-        client_id=CLIENT_ID,
-        nonce=NONCE,
-        groups_claim="groups",
-    )
+    return _verify(_token(**claims), issuer=issuer)
 
 
 @pytest.mark.parametrize("said", [True, "true", "True", "1", 1])
@@ -259,6 +254,98 @@ def test_nobody_else_can_use_the_words_of_entra(issuer: str) -> None:
     """At another provider the same claim may be what somebody typed in their profile."""
     with pytest.raises(OidcError, match="has not verified"):
         _entra(issuer, xms_edov=True)
+
+
+GOOGLE = "https://accounts.google.com"
+
+
+@pytest.mark.parametrize(
+    ("claims", "right"),
+    [
+        ({"hd": "example.com"}, True),
+        # An organisation can have a second domain. `hd` is its first.
+        ({"hd": "example.org"}, True),
+        ({"email": "sam@gmail.com"}, True),
+        ({}, False),
+        ({"hd": ""}, False),
+        ({"email": "sam@gmail.com.example.com"}, False),
+    ],
+)
+def test_google_speaks_for_its_own_accounts(claims: dict[str, Any], right: bool) -> None:
+    token = _token(iss=GOOGLE, **claims)
+    if right:
+        assert _verify(token, issuer=GOOGLE).email
+    else:
+        with pytest.raises(OidcError, match="private Google account"):
+            _verify(token, issuer=GOOGLE)
+
+
+def test_only_google_may_leave_out_the_scheme() -> None:
+    short = _token(iss="accounts.google.com", hd="example.com")
+    assert _verify(short, issuer=GOOGLE).email
+    with pytest.raises(OidcError, match="not valid"):
+        _verify(short)
+
+
+async def _identify(
+    monkeypatch: pytest.MonkeyPatch, userinfo: httpx.Response, **claims: Any
+) -> oidc.Identity:
+    answers = _answers(userinfo_endpoint=f"{ISSUER}/userinfo") | {"/userinfo": userinfo}
+    seen = _provider(monkeypatch, answers)
+    found = await oidc.identify(
+        await oidc.discover(ISSUER),
+        oidc.Tokens(_token(**claims), "the-access-token"),
+        client_id=CLIENT_ID,
+        nonce=NONCE,
+        groups_claim="groups",
+    )
+    asked = [request for request in seen if request.url.path == "/userinfo"]
+    assert all(it.headers["authorization"] == "Bearer the-access-token" for it in asked)
+    return found
+
+
+def _says(**claims: Any) -> httpx.Response:
+    return httpx.Response(200, json={"sub": "idp-subject-1"} | claims)
+
+
+async def test_what_the_token_leaves_out_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    told = _says(email="sam@example.com", email_verified=True, name="Other", groups=["a"])
+    found = await _identify(monkeypatch, told, email=None, email_verified=None, groups=None)
+    # What is signed stays.
+    assert (found.email, found.name, found.groups) == ("sam@example.com", "Sam Patel", ["a"])
+
+
+async def test_what_was_said_of_somebody_else_is_not_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = httpx.Response(200, json={"sub": "other", "email": "x@example.com"})
+    with pytest.raises(OidcError, match="somebody else"):
+        await _identify(monkeypatch, other, email=None)
+
+
+async def test_another_address_being_verified_verifies_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    told = _says(email="mine@example.com", email_verified=True)
+    with pytest.raises(OidcError, match="has not verified"):
+        await _identify(monkeypatch, told, email="yours@example.com", email_verified=None)
+    # Nor does it turn a no into a yes.
+    with pytest.raises(OidcError, match="has not verified"):
+        await _identify(
+            monkeypatch, _says(email="sam@example.com", email_verified=True), email_verified=False
+        )
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(503), httpx.Response(200, text="a.jwt.x")])
+async def test_groups_that_could_not_be_asked_for_are_not_none(
+    monkeypatch: pytest.MonkeyPatch, answer: httpx.Response
+) -> None:
+    """Whoever is in one would lose their role for a moment's fault at the provider."""
+    assert (await _identify(monkeypatch, answer, groups=None)).groups is None
+
+
+async def test_groups_that_were_asked_for_can_be_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert (await _identify(monkeypatch, _says(), groups=None)).groups == []
 
 
 async def test_a_discovery_document_naming_a_different_issuer_is_refused(
@@ -334,7 +421,7 @@ def _answers(**named: str) -> dict[str, httpx.Response]:
     }
 
 
-async def _exchange(discovery: oidc.Discovery) -> str:
+async def _exchange(discovery: oidc.Discovery) -> oidc.Tokens:
     return await oidc.exchange_code(
         discovery,
         code="c",
@@ -350,7 +437,7 @@ async def test_it_connects_to_the_address_it_checked(monkeypatch: pytest.MonkeyP
     seen = _provider(monkeypatch, _answers())
     found = await oidc.discover(ISSUER)
     assert (await oidc.signing_keys(found)).keys
-    assert await _exchange(found) == "a.b.c"
+    assert await _exchange(found) == oidc.Tokens("a.b.c", None)
     assert [(request.method, request.url.path) for request in seen] == [
         ("GET", DISCOVERY),
         ("GET", "/jwks"),
@@ -376,7 +463,7 @@ async def test_an_issuer_inside_the_network_is_not_asked(
     assert address not in str(refused.value)
 
 
-@pytest.mark.parametrize("endpoint", ["jwks_uri", "token_endpoint"])
+@pytest.mark.parametrize("endpoint", ["jwks_uri", "token_endpoint", "userinfo_endpoint"])
 async def test_nor_is_what_its_document_names(
     monkeypatch: pytest.MonkeyPatch, endpoint: str
 ) -> None:
