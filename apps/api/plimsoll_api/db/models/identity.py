@@ -94,3 +94,25 @@ class UserGroup(Base):
     seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class UserIdentity(Base):
+    """Whom a provider means by an id of its own. An address can be given to somebody new."""
+
+    __tablename__ = "user_identities"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    issuer: Mapped[str] = mapped_column(String(512), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(512), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    # Some providers give everybody another id for each application.
+    client_id: Mapped[str] = mapped_column(String(512), nullable=False)
+    # Who came with this person's address and another id, until an administrator has said
+    # whether that is them.
+    other_subject: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    other_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

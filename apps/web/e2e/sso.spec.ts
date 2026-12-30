@@ -186,6 +186,28 @@ test("an administrator turns on single sign-on and somebody signs in with it", a
     await expect(them).toContainText("Administrator with the group");
     await them.getByRole("combobox").selectOption("");
     await expect(them).toContainText("Engineer with the group");
+    // The address is given to somebody else at the provider. They do not get in, and an
+    // administrator says here who it is.
+    await guestPage.request.post("http://idp-fixture:8082/control", {
+      data: {
+        plimsoll_email: email,
+        plimsoll_sub: `new-${suffix}`,
+        plimsoll_groups: `eng-${suffix}`,
+      },
+    });
+    await guestPage.goto(startUrl);
+    await expect(guestPage.getByText(/Ask an administrator/)).toBeVisible();
+    await page.reload();
+    await expect(them).toContainText("another account than before");
+    page.once("dialog", (dialog) => void dialog.accept());
+    await them.getByRole("button", { name: "Somebody new" }).click();
+    const former = page.getByRole("listitem").filter({ hasText: "former-" }).filter({
+      hasText: email,
+    });
+    await expect(former).toContainText("SUSPENDED");
+    await expect(former).not.toContainText("another account than before");
+    await guestPage.goto(startUrl);
+    await expect(guestPage.getByRole("heading", { name: "Runs" })).toBeVisible();
     await guest.close();
 
     // Taking the group's role away, which is asked first.

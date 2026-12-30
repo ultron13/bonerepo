@@ -18,6 +18,7 @@ test can ask for the tokens that should be refused:
     ?plimsoll_groups_as=word         the only group as a word, and not in a list
     ?plimsoll_groups_as=left-out     too many to send, as Entra ID says it
     ?plimsoll_email=someone@x.test   who signs in
+    ?plimsoll_sub=other              somebody else, whatever their address
 
 A browser flow is started by the API, which builds the authorize URL itself, so
 those cannot be passed in the query string. `POST /control` sets them for the
@@ -139,7 +140,9 @@ class Handler(BaseHTTPRequestHandler):
                 "email_verified": query.get("plimsoll_email_verified", "true") == "true",
                 "name": query.get("plimsoll_name", "SSO User"),
                 **_groups(groups, query.get("plimsoll_groups_as", "list")),
-                "sub": query.get("plimsoll_sub", "idp-fixture-subject"),
+                # Everybody has one of their own, as at a real one.
+                "sub": query.get("plimsoll_sub")
+                or f"subject-of-{query.get('plimsoll_email', 'sso-user@example.com')}",
                 # PKCE, recorded so the token endpoint can refuse a verifier
                 # that does not match -- which is the only reason PKCE is worth
                 # having, and so worth a fixture that checks it.

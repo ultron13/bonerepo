@@ -11,6 +11,9 @@ this organisation, and the three decisions it makes are the ones worth stating:
 * A deactivated user stays deactivated. Offboarding that a second sign-in route
   walks around is not offboarding, and this is exactly the route somebody would
   reach for after being removed.
+* Somebody is known by the provider's own id for them, and by their address only until
+  that is known. An address is given to somebody new when its owner leaves, and is
+  not a reason to give them that person's account.
 * Group membership is authoritative on every sign-in, in both directions. A
   provider that has taken somebody out of a group has said something, and only
   honouring it in the granting direction would mean that groups give and
@@ -35,14 +38,22 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from plimsoll_api.repositories import groups, members, organizations, users_admin
+from plimsoll_api.repositories import (
+    groups,
+    members,
+    organizations,
+    user_identities,
+    users_admin,
+)
 from plimsoll_api.repositories import identity_providers as repo
 from plimsoll_api.security.oidc import Identity, OidcError
 
 ADMIN = "ORG_ADMIN"
+NOT_ACTIVE = "This account is not active."
 
 
 @dataclass(frozen=True)
@@ -50,6 +61,20 @@ class SignedIn:
     user_id: uuid.UUID
     # What this sign-in gave and took, for the audit log. Not the groups it came from.
     changed: dict[str, Any]
+    # Their address before and now, when the provider gave them another.
+    moved: tuple[str, str] | None = None
+
+
+class AnotherPerson(OidcError):
+    """Came with the address of somebody who is known, and is not them."""
+
+    def __init__(self, user_id: uuid.UUID, subject: str) -> None:
+        super().__init__(
+            "This address belongs here to another account at your identity provider. Ask an "
+            "administrator: they are asked under People whether you are the same person."
+        )
+        self.user_id = user_id
+        self.subject = subject
 
 
 def domain_permitted(email: str, allowed: list[str]) -> bool:
@@ -104,6 +129,25 @@ async def _create(session: AsyncSession, org_id: uuid.UUID, identity: Identity) 
     return uuid.UUID(str(row.id))
 
 
+async def _by_address(
+    session: AsyncSession, identity: Identity, provider: Any
+) -> sa.Row[Any] | None:
+    """Whoever has this address, and whom the provider has not named yet: invited, or here
+    from before it was asked for."""
+    found = await repo.find_user_by_email(session, identity.email)
+    if found is None:
+        return None
+    known = await user_identities.of(session, found.id, provider.issuer)
+    if known is not None:
+        # At some providers everybody has another id for each application.
+        if known.client_id == provider.client_id:
+            raise AnotherPerson(found.id, identity.subject)
+        await user_identities.forget(session, found.id, provider.issuer)
+    if found.status != "ACTIVE":
+        raise OidcError(NOT_ACTIVE)
+    return found
+
+
 async def sign_in(
     session: AsyncSession,
     *,
@@ -119,16 +163,31 @@ async def sign_in(
             f"{identity.email.rsplit('@', 1)[-1]}."
         )
 
-    existing = await repo.find_user_by_email(session, identity.email)
+    existing = await user_identities.person(session, provider.issuer, identity.subject)
+    moved = None
     if existing is None:
-        user_id = await _create(session, org_id, identity)
+        existing = await _by_address(session, identity, provider)
+        user_id = existing.id if existing else await _create(session, org_id, identity)
+        if not await user_identities.know(
+            session,
+            org_id=org_id,
+            user_id=user_id,
+            issuer=provider.issuer,
+            subject=identity.subject,
+            client_id=provider.client_id,
+        ):
+            raise OidcError("Somebody signed in with this address at the same time. Try again.")
     elif existing.status != "ACTIVE":
-        raise OidcError("This account is not active.")
+        raise OidcError(NOT_ACTIVE)
     else:
-        user_id = uuid.UUID(str(existing.id))
+        user_id = existing.id
+        if existing.email != identity.email.lower() and await users_admin.set_email(
+            session, user_id, identity.email
+        ):
+            moved = (existing.email, identity.email.lower())
 
     if identity.groups is None:
-        return SignedIn(user_id, {})
+        return SignedIn(user_id, {}, moved)
 
     before = await _held(session, user_id)
     await groups.confirm(
@@ -147,4 +206,4 @@ async def sign_in(
         # They were the last. The sign-in still succeeds, with the role they had: refusing
         # it would lock out the one person able to correct the group.
         await users_admin.set_role(session, user_id, ADMIN)
-    return SignedIn(user_id, _difference(before, await _held(session, user_id)))
+    return SignedIn(user_id, _difference(before, await _held(session, user_id)), moved)

@@ -5,6 +5,22 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Security
+
+- **With single sign-on, somebody is known by your provider's own id for them, and not by their
+  address.** When an address was given to somebody new, that person came into the account of
+  whoever had it before, with everything they may do. Now they do not get in, and an
+  administrator says under *People* whether it is still the same person. Whoever signed in
+  before is known from the audit log.
+
+### Changed
+
+- Somebody whose address changes at your provider keeps their account, and has the new address
+  here from their next sign-in. That is also the one to sign in with, for whoever has a password
+  as well.
+
 ## 0.1.12 (2026-12-30)
 
 **Upgrade if anybody signs in through Google**, because of the security fix below. If you use

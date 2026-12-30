@@ -473,6 +473,8 @@ export interface User {
   groups: string[];
   /** When a sign-in last said which groups they are in. */
   groupsSeenAt: string | null;
+  /** When somebody came with this address whom the provider says is not them. */
+  otherAt: string | null;
   status: "ACTIVE" | "SUSPENDED";
   createdAt: string;
 }

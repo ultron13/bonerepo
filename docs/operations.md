@@ -241,6 +241,7 @@ A refusal is an event too, so an attack can be seen while it happens.
 | `audit.auth.session_replayed` | A session that was already used was presented again | It is ended. Reset that password, and read what the account did |
 | `audit.auth.sso_refused` | The identity provider's answer did not hold | Usually a setting. Many: look at the provider's own log |
 | `audit.auth.sso_groups_left_out` | Somebody is in more groups than the provider sends, and it sent none. Their role stayed as it was | [Tell the provider which groups to send](#single-sign-on). Until then, leaving the administrators' group changes nothing for them |
+| `audit.auth.sso_another_person` | Somebody came with the address of a person who is known, and is another account at your provider | Look under *People*, and ask who it is |
 | `audit.auth.sso_roles_changed` | A sign-in gave somebody a role or took one, because their groups changed. It says which | Nothing, if you expected it |
 | `audit.organization.group_added`, `group_changed` | A group was given a role in the whole organisation | With `ORG_ADMIN`, ask who did it: everybody in that group administers |
 | `audit.run.target_refused` | A run was aimed where it may not go | Ask who started it |
@@ -331,6 +332,15 @@ providers it is one click, and leads back to the page where somebody was. Withou
 has a role it is 14 days.
 
 For a script, `/api/v1/organization-groups` and `/api/v1/projects/{id}/groups` do the same.
+
+**An address that somebody new has.** Somebody is known by your provider's own id for them. If
+an address comes with another id, nobody gets in, and *People* asks an administrator:
+
+- *Still …*: the account was made anew at your provider. They get their account here back.
+- *Somebody new*: the account here is deactivated and lets go of the address. Whoever has it now
+  gets one of their own at their next sign-in, with nothing of the one before.
+
+Ask the person before you answer: the first gives them everything that the account may do.
 
 **Before you turn single sign-on off**, the page says who has no password and could no longer
 sign in. Make sure that an administrator with a password is left.

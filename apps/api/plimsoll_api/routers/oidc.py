@@ -26,6 +26,7 @@ from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import get_bus
 from plimsoll_api.observability import AUTH_FAILURES
 from plimsoll_api.repositories import identity_providers as repo
+from plimsoll_api.repositories import user_identities
 from plimsoll_api.security import oidc
 from plimsoll_api.security.oidc import OidcError
 from plimsoll_api.security.secrets import get_key_provider
@@ -121,6 +122,24 @@ async def start(slug: str, session: AnonymousSession) -> RedirectResponse:
     return redirect
 
 
+async def _note_another(
+    org_id: uuid.UUID, exc: service.AnotherPerson, issuer: str, address: str | None
+) -> None:
+    """For an administrator to decide. In a transaction of its own: the sign-in's is undone."""
+    async with session_for_org(org_id, EVERYTHING) as session:
+        await user_identities.note_other(session, exc.user_id, issuer, exc.subject)
+        await audit.record_for_user(
+            session,
+            org_id=org_id,
+            user_id=exc.user_id,
+            action="auth.sso_another_person",
+            entity_type="user",
+            entity_id=exc.user_id,
+            metadata={"issuer": issuer, "subject": exc.subject},
+            address=address,
+        )
+
+
 @router.get("/callback")
 async def callback(
     request: Request,
@@ -197,6 +216,8 @@ async def callback(
         except OidcError as exc:
             AUTH_FAILURES.labels(reason="single_sign_on").inc()
             security_events.later(security_events.sso_refused(org_id, client_address(request)))
+            if isinstance(exc, service.AnotherPerson):
+                await _note_another(org_id, exc, provider.issuer, client_address(request))
             raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
 
         await audit.record_for_user(
@@ -209,6 +230,17 @@ async def callback(
             metadata={"issuer": provider.issuer, "subject": identity.subject},
             address=client_address(request),
         )
+        if signed_in.moved:
+            await audit.record_for_user(
+                session,
+                org_id=org_id,
+                user_id=user_id,
+                action="user.address_changed",
+                entity_type="user",
+                entity_id=user_id,
+                metadata={"before": signed_in.moved[0], "after": signed_in.moved[1]},
+                address=client_address(request),
+            )
         if signed_in.changed:
             await audit.record_for_user(
                 session,

@@ -43,6 +43,9 @@ class User(BaseModel):
     groups: list[str]
     # When a sign-in last said which groups they are in. A role from one ends 30 days later.
     groups_seen_at: datetime | None = Field(serialization_alias="groupsSeenAt")
+    # When somebody came with this address whom the provider says is not them. An
+    # administrator says which: `same-person` or `somebody-new`.
+    other_at: datetime | None = Field(serialization_alias="otherAt")
     status: UserStatus
     created_at: datetime = Field(serialization_alias="createdAt")
 

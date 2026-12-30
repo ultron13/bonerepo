@@ -452,6 +452,9 @@ def read(
 
 def person(claims: dict[str, Any], *, issuer: str, groups_claim: str) -> Identity:
     """Whom claims that were read describe, if somebody vouches for their address."""
+    # A provider may use 255 characters, and none that are not printed.
+    if not str(claims["sub"]).isprintable() or not 0 < len(str(claims["sub"])) <= 512:
+        raise OidcError("The identity provider's id for this person cannot be used.")
     help_with = ""
     if _from_microsoft(issuer) and "xms_edov" not in claims:
         help_with = (
