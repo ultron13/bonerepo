@@ -183,6 +183,7 @@ async def alone() -> Any:
         issuer=ISSUER,
     )
     yield org, admin, await _email(org, admin)
+    await _run(org, "DELETE FROM identity_providers")
     _drop_org(org)
 
 
