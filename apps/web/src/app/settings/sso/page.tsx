@@ -76,6 +76,16 @@ function Settings({
           hint="Just the issuer. Everything below it is read from the provider's own discovery document, and checked before this is saved."
         />
         <Input label="Client ID" value={clientId} onChange={setClientId} />
+        {current !== null && clientId.trim() !== current.clientId ? (
+          <p
+            role="status"
+            className="rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-slate-200"
+          >
+            With another client ID, everybody is known by their email address once more, until they
+            next sign in. If an address was given to somebody new, that person comes into the old
+            account. Deactivate whoever has left under People before you save this.
+          </p>
+        ) : null}
         <Input
           label="Client secret"
           value={clientSecret}

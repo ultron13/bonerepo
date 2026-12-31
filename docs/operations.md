@@ -249,6 +249,7 @@ A refusal is an event too, so an attack can be seen while it happens.
 | `audit.auth.sso_refused` | The identity provider's answer did not hold | Usually a setting. Many: look at the provider's own log |
 | `audit.auth.sso_groups_left_out` | Somebody is in more groups than the provider sends, and it sent none. Their role stayed as it was | [Tell the provider which groups to send](#single-sign-on). Until then, leaving the administrators' group changes nothing for them |
 | `audit.auth.sso_another_person` | Somebody came with the address of a person who is known, and is another account at your provider | Look under *People*, and ask who it is |
+| `audit.auth.sso_known_anew` | Somebody came with another id than before, after the client ID was changed, and was known by their address | Right after such a change, nothing. Look whether it was somebody who has the address of a person who left |
 | `audit.auth.sso_roles_changed` | A sign-in gave somebody a role or took one, because their groups changed. It says which | Nothing, if you expected it |
 | `audit.organization.group_added`, `group_changed` | A group was given a role in the whole organisation | With `ORG_ADMIN`, ask who did it: everybody in that group administers |
 | `audit.run.target_refused` | A run was aimed where it may not go | Ask who started it |
@@ -388,6 +389,13 @@ an address comes with another id, nobody gets in, and *People* asks an administr
   gets one of their own at their next sign-in, with nothing of the one before.
 
 Ask the person before you answer: the first gives them everything that the account may do.
+
+**Before you change the client ID.** Entra ID gives everybody another id for each application, so
+with a new `clientId` everybody is known by their address once more, until they have signed in.
+In that time somebody new with an old address comes into the account of whoever had it, and
+nobody is asked. So *deactivate* whoever has left first, under *People*. Afterwards the audit log
+has `auth.sso_known_anew` for each person who came with another id than before. Another issuer
+does the same, and leaves no such line.
 
 **Before you turn single sign-on off**, the page says who has no password and could no longer
 sign in. Make sure that an administrator with a password is left.

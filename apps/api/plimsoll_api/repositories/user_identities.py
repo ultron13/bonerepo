@@ -64,6 +64,18 @@ async def know(
     ).first() is not None
 
 
+async def came_by(session: AsyncSession, user_id: uuid.UUID, issuer: str, client_id: str) -> None:
+    """The application they were last seen in. Where ids are the same in all of them, this is
+    what says that theirs holds for the one that is set now."""
+    await session.execute(
+        sa.text(
+            "UPDATE user_identities SET client_id = :client "
+            "WHERE user_id = :user AND issuer = :issuer AND client_id <> :client"
+        ),
+        {"user": user_id, "issuer": issuer, "client": client_id},
+    )
+
+
 async def forget(session: AsyncSession, user_id: uuid.UUID, issuer: str) -> None:
     await session.execute(
         sa.text("DELETE FROM user_identities WHERE user_id = :user AND issuer = :issuer"),
