@@ -179,3 +179,44 @@ test("a password can be changed, and one that is forgotten is replaced", async (
   await choose(later, "another of my own");
   await expect(later.getByRole("heading", { name: "Runs" })).toBeVisible();
 });
+
+test("whoever has the same password in two organisations is asked which", async ({ page }) => {
+  // What the API answers is tested there. This is whether somebody finds the way.
+  const sent: { organization?: string }[] = [];
+  await page.route(/\/api\/v1\/auth\/login$/, async (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    const chosen = body.organization === "globex";
+    await route.fulfill({
+      status: chosen ? 401 : 409,
+      headers: {
+        "access-control-allow-origin": new URL(page.url()).origin,
+        "access-control-allow-credentials": "true",
+      },
+      json: {
+        error: {
+          code: chosen ? "UNAUTHENTICATED" : "CONFLICT",
+          message: chosen ? "Email or password is incorrect." : "Choose which.",
+          details: chosen
+            ? {}
+            : {
+                organizations: [
+                  { slug: "acme", name: "Acme & Sons" },
+                  { slug: "globex", name: "Globex" },
+                ],
+              },
+          requestId: "-",
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Email" }).fill("ada@example.com");
+  await page.getByRole("textbox", { name: "Password" }).fill("the same in both");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Which organisation?" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Acme & Sons" })).toBeVisible();
+  await page.getByRole("button", { name: "Globex" }).click();
+  await expect(page.getByText("Email or password is incorrect.")).toBeVisible();
+  expect(sent.map(({ organization }) => organization)).toEqual([undefined, "globex"]);
+});

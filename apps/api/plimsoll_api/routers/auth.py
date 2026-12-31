@@ -25,6 +25,7 @@ from plimsoll_api.services.auth import (
     AuthenticationFailed,
     PasswordIsTemporary,
     ProviderDecides,
+    WhichOrganisation,
     authenticate,
 )
 from plimsoll_api.services.refresh import (
@@ -78,8 +79,19 @@ async def login(
         raise
     try:
         access, refresh, ttl = await authenticate(
-            session, body.email, body.password, address, body.new_password
+            session,
+            body.email,
+            body.password,
+            address,
+            new_password=body.new_password,
+            organization=body.organization,
         )
+    except WhichOrganisation as exc:
+        await record_success(body.email)
+        # Only the ones that this password opens.
+        raise PlimsollError(
+            ErrorCode.CONFLICT, str(exc), details={"organizations": exc.among}
+        ) from exc
     except ProviderDecides as exc:
         AUTH_FAILURES.labels(reason="provider").inc()
         await record_success(body.email)

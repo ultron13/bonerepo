@@ -19,10 +19,7 @@ from plimsoll_contracts.users import UserInvite
 
 ACTIVE = "ACTIVE"
 SUSPENDED = "SUSPENDED"
-ADDRESS_NOT_FREE = (
-    "This address cannot be invited. If the person is not in the list of people already, "
-    "use another address of theirs."
-)
+ADDRESS_NOT_FREE = "Somebody in this organisation has this address already."
 
 
 async def invite(
@@ -40,9 +37,8 @@ async def invite(
             password_hash=hash_password(password),
         )
     except IntegrityError as exc:
-        # 23505 is unique_violation: the address has an account, here or in another
-        # organisation. Which of the two is not said, and neither is that there is one
-        # elsewhere: it is another customer's business who works for them.
+        # 23505 is unique_violation. Of this organisation alone: an account of theirs in
+        # another one is no reason, and nobody here is told of it.
         if getattr(exc.orig, "sqlstate", None) == "23505":
             raise PlimsollError(
                 ErrorCode.CONFLICT,

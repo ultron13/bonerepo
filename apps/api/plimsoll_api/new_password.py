@@ -22,11 +22,17 @@ from plimsoll_api.repositories import users_admin
 from plimsoll_api.services import audit, passwords
 
 
-async def new_password(email: str, *, administrator: bool) -> str:
+async def new_password(email: str, *, administrator: bool, organisation: str | None = None) -> str:
     async with session_for_org(None, NOTHING) as session:
-        found = await repo.lookup_for_login(session, email)
-    if found is None:
-        raise SystemExit(f"Nobody here has the address {email}.")
+        accounts = await repo.accounts_of(session, email)
+    names = ", ".join(row.organization_slug for row in accounts)
+    accounts = [row for row in accounts if organisation in (None, row.organization_slug)]
+    if not accounts:
+        where = f" in {organisation}" if organisation else ""
+        raise SystemExit(f"Nobody here has the address {email}{where}.")
+    if len(accounts) > 1:
+        raise SystemExit(f"{email} is in more than one. Add --organisation, with one of: {names}")
+    found = accounts[0]
     async with session_for_org(found.organization_id, EVERYTHING) as session:
         if administrator:
             await users_admin.one_at_a_time(session)
@@ -59,8 +65,15 @@ def main() -> int:
         action="store_true",
         help="also make them an active administrator, for an organisation that has none left",
     )
+    parser.add_argument(
+        "--organisation", help="its short name, for an address that is in more than one"
+    )
     asked = parser.parse_args()
-    password = asyncio.run(new_password(asked.email, administrator=asked.administrator))
+    password = asyncio.run(
+        new_password(
+            asked.email, administrator=asked.administrator, organisation=asked.organisation
+        )
+    )
     print(f"  Sign in as    {asked.email}\n  Password      {password}")
     print("It is shown this once, and is replaced at the first sign-in.", file=sys.stderr)
     return 0

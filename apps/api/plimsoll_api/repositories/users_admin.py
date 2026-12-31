@@ -140,7 +140,7 @@ async def revoke_all_refresh_tokens(session: AsyncSession, user_id: uuid.UUID) -
 
 
 async def set_email(session: AsyncSession, user_id: uuid.UUID, email: str) -> bool:
-    """False if somebody has that address already, here or in another organisation."""
+    """False if somebody has that address here already."""
     try:
         async with session.begin_nested():
             await session.execute(

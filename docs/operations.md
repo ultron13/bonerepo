@@ -293,6 +293,11 @@ A password has at least twelve characters, and no rules about signs. Both ways a
 log, as `auth.password_changed` and `user.password_replaced`; one from the server has
 `"from": "server"` and nobody's name. Ask who did it when you did not expect one.
 
+**Somebody who works for two organisations** on one installation has an account in each, with a
+password of its own, and may have the same address in both. The password decides which one opens.
+If it is the same in two, the page asks which, and tells nobody of it who does not know the
+password. The command above then needs `--organisation` as well, with its short name.
+
 Accounts from before this version keep their passwords, also those they were given.
 
 ## Single sign-on

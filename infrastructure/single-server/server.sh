@@ -9,6 +9,7 @@
 #   server.sh restore <directory>
 #   server.sh new-password <email> [--administrator]
 #                                  for somebody who cannot sign in, and nobody inside can help
+#                                  (--organisation NAME too, if the address is in several)
 #   server.sh compose ...          anything docker compose can do with it
 #
 # Of install:
@@ -33,7 +34,7 @@ DIR="${PLIMSOLL_SERVER_DIR:-$HOME/plimsoll-server}"
 SETTINGS="$DIR/settings.env"
 GENERATOR=plimsoll-server/generator:current
 
-usage() { sed -n '3,25p' "${BASH_SOURCE[0]}" | sed 's/^#//; s/^ //'; }
+usage() { sed -n '3,26p' "${BASH_SOURCE[0]}" | sed 's/^#//; s/^ //'; }
 say() { printf '%s\n' "$*"; }
 stop() { printf 'Stopped: %s\n' "$*" >&2; exit 1; }
 

@@ -59,10 +59,10 @@ async def sign_in_refused(email: str, address: str, action: str) -> None:
     """Nothing, when there is no such account: there is nobody whose trail it is in,
     and the address typed may be a password in the wrong box."""
     async with session_for_org(None, NOTHING) as session:
-        account = await users_repo.lookup_for_login(session, email)
-    if account is None:
-        return
-    await _refused(account.organization_id, action, address, user_id=account.id)
+        accounts = await users_repo.accounts_of(session, email)
+    # Each organisation has its own trail, and it was tried on all of them.
+    for account in accounts:
+        await _refused(account.organization_id, action, address, user_id=account.id)
 
 
 async def sign_in_throttled(email: str, address: str) -> None:

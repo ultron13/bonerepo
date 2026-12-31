@@ -294,6 +294,9 @@ export interface paths {
          *     which provider they are sent to -- it cannot make them anybody. A slug that
          *     names no provider is refused the same way a wrong one is, so this is not a
          *     way to enumerate which organisations use single sign-on.
+         *
+         *     Anybody may ask, and each time something is kept for ten minutes, so one address may
+         *     only ask so often.
          */
         get: operations["start_api_v1_auth_oidc__slug__start_get"];
         put?: never;
@@ -2226,6 +2229,8 @@ export interface components {
             password: string;
             /** Newpassword */
             newPassword?: string | null;
+            /** Organization */
+            organization?: string | null;
         };
         /** MeResponse */
         MeResponse: {

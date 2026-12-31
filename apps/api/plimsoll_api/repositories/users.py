@@ -1,23 +1,26 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-async def lookup_for_login(session: AsyncSession, email: str) -> sa.Row[Any] | None:
-    """Login goes through the SECURITY DEFINER function: no organisation is
-    known yet, so a direct read of `users` would be filtered to nothing."""
+async def accounts_of(session: AsyncSession, email: str) -> Sequence[sa.Row[Any]]:
+    """Everybody who has this address, one at most in each organisation. Through a SECURITY
+    DEFINER function: no organisation is known yet, so a direct read of `users` would be
+    filtered to nothing."""
     return (
         await session.execute(
             sa.text(
-                "SELECT id, organization_id, password_hash, status FROM auth_lookup_user(:email)"
+                "SELECT id, organization_id, password_hash, status, organization_slug, "
+                "  organization_name FROM auth_accounts_of(:email)"
             ),
             {"email": email},
         )
-    ).first()
+    ).all()
 
 
 async def get_profile(session: AsyncSession, user_id: uuid.UUID) -> sa.Row[Any] | None:

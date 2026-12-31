@@ -110,6 +110,8 @@ CREATE TABLE users (
     org_role_by_hand BOOLEAN NOT NULL DEFAULT true,  -- false: a sign-in gave it, and nobody chose
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- In lower case. One person's in an organisation, and maybe somebody's in another: nobody
+    -- proves that an address is theirs to invite, so none is kept from the others by it.
     UNIQUE (organization_id, email)
 );
 

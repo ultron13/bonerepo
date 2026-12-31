@@ -250,15 +250,16 @@ def test_an_unverified_address_does_not_become_an_account(
     assert "not verified" in response.text
 
 
-def test_an_address_of_another_organisation_gets_an_answer(
+def test_an_address_of_another_organisation_is_no_reason(
     configured: dict[str, str],
     created: list[str],  # noqa: F811
 ) -> None:
+    """Whoever invited it there may have had no business to, and is not asked here."""
     email = f"elsewhere-{uuid.uuid4().hex[:8]}@{DOMAIN}"
     created.append(_create(adminEmail=email).json()["id"])
     response = _sign_in(configured["startUrl"], plimsoll_email=email)
-    assert response.status_code == 401, response.text
-    assert "No account could be made" in response.text
+    assert response.status_code == 302, response.text
+    assert "plimsoll_refresh" in response.cookies
 
 
 def test_an_address_outside_the_declared_domains_gets_no_account(
