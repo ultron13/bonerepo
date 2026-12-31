@@ -117,6 +117,19 @@ def test_changing_it_ends_every_other_session(admin_client: httpx.Client) -> Non
         assert _login(elsewhere, email, MINE).status_code == 200
 
 
+def test_only_somebody_signed_in_has_one_to_change(
+    admin_client: httpx.Client, browser: httpx.Client
+) -> None:
+    body = {"currentPassword": ADMIN["password"], "newPassword": MINE}
+    assert browser.post("/api/v1/auth/password", json=body).status_code == 401
+    key = {"name": f"no-{uuid.uuid4().hex[:8]}", "scopes": ["admin.system"]}
+    made = admin_client.post("/api/v1/api-keys", json=key).json()
+    with_it = {"Authorization": f"Bearer {made['secret']}"}
+    answer = browser.post("/api/v1/auth/password", json=body, headers=with_it)
+    assert _code(answer) == (403, "PERMISSION_DENIED")
+    admin_client.delete(f"/api/v1/api-keys/{made['id']}")
+
+
 def test_guessing_the_current_one_is_slowed_down(admin_client: httpx.Client) -> None:
     invited = _invite(admin_client)
     with _in(str(invited["email"]), str(invited["temporaryPassword"])) as open_page:
