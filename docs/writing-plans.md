@@ -138,6 +138,7 @@ number of users stops asking too, and hides most of it.
 | A transaction takes seconds, its requests do not | Its controller counts the pauses: *Include duration of timer* |
 | Fewer requests than you worked out | The service is slower than you assumed. Users wait for it |
 | `INCONCLUSIVE`, the generators were short of processor | Fewer users for each generator, or fewer listeners and scripts in the plan |
+| `INCONCLUSIVE`, the load ended early or there were fewer users | Users stop at an error, a data file ran out, or the loop count is not infinite |
 | "Everybody got an answer" is broken | The service stopped answering some or all, and the plan has no response timeout |
 | The test does not start | *Look for problems* lists every reason at once |
 

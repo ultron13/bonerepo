@@ -247,3 +247,20 @@ def test_doubt_about_the_generators_goes_before_any_limit(threshold: float) -> N
     assert result.detail == "Too little processor."
     # What was found is kept, for whoever looks into it.
     assert result.rules[0].verdict in {Verdict.PASS, Verdict.FAIL}
+
+
+@pytest.mark.parametrize(
+    ("threshold", "expected"), [(100_000, Verdict.INCONCLUSIVE), (1, Verdict.FAIL)]
+)
+def test_less_load_than_asked_is_no_pass_and_no_excuse(threshold: float, expected: Verdict) -> None:
+    """What was kept under less says nothing. What was broken would be under all of it."""
+    result = evaluate(
+        [_rule(threshold=threshold)], _summary(), degraded=False, less_load="It ended early."
+    )
+    assert result.outcome is expected
+    assert result.detail == "It ended early."
+
+
+def test_less_load_than_asked_without_any_limit() -> None:
+    result = evaluate([], _summary(), degraded=False, less_load="It ended early.")
+    assert result.outcome is Verdict.INCONCLUSIVE

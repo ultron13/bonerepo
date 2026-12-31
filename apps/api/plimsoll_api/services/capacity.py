@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from plimsoll_contracts.agent import GeneratorHealth
@@ -16,6 +18,12 @@ NAMED = 3
 # Of the users who were to arrive. A rate that was not sent is not a rate that was held.
 MISSED_SHARE = 0.05
 MISSED = 5
+# An engine is there a little longer than its load, because it has to begin.
+EARLY_SECONDS = 5
+EARLY_SHARE = 0.05
+# Of the users that a generator was given.
+GONE_SHARE = 0.05
+GONE = 2
 
 
 def _at(moment: float) -> str:
@@ -82,5 +90,70 @@ def doubts(generators: list[tuple[int, GeneratorHealth | None]]) -> str:
         said.append(
             f"A clock was changed during the run: {_joined(moved)}. When things happened, "
             "and how many a second, cannot be told."
+        )
+    return " ".join(said)
+
+
+@dataclass(frozen=True)
+class Load:
+    """What one generator sent, against what it was given."""
+
+    ordinal: int
+    # Until its engine was gone. None when nobody knows.
+    lasted: float | None
+    users: int = 0
+    # Of the time in which all of them should have been there: how much was looked at, in how
+    # much of it there were fewer, and how few.
+    watched: float = 0
+    short: float = 0
+    fewest: int | None = None
+
+
+def less_than_asked(loads: Sequence[Load], duration: float, *, stopped: bool = False) -> str:
+    """How the load fell short of the one that was asked for, or nothing.
+
+    A target that was asked for less looks better for it, and nothing in its figures says so.
+    Worst with users who leave at an error: the more of them fail, the less it has to do.
+    """
+    ended = [
+        load
+        for load in loads
+        if load.lasted is not None
+        and duration - load.lasted > max(EARLY_SECONDS, EARLY_SHARE * duration)
+    ]
+    if ended and stopped:
+        lasted = max(load.lasted or 0 for load in ended)
+        return (
+            f"The run was stopped after {lasted:.0f} of {duration:.0f} seconds, so it does not "
+            "show that the load asked for was held."
+        )
+    said = []
+    if ended:
+        said.append(
+            f"The load was to last {duration:.0f} seconds and ended early: "
+            + _joined([f"generator {i.ordinal} after {i.lasted:.0f} seconds" for i in ended])
+            + "."
+        )
+    fewer = [
+        load
+        for load in loads
+        if load.short >= STARVED_SECONDS and load.short >= STARVED_SHARE * load.watched
+    ]
+    if fewer:
+        said.append(
+            "There were fewer users than asked: "
+            + _joined(
+                [
+                    f"generator {i.ordinal} had {i.fewest:,} of its {i.users:,} at the fewest, "
+                    f"and too few for {i.short:.0f} of {i.watched:.0f} seconds"
+                    for i in fewer
+                ]
+            )
+            + "."
+        )
+    if said:
+        said.append(
+            "Look in the plan for users who stop at an error, data that runs out, or a set "
+            "number of loops."
         )
     return " ".join(said)

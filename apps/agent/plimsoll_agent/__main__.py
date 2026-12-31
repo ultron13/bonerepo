@@ -11,6 +11,7 @@ import contextlib
 import logging
 import os
 import sys
+import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -314,6 +315,7 @@ async def _generate(
         )
     )
     watching = asyncio.create_task(_watch(link, folder, watch, finished))
+    begun = time.monotonic()
     try:
         outcome = await execute(
             ExecutionContext(
@@ -331,6 +333,7 @@ async def _generate(
             lambda: folder.users,
         )
     finally:
+        loaded = time.monotonic() - begun
         # The folder gets to finish: its last pass carries the window JMeter
         # was still filling.
         finished.set()
@@ -340,7 +343,11 @@ async def _generate(
         except Exception as exc:
             logger.exception("the last results could not be summarised")
             raise ResultsUnread from exc
-    said: dict[str, Any] = {**link.clock.report(), "first_request": folder.first}
+    said: dict[str, Any] = {
+        **link.clock.report(),
+        "first_request": folder.first,
+        "loaded_seconds": loaded,
+    }
     if outcome is Outcome.UNANSWERED:
         said["unanswered"] = True
     if outcome is Outcome.COMPLETED and not link.stop.is_set():

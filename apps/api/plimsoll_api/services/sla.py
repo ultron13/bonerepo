@@ -122,6 +122,7 @@ def evaluate(
     degraded: bool,
     missing_samples: int = 0,
     doubts: str = "",
+    less_load: str = "",
 ) -> SlaResult:
     outcomes: list[RuleOutcome] = []
     # The load that was asked for, and not the climb to it.
@@ -222,6 +223,13 @@ def evaluate(
                 ],
             )
         )
+
+    if less_load:
+        # What broke a limit under less than was asked would have broken it under all of it.
+        # What kept to it says nothing.
+        detail = " ".join(filter(None, [less_load, detail]))
+        if outcome is not Verdict.FAIL:
+            outcome = Verdict.INCONCLUSIVE
 
     if doubts:
         # Broken or kept, a limit was held against the generator as much as against the

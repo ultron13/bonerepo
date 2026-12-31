@@ -83,6 +83,8 @@ class GeneratorHealth(BaseModel):
     clock_moved: _Share = 0
     # When its first request began, on the control plane's clock.
     first_request: _Moment | None = None
+    # How long the engine was there. None from a generator older than this.
+    loaded_seconds: _Seconds | None = None
     # Of a rate: how many users were to arrive, and how many did in time. Nought where no
     # rate was asked for, or the run did not get to its end.
     arrivals_planned: int = Field(default=0, ge=0)

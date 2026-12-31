@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from plimsoll_api.services.capacity import doubts, starved
+from plimsoll_api.services.capacity import Load, doubts, less_than_asked, starved
 from plimsoll_contracts.agent import MOST_STRETCHES, GeneratorHealth, StateReport, Stretch
 
 FIRST = Stretch(began=1_800_000_000, ended=1_800_000_025, cpu=1, held=0.9)
@@ -63,3 +63,31 @@ def test_a_rate_that_was_not_sent_is_said(planned: int, made: int, expected: boo
     assert bool(said) is expected
     if expected:
         assert f"generator 1 started {made} of {planned:,} users in time" in said
+
+
+@pytest.mark.parametrize(
+    ("lasted", "duration", "early"),
+    # An engine that begins takes seconds of its own, and nobody minds a twentieth.
+    [(120, 120, False), (115, 120, False), (113, 120, True), (5, 12, True), (None, 120, False)],
+)
+def test_a_load_that_ended_early(lasted: float | None, duration: float, early: bool) -> None:
+    said = less_than_asked([Load(0, 125), Load(1, lasted)], duration)
+    assert ("generator 1 after" in said) is early
+    assert "generator 0" not in said
+    assert ("stop at an error" in said) is early
+
+
+def test_a_run_that_somebody_stopped_is_not_the_plan_s_doing() -> None:
+    said = less_than_asked([Load(0, 20), Load(1, 21)], 120, stopped=True)
+    assert said.startswith("The run was stopped after 21 of 120 seconds")
+    assert "stop at an error" not in said
+    # Asked to, when it was over anyway.
+    assert less_than_asked([Load(0, 121)], 120, stopped=True) == ""
+
+
+@pytest.mark.parametrize(
+    ("short", "watched", "fewer"), [(5, 60, False), (10, 60, True), (10, 300, False)]
+)
+def test_users_who_were_not_there(short: float, watched: float, fewer: bool) -> None:
+    said = less_than_asked([Load(2, 300, 100, watched, short, 3)], 300)
+    assert ("generator 2 had 3 of its 100 at the fewest" in said) is fewer

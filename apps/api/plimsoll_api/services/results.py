@@ -138,6 +138,18 @@ async def _steady_at(session: AsyncSession, run: Any) -> float | None:
     )
 
 
+async def steady_window(session: AsyncSession, run: Any) -> tuple[float, float] | None:
+    """From when to when every user should have been there, by the clock of the measurements.
+    None without any, or when the ramp-up is all there was."""
+    began = await repo.began(session, run.id)
+    if began is None:
+        return None
+    since = await _steady_at(session, run) or began
+    # Without the last window: users leave in it as they should.
+    until = began + run.configuration_snapshot["workload"]["durationSeconds"] - WINDOW_SECONDS
+    return (since, until) if since < until else None
+
+
 async def measured(session: AsyncSession, run_id: uuid.UUID) -> Side:
     """The run from its windows, with what comparing it later will need of them."""
     run = await require(session, run_id)
