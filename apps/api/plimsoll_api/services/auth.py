@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Collection
 from typing import Any
 
 import sqlalchemy as sa
@@ -12,6 +13,7 @@ from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import organizations
 from plimsoll_api.repositories import users as user_repo
 from plimsoll_api.security.passwords import hash_password, verify_password_async
+from plimsoll_api.security.throttle import NOBODY, Throttled, record_success
 from plimsoll_api.security.tokens import issue_access_token
 from plimsoll_api.services import audit, passwords
 from plimsoll_api.services.refresh import issue_family
@@ -25,6 +27,13 @@ _DUMMY_HASH = hash_password(secrets.token_urlsafe(32))
 
 class AuthenticationFailed(Exception):
     """Credentials did not match, or the account is not active."""
+
+    def __init__(self, tried: Collection[object], *, some_closed: bool = False) -> None:
+        super().__init__("Email or password is incorrect.")
+        # It may be right for one that was not looked at. "Incorrect" could be a lie.
+        self.some_closed = some_closed
+        # What it was held against, and so what the failure counts for.
+        self.tried = tried
 
 
 class PasswordIsTemporary(Exception):
@@ -51,7 +60,11 @@ class WhichOrganisation(Exception):
 
 
 async def _account(
-    session: AsyncSession, email: str, password: str, organization: str | None
+    session: AsyncSession,
+    email: str,
+    password: str,
+    organization: str | None,
+    closed: frozenset[str],
 ) -> sa.Row[Any]:
     """Whose password it is, of all who have the address.
 
@@ -66,11 +79,19 @@ async def _account(
         and row.status == "ACTIVE"
         and organization in (None, row.organization_slug)
     ]
+    # Guessed at too often. Another account with the same address is not closed by that, nor
+    # does signing in to that one open this one again.
+    tried = [row for row in accounts if str(row.id) not in closed]
+    if not tried and (accounts or NOBODY in closed):
+        raise Throttled
     if not accounts:
         await verify_password_async(_DUMMY_HASH, password)
-    theirs = [row for row in accounts if await verify_password_async(row.password_hash, password)]
+    theirs = [row for row in tried if await verify_password_async(row.password_hash, password)]
     if not theirs:
-        raise AuthenticationFailed("Email or password is incorrect.")
+        raise AuthenticationFailed(
+            [row.id for row in tried], some_closed=len(tried) < len(accounts)
+        )
+    await record_success(email, [row.id for row in theirs])
     if len(theirs) > 1:
         raise WhichOrganisation(theirs)
     return theirs[0]
@@ -83,6 +104,7 @@ async def authenticate(
     address: str,
     new_password: str | None = None,
     organization: str | None = None,
+    closed: frozenset[str] = frozenset(),
 ) -> tuple[str, str, int]:
     """Returns (access_token, refresh_token, access_ttl_seconds).
 
@@ -92,8 +114,9 @@ async def authenticate(
     tenant policy.
 
     A temporary password is taken only together with the one that replaces it.
+    `closed` are the accounts that were guessed at too often.
     """
-    row = await _account(session, email, password, organization)
+    row = await _account(session, email, password, organization, closed)
     await bind_session_to_org(session, row.organization_id)
 
     held = await user_repo.credentials(session, row.id)
@@ -111,7 +134,7 @@ async def authenticate(
         try:
             await passwords.choose(session, row.id, current=password, new=new_password)
         except passwords.PasswordNotRight as exc:
-            raise AuthenticationFailed("Email or password is incorrect.") from exc
+            raise AuthenticationFailed([row.id]) from exc
         await audit.record_for_user(
             session,
             org_id=row.organization_id,

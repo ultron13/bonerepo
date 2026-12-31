@@ -322,6 +322,25 @@ async def test_the_same_password_in_two_is_a_question(
     assert _whose(browser, _login(browser, email, MINE)) != str(org)
 
 
+async def test_an_account_elsewhere_does_not_open_one_to_more_guesses(
+    twice: tuple[str, uuid.UUID, dict[str, object]], browser: httpx.Client
+) -> None:
+    """Whoever runs one organisation can invite the address of somebody in another, and is
+    told that password. It used to clear the count of the guesses at the other account."""
+    email, org, invited = twice
+    theirs = await new_password(email, administrator=False, organisation=await _slug(org))
+    _login(browser, email, theirs, MINE).raise_for_status()
+
+    answers = []
+    for guess in range(14):
+        # Opens nothing, because it is temporary, and is right all the same.
+        assert _login(browser, email, str(invited["temporaryPassword"])).status_code == 403
+        answers.append(_login(browser, email, f"guess number {guess}").status_code)
+    assert answers == [401] * 8 + [429] * 6
+    # Not even the right one is looked at, and nobody is told that it was wrong.
+    assert _login(browser, email, MINE).status_code == 429
+
+
 async def test_a_wrong_password_is_in_the_trail_of_each(
     admin_client: httpx.Client,
     twice: tuple[str, uuid.UUID, dict[str, object]],
