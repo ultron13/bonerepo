@@ -548,6 +548,10 @@ rules. Do not remove one: the rules stay, and stop following a target that moves
 
 - **A worker dies.** Another picks its runs up when the lease lapses. With only
   one worker, that happens when it returns.
+- **Redis does not answer a worker for a moment.** The worker goes on and asks again. When it
+  still has no answer after 30 seconds, it stops working on its runs, because another worker may
+  have them by then, and goes on when Redis is back. `plimsoll_worker_failures_total{stage="lease"}`
+  counts how often no answer came.
 - **The API restarts.** Generators keep going, reconnect, and send what was not
   acknowledged. Repeats are recognised and counted once.
 - **The control plane is away for more than a minute.** Generators stop their own
