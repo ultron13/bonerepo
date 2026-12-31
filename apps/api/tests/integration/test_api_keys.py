@@ -205,3 +205,42 @@ def test_the_last_weeks_of_a_key_are_said_to_be_that(
     )
     assert "expires in 14 days" in waited.stdout, waited.stdout + waited.stderr
     assert waited.returncode == 3
+
+
+def _listed(client: httpx.Client, key: dict[str, object]) -> dict[str, object]:
+    items = client.get("/api/v1/api-keys").json()["items"]
+    return dict(next(item for item in items if item["id"] == key["id"]))
+
+
+def test_a_key_outlasts_whoever_made_it_and_says_so(admin_client: httpx.Client) -> None:
+    """A key keeps working for the pipeline that has it. What must not happen is that nobody
+    can tell that it was made by somebody who is gone, and may have a copy."""
+    invited = admin_client.post(
+        "/api/v1/users",
+        json={
+            "email": f"maker-{uuid.uuid4().hex[:8]}@example.com",
+            "name": "Maker",
+            "orgRole": "ORG_ADMIN",
+        },
+    ).json()
+    signed_in = httpx.post(
+        f"{API_URL}/api/v1/auth/login",
+        json={"email": invited["email"], "password": invited["temporaryPassword"]},
+    ).json()
+    with httpx.Client(
+        base_url=API_URL, headers={"Authorization": f"Bearer {signed_in['accessToken']}"}
+    ) as maker:
+        key = _create(maker, scopes=["admin.system", "test.read"])
+    with _as_key(str(key["secret"])) as with_it:
+        # A key that a key made is the doing of whoever has the first one.
+        second = _create(with_it, scopes=["test.read"])
+    by = {"id": invited["id"], "name": "Maker", "active": True}
+    assert _listed(admin_client, key)["createdBy"] == by
+    assert _listed(admin_client, second)["createdBy"] == by
+
+    admin_client.post(f"/api/v1/users/{invited['id']}/deactivate").raise_for_status()
+    for one in (key, second):
+        assert _listed(admin_client, one)["createdBy"] == {**by, "active": False}
+        assert admin_client.delete(f"/api/v1/api-keys/{one['id']}").status_code == 204
+    with _as_key(str(key["secret"])) as with_it:
+        assert with_it.get("/api/v1/api-keys").status_code == 401

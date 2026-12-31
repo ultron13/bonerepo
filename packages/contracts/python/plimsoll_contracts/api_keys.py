@@ -39,6 +39,19 @@ class ApiKeyResponse(BaseModel):
     expiring_soon: bool = Field(serialization_alias="expiringSoon")
 
 
+class ApiKeyMaker(BaseModel):
+    """Who made a key. It goes on working when they are deactivated, so the list says so."""
+
+    id: uuid.UUID
+    name: str
+    active: bool
+
+
+class ApiKeyListed(ApiKeyResponse):
+    # Whoever made it, or made the key that made it. Null when that was not written down.
+    created_by: ApiKeyMaker | None = Field(serialization_alias="createdBy")
+
+
 class ApiKeyCreated(ApiKeyResponse):
     """The one and only time the secret is returned.
 

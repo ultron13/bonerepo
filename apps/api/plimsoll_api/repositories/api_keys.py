@@ -85,8 +85,10 @@ async def list_for_org(session: AsyncSession) -> list[sa.Row[Any]]:
         (
             await session.execute(
                 sa.text(
-                    "SELECT " + _COLUMNS + "FROM api_keys "
-                    "WHERE revoked_at IS NULL ORDER BY created_at DESC"
+                    "SELECT k.*, u.name AS maker, u.status = 'ACTIVE' AS maker_active "
+                    "FROM (SELECT " + _COLUMNS + "FROM api_keys WHERE revoked_at IS NULL) k "
+                    "LEFT JOIN users u ON u.id = k.created_by "
+                    "ORDER BY k.created_at DESC"
                 )
             )
         ).all()

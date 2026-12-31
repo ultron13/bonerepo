@@ -9,7 +9,7 @@ import { Card, Empty, Status } from "@/components/ui";
 import { api } from "@/lib/api";
 import { byGroups } from "@/lib/names";
 import { ORG_ROLES, orgRole } from "@/lib/roles";
-import type { OrganizationSettings, OrgRole, Page as Paged, User, UserInvited } from "@/lib/types";
+import type { ApiKey, OrganizationSettings, OrgRole, Page as Paged, User, UserInvited } from "@/lib/types";
 
 const MONTH = 30 * 24 * 3600 * 1000;
 
@@ -84,6 +84,57 @@ function From({ user }: { user: User }) {
   return what ? <p className="break-words text-xs text-muted">{what}</p> : null;
 }
 
+/** Deactivating ends somebody's sign-in and not the keys they made: a build pipeline may
+ * depend on one. Whoever deactivates them decides, so it is said here. */
+function KeysLeft({ user, keys }: { user: User; keys: ApiKey[] }) {
+  const queries = useQueryClient();
+  const revoke = useMutation({
+    mutationFn: (id: string) => api.delete(`/api/v1/api-keys/${id}`),
+    onSettled: () => queries.invalidateQueries({ queryKey: ["api-keys"] }),
+  });
+  if (user.status === "ACTIVE" || keys.length === 0) return null;
+  return (
+    <div className="w-full space-y-2 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-slate-200">
+      <p>
+        API keys that {user.name} made still work, and they may have a copy. Revoke each one that
+        no pipeline needs, and replace the others.
+      </p>
+      <ul className="space-y-2">
+        {keys.map((key) => (
+          <li key={key.id} className="flex flex-wrap items-center justify-between gap-3">
+            <span className="min-w-0 break-words">
+              {key.name}
+              {key.scopes.includes("admin.system") ? (
+                <span className="text-warn"> · administers the organisation</span>
+              ) : null}
+            </span>
+            <button
+              className="shrink-0 rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+              aria-label={`Revoke ${key.name}`}
+              disabled={revoke.isPending}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Revoke ${key.name}? Anything using it stops working at once, and it cannot be brought back.`,
+                  )
+                )
+                  revoke.mutate(key.id);
+              }}
+            >
+              Revoke
+            </button>
+          </li>
+        ))}
+      </ul>
+      {revoke.isError ? (
+        <p role="alert" className="text-fail">
+          {revoke.error.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function Invited({
   user,
   onDismiss,
@@ -151,7 +202,17 @@ export default function UsersPage() {
     queryFn: () => api.get<Paged<User>>("/api/v1/users"),
   });
 
-  const refresh = () => queries.invalidateQueries({ queryKey: ["users"] });
+  const keys = useQuery({
+    queryKey: ["api-keys"],
+    queryFn: () => api.get<Paged<ApiKey>>("/api/v1/api-keys"),
+  });
+
+  // The keys as well: each says whether whoever made it is still active.
+  const refresh = () =>
+    Promise.all([
+      queries.invalidateQueries({ queryKey: ["users"] }),
+      queries.invalidateQueries({ queryKey: ["api-keys"] }),
+    ]);
 
   const invite = useMutation({
     mutationFn: () =>
@@ -264,6 +325,14 @@ export default function UsersPage() {
                     {user.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
                   </button>
                 </div>
+                <KeysLeft
+                  user={user}
+                  keys={(keys.data?.items ?? []).filter(
+                    ({ createdBy, expiresAt }) =>
+                      createdBy?.id === user.id &&
+                      (expiresAt === null || new Date(expiresAt) > new Date()),
+                  )}
+                />
                 <Another
                   user={user}
                   busy={decide.isPending}

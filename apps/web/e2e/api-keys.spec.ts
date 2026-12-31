@@ -153,6 +153,7 @@ test("a key about to expire is marked, and what to do is said", async ({ page })
           projectIds: null,
           lastUsedAt: null,
           createdAt: inDays(-60),
+          createdBy: null,
         })),
       },
     }),

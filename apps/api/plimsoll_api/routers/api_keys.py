@@ -15,7 +15,13 @@ from plimsoll_api.repositories import api_keys as repo
 from plimsoll_api.security.api_keys import expiring_soon, mint
 from plimsoll_api.security.permissions import Permission, held_by, requires
 from plimsoll_api.services import audit, projects
-from plimsoll_contracts.api_keys import ApiKeyCreate, ApiKeyCreated, ApiKeyResponse
+from plimsoll_contracts.api_keys import (
+    ApiKeyCreate,
+    ApiKeyCreated,
+    ApiKeyListed,
+    ApiKeyMaker,
+    ApiKeyResponse,
+)
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.pagination import Page
 
@@ -79,6 +85,13 @@ async def create_api_key(
         for project_id in project_ids:
             await projects.require(session, project_id)
 
+    made_by = principal.user_id
+    if principal.api_key_id is not None:
+        # Made with a key: still the doing of whoever has that one. Otherwise somebody who is
+        # deactivated could leave keys behind that nobody can tell are theirs.
+        parent = await repo.get(session, principal.api_key_id)
+        made_by = None if parent is None else parent.created_by
+
     secret, key_hash, prefix = mint(get_settings().environment)
     expires_at = (
         datetime.now(UTC) + timedelta(days=body.expires_in_days)
@@ -94,7 +107,7 @@ async def create_api_key(
         scopes=sorted(set(body.scopes)),
         project_ids=project_ids,
         expires_at=expires_at,
-        created_by=principal.user_id,
+        created_by=made_by,
     )
     await audit.record(
         session,
@@ -119,13 +132,23 @@ async def create_api_key(
 
 @router.get(
     "",
-    response_model=Page[ApiKeyResponse],
+    response_model=Page[ApiKeyListed],
     dependencies=[Depends(requires(Permission.ADMIN_SYSTEM))],
 )
-async def list_api_keys(session: TenantSession) -> Page[ApiKeyResponse]:
+async def list_api_keys(session: TenantSession) -> Page[ApiKeyListed]:
     """Never the secret. There is no path that returns one twice."""
     rows = await repo.list_for_org(session)
-    return Page(items=[_response(row) for row in rows])
+    return Page(
+        items=[
+            ApiKeyListed(
+                **_response(row).model_dump(by_alias=False),
+                created_by=None
+                if row.maker is None
+                else ApiKeyMaker(id=row.created_by, name=row.maker, active=row.maker_active),
+            )
+            for row in rows
+        ]
+    )
 
 
 @router.get("/current", response_model=ApiKeyResponse)

@@ -537,9 +537,11 @@ export interface ApiKey {
   createdAt: string;
   /** The server's decision, and the one the command goes by as well. */
   expiringSoon: boolean;
+  /** Null when it was not written down. A key outlasts whoever made it. */
+  createdBy: { id: string; name: string; active: boolean } | null;
 }
 
-export interface ApiKeyCreated extends ApiKey {
+export interface ApiKeyCreated extends Omit<ApiKey, "createdBy"> {
   /** Returned once, at creation. There is no endpoint that shows it again. */
   secret: string;
 }
