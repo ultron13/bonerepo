@@ -16,6 +16,8 @@ version may change an interface.
   button to revoke each, and *API keys* says who made each key. A key that was made with another
   key counts as made by the same person. Keys that were made with a key before this version show
   nobody.
+- **With more than one worker, two could work on the same run** after Redis failed to answer once.
+  A worker now asks again, and stops working on a run before another can have it.
 
 ## 0.1.13 (2026-12-31)
 

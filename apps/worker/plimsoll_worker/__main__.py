@@ -12,6 +12,7 @@ import logging
 import os
 import signal
 import socket
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -945,26 +946,64 @@ class _Tracked:
     deliveries: list[Delivery]
 
 
+class LeaseLost(Exception):
+    """Another worker has this run by now, or may have. Whoever has it goes on."""
+
+
+async def _until_lost(bus: RedisStreamBus, key: str, consumer: str, until: float) -> str:
+    """Renew the lease for as long as that works. Returns why it is not ours any more.
+
+    One answer that does not come is no reason to stop asking: the lease is still ours until
+    it lapses, and lapsing is what hands the run to a second worker."""
+    pause = LEASE_SECONDS / 3
+    while True:
+        await asyncio.sleep(max(0.0, min(pause, until - time.monotonic())))
+        asked = time.monotonic()
+        if asked >= until:
+            return "it could not be renewed before it lapsed"
+        try:
+            # Never waits for longer than the lease lasts, whatever the broker does.
+            async with asyncio.timeout(until - asked):
+                ours = await bus.lease(key, consumer, LEASE_SECONDS)
+        except Exception as error:
+            WORKER_FAILURES.labels(stage="lease").inc()
+            logger.warning("renewing %s failed, and is tried again: %r", key, error)
+            pause = LEASE_SECONDS / 15
+            continue
+        if not ours:
+            return "another worker has it"
+        # From before the question, because the broker counts from somewhere after that.
+        until = asked + LEASE_SECONDS
+        pause = LEASE_SECONDS / 3
+
+
 async def _with_lease(
     bus: RedisStreamBus, run_id: uuid.UUID, consumer: str, work: Callable[[], Awaitable[bool]]
 ) -> bool:
-    """Do the work only if no other worker is doing it. False means not finished,
-    which is also the answer when somebody else has it."""
+    """Do the work only if no other worker is doing it, and no longer than that is so. False
+    means not finished, which is also the answer when somebody else has it."""
     key = f"plimsoll:run:{run_id}:lease"
+    asked = time.monotonic()
     if not await bus.lease(key, consumer, LEASE_SECONDS):
         return False
 
-    async def renew() -> None:
-        while True:
-            await asyncio.sleep(LEASE_SECONDS / 3)
-            await bus.lease(key, consumer, LEASE_SECONDS)
-
-    renewing = asyncio.create_task(renew())
+    holding = asyncio.create_task(_until_lost(bus, key, consumer, asked + LEASE_SECONDS))
+    working = asyncio.ensure_future(work())
     try:
-        return await work()
+        await asyncio.wait({working, holding}, return_when=asyncio.FIRST_COMPLETED)
+        if working.done():
+            return working.result()
+        raise LeaseLost(f"stopped working on run {run_id}: {holding.result()}")
     finally:
-        renewing.cancel()
-        await bus.release(key, consumer)
+        # Stopped, and not only asked to, before anybody else may begin.
+        for task in (working, holding):
+            task.cancel()
+        await asyncio.gather(working, holding, return_exceptions=True)
+        try:
+            await bus.release(key, consumer)
+        except Exception as error:
+            # It lapses by itself. What the work came to matters more than this.
+            logger.warning("releasing %s failed: %r", key, error)
 
 
 async def _reconcile_forever(
@@ -990,6 +1029,10 @@ async def _reconcile_forever(
                     consumer,
                     lambda: orchestrator.reconcile(run_id, entry.org_id),
                 )
+            except LeaseLost as lost:
+                # Whoever has it goes on from the database, as after a worker that died.
+                logger.warning("%s", lost)
+                return
             except Exception:
                 # One run's failure is not every run's. The message stays
                 # unacknowledged, so the next tick tries again from the
