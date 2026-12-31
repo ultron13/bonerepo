@@ -268,6 +268,9 @@ had been started, to the end.
   from another.
 - A transaction with less than a tenth of its requests there is judged over the whole run,
   and its limit says so. Signing in, once for each user, is the usual one.
+- With fewer than a hundred requests there, and less than half of the run's, the whole run
+  is judged, and the verdict says so. Otherwise a ramp-up nearly as long as its test would let
+  the last few requests answer for thousands. The same goes for each transaction.
 - Without a ramp-up, or in a run that ends before it is over, the whole run is judged. So
   are steps and spikes. A rate has a steady part when it climbs once and then stays.
 

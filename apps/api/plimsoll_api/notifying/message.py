@@ -53,7 +53,10 @@ def ended(run: Any) -> tuple[str, bool, list[str]]:
     else:
         what, problem = "passed", False
         results = summary.get("results") or {}
-        overall = (results.get("steady") or results).get("overall") or {}
+        steady = results.get("steady") or {}
+        overall = (steady if steady.get("judged", True) and steady else results).get(
+            "overall"
+        ) or {}
         if overall:
             lines.append(
                 f"95th percentile {overall['p95']} ms, {overall['errorRate']:.2%} errors, "

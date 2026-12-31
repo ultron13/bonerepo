@@ -45,6 +45,9 @@ class SteadyPart(BaseModel):
     # signing in often is, has nothing to say here and is judged over the whole run.
     transactions: list[TransactionSummary]
     overall: TransactionSummary
+    # False when so few requests are in it that a handful would have decided for all the
+    # others. Limits are then held against the whole run.
+    judged: bool = True
 
 
 class RunMetricsResponse(BaseModel):
@@ -57,13 +60,14 @@ class RunMetricsResponse(BaseModel):
     # Every request together, percentiles included, from one merged histogram.
     # Absent when nothing was measured.
     overall: TransactionSummary | None = None
-    # What limits and baselines are held against. Everything above is the whole run.
+    # What limits and baselines are held against, unless it says that it is too little.
+    # Everything above is the whole run.
     # Absent when the users were all there from the start, or never.
     steady: SteadyPart | None = None
 
     def judged(self) -> RunMetricsResponse:
         """The same, with the steady part's figures wherever it has any."""
-        if self.steady is None:
+        if self.steady is None or not self.steady.judged:
             return self
         steady = {item.transaction: item for item in self.steady.transactions}
         return self.model_copy(

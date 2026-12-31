@@ -3098,6 +3098,11 @@ export interface components {
             /** Transactions */
             transactions: components["schemas"]["TransactionSummary"][];
             overall: components["schemas"]["TransactionSummary"];
+            /**
+             * Judged
+             * @default true
+             */
+            judged: boolean;
         };
         /** TargetPolicyResponse */
         TargetPolicyResponse: {

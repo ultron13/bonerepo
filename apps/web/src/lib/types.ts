@@ -266,6 +266,8 @@ export interface SteadyPart {
   leftOutSeconds: number;
   transactions: TransactionSummary[];
   overall: TransactionSummary;
+  /** False when it is too little to judge by, and limits use the whole run. */
+  judged?: boolean;
 }
 
 export interface RunMetrics {

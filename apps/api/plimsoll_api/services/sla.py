@@ -126,7 +126,8 @@ def evaluate(
     outcomes: list[RuleOutcome] = []
     # The load that was asked for, and not the climb to it.
     judged = summary.judged()
-    steady = {item.transaction for item in summary.steady.transactions} if summary.steady else None
+    part = summary.steady if summary.steady and summary.steady.judged else None
+    steady = {item.transaction for item in part.transactions} if part else None
     unmeasured = Verdict.PASS
     for rule in rules:
         if not rule.enabled:
@@ -207,6 +208,20 @@ def evaluate(
             )
         )
         outcome = max(outcome, Verdict.WARNING)
+
+    if summary.steady and part is None and outcomes:
+        few = summary.steady.overall.count
+        detail = " ".join(
+            filter(
+                None,
+                [
+                    detail,
+                    f"{few:,} of {summary.total_samples:,} requests came after the last user had "
+                    "started, which is too few to judge by. The limits were held against the "
+                    "whole run. Give it more time after the ramp-up.",
+                ],
+            )
+        )
 
     if doubts:
         # Broken or kept, a limit was held against the generator as much as against the

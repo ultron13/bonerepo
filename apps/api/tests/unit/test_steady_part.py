@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from plimsoll_api.services.results import side, steady_from
+from plimsoll_api.services.results import enough, side, steady_from
 from plimsoll_api.services.sla import Verdict, evaluate
 from plimsoll_contracts.metrics import new_sketch, to_bytes
 from plimsoll_contracts.performance_tests import SlaMetric, SlaOperator, SlaRuleSpec
@@ -111,3 +111,38 @@ def test_a_run_that_ends_before_they_are_all_there_is_judged_whole() -> None:
     assert results.judged() is results
     [rule] = evaluate([_rule("Pay", 300)], results, degraded=False).rules
     assert not rule.whole_run
+
+
+@pytest.mark.parametrize(
+    ("steady", "whole", "expected"),
+    [(6, 1194, False), (99, 60_000, False), (100, 60_000, True), (30, 60, True), (29, 60, False)],
+)
+def test_how_many_may_answer_for_the_rest(steady: int, whole: int, expected: bool) -> None:
+    assert enough(steady, whole) is expected
+
+
+def test_a_handful_after_the_climb_does_not_decide() -> None:
+    """A ramp-up nearly as long as its test: slow throughout, and quick for the last six."""
+    slow = [_row(second, "Pay", 9000, 100) for second in range(0, 55, 5)]
+    results = side(uuid.uuid4(), [*slow, _row(55, "Pay", 50, 6)], T0 + 55).results
+    assert results.steady is not None and not results.steady.judged
+    assert results.judged() is results
+    said = evaluate([_rule(None, 500), _rule("Pay", 500)], results, degraded=False)
+    assert said.outcome is Verdict.FAIL
+    assert [rule.verdict for rule in said.rules] == [Verdict.FAIL, Verdict.FAIL]
+    assert "6 of 1,106 requests came after the last user had started" in said.detail
+    # Of a run without limits there is nothing to say about them.
+    assert evaluate([], results, degraded=False).detail == ""
+
+
+def test_the_same_for_one_transaction() -> None:
+    """The run has enough, and what the limit is about has not."""
+    rows = [
+        *(_row(second, "Pay", 9000, 50) for second in range(0, 20, 5)),
+        *(_row(second, "Browse", 50, 100) for second in range(0, 60, 5)),
+        _row(40, "Pay", 50, 25),
+    ]
+    results = side(uuid.uuid4(), rows, T0 + 20).results
+    assert results.steady is not None and results.steady.judged
+    [rule] = evaluate([_rule("Pay", 500)], results, degraded=False).rules
+    assert (rule.verdict, rule.whole_run) == (Verdict.FAIL, True)

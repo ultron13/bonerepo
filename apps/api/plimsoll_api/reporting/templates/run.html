@@ -95,7 +95,7 @@
 <h2>Results</h2>
 {% if results.steady %}
 <h3>With all users running</h3>
-<p class="quiet">From {{ results.steady.began_at.strftime('%H:%M:%S') }} UTC, leaving out the first {{ '%.0f'|format(results.steady.left_out_seconds) }} seconds, in which they were being added. Limits and comparisons use these.</p>
+<p class="quiet">From {{ results.steady.began_at.strftime('%H:%M:%S') }} UTC, leaving out the first {{ '%.0f'|format(results.steady.left_out_seconds) }} seconds, in which they were being added. {% if results.steady.judged %}Limits and comparisons use these.{% else %}Too few requests to judge by: limits use the whole run.{% endif %}</p>
 {{ table(results.steady) }}
 <h3>The whole run</h3>
 {% endif %}

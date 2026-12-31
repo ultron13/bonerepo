@@ -363,7 +363,10 @@ export default function RunPage({ params }: { params: Promise<{ runId: string }>
                 <p className="mb-3 text-xs text-muted">
                   From {new Date(metrics.data.steady.beganAt).toLocaleTimeString()}, leaving out the
                   first {metrics.data.steady.leftOutSeconds.toFixed(0)} seconds, in which they were
-                  being added. Limits and comparisons use these.
+                  being added.{" "}
+                  {metrics.data.steady.judged === false
+                    ? "Too few requests to judge by: limits use the whole run."
+                    : "Limits and comparisons use these."}
                 </p>
                 <Figures part={metrics.data.steady} label="With all users running" />
               </section>

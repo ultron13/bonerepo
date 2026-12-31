@@ -43,6 +43,9 @@ KEPT = (KEPT_RESULTS, KEPT_STRETCHES, KEPT_STEADY_STRETCHES, KEPT_COMPARISON)
 OVERALL = "All requests"
 # A transaction with less than this of its requests in the steady part belongs to the climb.
 STEADY_SHARE = 0.1
+# What a limit may rest on, when there was more: a ramp-up nearly as long as its test leaves
+# the last few requests, and those would answer for thousands.
+FEWEST_JUDGED = 100
 
 
 # A window is sent a little after it has ended. What is newer is shown and not yet kept.
@@ -65,6 +68,11 @@ def steady_from(ramp_up: float, first_requests: list[float], began: float | None
     return math.ceil((last + ramp_up) / WINDOW_SECONDS) * WINDOW_SECONDS
 
 
+def enough(steady: int, whole: int) -> bool:
+    """Half of a small run is as much of it as anybody has."""
+    return steady >= min(FEWEST_JUDGED, whole / 2)
+
+
 def _response(
     run_id: uuid.UUID, whole: Folded, steady: Folded, steady_at: float | None, began: float | None
 ) -> RunMetricsResponse:
@@ -79,8 +87,10 @@ def _response(
                 item
                 for item in steady.transactions()
                 if item.count >= STEADY_SHARE * counted[item.transaction]
+                and enough(item.count, counted[item.transaction])
             ],
             overall=steady.summary(OVERALL),
+            judged=enough(steady.overall.count, whole.overall.count),
         )
     return RunMetricsResponse(
         run_id=run_id,
