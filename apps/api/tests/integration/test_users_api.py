@@ -5,14 +5,16 @@ needed a hand-written INSERT. That makes the product single-user in practice,
 and makes offboarding a DELETE somebody runs from memory.
 """
 
+import asyncio
 import contextlib
 import os
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 
 import httpx
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
@@ -20,6 +22,7 @@ from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import users_admin as repo
 from plimsoll_api.seed import DEMO_TEST_ID
 from plimsoll_api.services import users as service
+from plimsoll_api.services.refresh import issue_family
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.users import UserInvite
 from tests.integration.conftest import ADMIN, API_URL
@@ -283,6 +286,75 @@ async def test_an_administrator_can_be_deactivated_once_another_exists() -> None
         async with session_for_org(org_id, EVERYTHING) as session:
             with pytest.raises(PlimsollError):
                 await service.deactivate(session, second.id)
+    finally:
+        _drop_org(org_id)
+
+
+async def _two_administrators(org_id: uuid.UUID) -> uuid.UUID:
+    async with session_for_org(org_id, EVERYTHING) as session:
+        email = f"second-{org_id.hex[:8]}@example.com"
+        second, _ = await service.invite(
+            session, org_id, UserInvite(email=email, name="Second", orgRole="ORG_ADMIN")
+        )
+    return uuid.UUID(str(second.id))
+
+
+async def _demote(session: AsyncSession, user_id: uuid.UUID) -> None:
+    await service.change_role(session, user_id, "VIEWER")
+
+
+async def _deactivate(session: AsyncSession, user_id: uuid.UUID) -> None:
+    await service.deactivate(session, user_id)
+
+
+@pytest.mark.parametrize("how", [_demote, _deactivate])
+async def test_two_administrators_cannot_remove_each_other_at_once(
+    how: Callable[[AsyncSession, uuid.UUID], Awaitable[None]],
+) -> None:
+    """Each counted the other as still there, and then nobody was left."""
+    org_id, first = _make_org_with_one_admin()
+    try:
+        second = await _two_administrators(org_id)
+
+        async def remove(user_id: uuid.UUID) -> None:
+            async with session_for_org(org_id, EVERYTHING) as session:
+                await how(session, user_id)
+
+        async with session_for_org(org_id, EVERYTHING) as session:
+            await how(session, second)
+            other = asyncio.create_task(remove(first))
+            # It waits for what is not decided yet, and does not answer from before it.
+            await asyncio.sleep(0.5)
+            assert not other.done()
+        with pytest.raises(PlimsollError) as refused:
+            await other
+        assert refused.value.code is ErrorCode.VALIDATION_FAILED
+        async with session_for_org(org_id, EVERYTHING) as session:
+            assert await repo.count_active_admins(session) == 1
+    finally:
+        _drop_org(org_id)
+
+
+async def test_deactivating_ends_the_sessions_there_are() -> None:
+    """A refresh asks for the account's status as well. This is the lock before that one,
+    and what keeps an old session from coming back with the account."""
+    org_id, _ = _make_org_with_one_admin()
+    try:
+        second = await _two_administrators(org_id)
+        async with session_for_org(org_id, EVERYTHING) as session:
+            await issue_family(session, second, org_id)
+        async with session_for_org(org_id, EVERYTHING) as session:
+            await service.deactivate(session, second)
+            await service.reactivate(session, second)
+        async with session_for_org(org_id, EVERYTHING) as session:
+            open_ones = await session.scalar(
+                sa.text(
+                    "SELECT count(*) FROM refresh_token_families "
+                    "WHERE user_id = :id AND revoked_at IS NULL"
+                ),
+                {"id": second},
+            )
+        assert open_ones == 0
     finally:
         _drop_org(org_id)
 

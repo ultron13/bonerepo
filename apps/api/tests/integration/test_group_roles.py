@@ -22,6 +22,8 @@ from plimsoll_api.db.session import session_for_org
 from plimsoll_api.repositories import groups as repo
 from plimsoll_api.repositories import identity_providers, users_admin
 from plimsoll_api.security.oidc import Identity
+from plimsoll_api.security.tokens import AccessClaims
+from plimsoll_api.services import groups as groups_service
 from plimsoll_api.services import oidc
 from tests.integration.conftest import API_URL
 from tests.integration.test_project_members import (  # noqa: F401
@@ -633,6 +635,21 @@ async def test_the_last_administrator_is_not_lowered_by_signing_in(
     await _arrives(org, "next", "admins")
     await _arrives(org, "boss")
     assert await _is(org, boss) == "VIEWER"
+
+
+async def test_whoever_takes_the_last_administration_away_keeps_it(
+    alone: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    org, by_hand = alone
+    group = await _group(org, "admins", "ORG_ADMIN")
+    boss = await _arrives(org, "boss", "admins")
+    await _run(org, "UPDATE users SET status = 'SUSPENDED' WHERE id = :id", id=by_hand)
+    asked = AccessClaims(user_id=boss, organization_id=org, role="ORG_ADMIN")
+    async with session_for_org(org, EVERYTHING) as session:
+        await groups_service.remove(session, asked, None, group.id)
+    async with session_for_org(org, EVERYTHING) as session:
+        row = await users_admin.get(session, boss)
+    assert row is not None and (row.org_role, row.given_role) == ("ORG_ADMIN", "ORG_ADMIN")
 
 
 async def test_an_administrator_without_a_password_is_not_left(

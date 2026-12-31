@@ -65,6 +65,7 @@ async def change_role(
 
     Demoting the last administrator is refused for the same reason deactivating them is:
     it would leave the organisation unadministrable."""
+    await repo.one_at_a_time(session)
     current = await repo.get(session, user_id)
     if current is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such user in this organisation.")
@@ -90,6 +91,7 @@ async def change_role(
 
 
 async def deactivate(session: AsyncSession, user_id: uuid.UUID) -> sa.Row[Any]:
+    await repo.one_at_a_time(session)
     current = await repo.get(session, user_id)
     if current is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "No such user in this organisation.")

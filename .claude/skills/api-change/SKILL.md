@@ -33,6 +33,7 @@ Layers, each with one job:
 - `principal.for_projects` is a key that is for some projects. What makes something outside a project has to refuse it.
 - `apps/api/tests/integration/test_project_reach.py` asks every route that names a project, test, run, schedule or repository. A list under a project begins with `projects.require`, so a hidden one is 404 and not empty.
 - Another organisation's row answers 404, not 403: 403 confirms that it exists. `test_cross_tenant_api.py` is where to add the case.
+- A rule about how many are left ("the last administrator") is counted under `users_admin.one_at_a_time`, taken before anything is read. Two requests that each count the other both pass.
 - Commit before publishing to Redis. A worker that reads the message first finds no row (`test_commit_ordering.py`).
 - Starting a run honours `Idempotency-Key` (`services/idempotency.py`). An operation that costs money or traffic when repeated needs the same.
 - A URL that somebody configures is fetched through a checked address, never by its name: `resolved_targets` and `address_url` in `security/webhooks.py`. So is every URL that its answer names, and no redirect is followed. The operator, not an administrator, permits a private one.

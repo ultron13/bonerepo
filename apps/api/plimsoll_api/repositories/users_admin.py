@@ -89,6 +89,21 @@ async def set_status(session: AsyncSession, user_id: uuid.UUID, status: str) -> 
     return await get(session, user_id)
 
 
+async def one_at_a_time(session: AsyncSession) -> None:
+    """Held until the transaction is over, by whatever may take administration from
+    somebody, and taken before anything about them is read.
+
+    Two administrators who remove each other at the same moment each counted the other as
+    still there, and both were removed.
+    """
+    await session.execute(
+        sa.text(
+            "SELECT pg_advisory_xact_lock("
+            "  hashtextextended('administrators:' || current_setting('app.current_org_id'), 0))"
+        )
+    )
+
+
 async def count_active_admins(session: AsyncSession, *, excluding: uuid.UUID | None = None) -> int:
     """How many administrators there are, or would remain without this one."""
     return int(
