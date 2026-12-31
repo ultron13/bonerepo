@@ -9,6 +9,11 @@ version may change an interface.
 
 ### Fixed
 
+- **A run with less load than it was asked for passed.** Users who stop at an error, data that
+  runs out, a set number of loops, or somebody who presses *Stop*: the run was over early or had
+  a few users left, and a target with less to do looks better for it. Such a run is
+  `INCONCLUSIVE` now, exit code 4, and says how much there was. A limit that it broke is broken
+  all the same. A plan that is meant to end by itself needs a duration to match.
 - **A few requests could decide for thousands.** Limits are held against what came after the
   ramp-up. With a ramp-up nearly as long as its test that was a handful, and a slow run passed.
   With fewer than a hundred requests there, and less than half of the run's, the whole run is

@@ -47,6 +47,7 @@ open a discussion.
 | [ADR-0013](adr/0013-results-as-commit-statuses.md) | Results in GitHub are commit statuses, with a token |
 | [ADR-0014](adr/0014-project-roles.md) | Who may see a project, and what they may do there |
 | [ADR-0015](adr/0015-roles-from-groups.md) | Roles from the groups of single sign-on |
+| [ADR-0016](adr/0016-less-load-than-was-asked.md) | A run with less load than was asked proves nothing |
 
 ## Planning
 

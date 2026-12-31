@@ -11,6 +11,7 @@ description: "Change SLA rules, thresholds, baselines, run comparison, units, ve
 - A degraded run is never a clean PASS.
 - Limits are held against the steady part. A transaction made mostly while users are added is judged over the whole run and says so (`wholeRun`), or a limit on signing in would find nothing. So is a run whose steady part is a handful of requests (`steady.judged`): an audit had 6 of 1,194 decide.
 - `INCONCLUSIVE` goes before every limit: the generators were the limit, or a clock was changed (`services/capacity.py`). Only a run that was stopped because its target kept failing, or that ended with users still waiting for an answer, is FAIL all the same.
+- Less load than was asked is `INCONCLUSIVE` too, but goes after the limits: one that was broken under less stays FAIL (`capacity.less_than_asked`, ADR-0016). Whatever else can make a load smaller has to show up there. An audit found a clean PASS for 3 of 100 users.
 - A baseline is one more rule, made in `services/baselines.py` after the others. Not comparable is SKIPPED and FAIL, which the command reports as inconclusive.
 - `services/comparison.py` decides "worse". **Measure any change to it** both ways, on runs whose answer is known: false alarms on two of the same (at most 1 in 20) and how often a 30% slowdown is found. `apps/api/tests/unit/test_comparison.py` makes such runs. A gate that cries wolf is switched off.
 - Severity WARNING gives WARNING; ERROR gives FAIL. The run takes the worst.

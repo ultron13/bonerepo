@@ -207,6 +207,11 @@ minute after its load is over, has written nothing for 20 seconds, and has not l
 the test is over, has users who wait. The agent says so, and the run is `FAIL`: how many wait
 is not known, so no limit can say that they are few enough.
 
+Users who are gone ask for nothing. When a run ends, its worker holds what was sent against
+what was asked: how long each generator's engine was there, and how many users it had in each
+window once all of them should have been. Too little is `INCONCLUSIVE`, unless a limit was
+broken: [ADR-0016](../adr/0016-less-load-than-was-asked.md).
+
 ## Infrastructure metrics
 
 ### The generator itself

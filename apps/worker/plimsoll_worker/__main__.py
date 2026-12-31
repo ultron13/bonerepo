@@ -21,6 +21,7 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.reach import EVERYTHING, NOTHING
@@ -62,7 +63,7 @@ from plimsoll_api.services.sla import RuleOutcome, SlaResult, Verdict, evaluate
 from plimsoll_api.storage import bundle_key, clear_expired, ensure_bucket, presign_get
 from plimsoll_contracts.agent import Command, GeneratorHealth
 from plimsoll_contracts.comparison import RunComparison
-from plimsoll_contracts.metrics import percentile
+from plimsoll_contracts.metrics import WINDOW_SECONDS, percentile
 from plimsoll_contracts.performance_tests import SlaRuleSpec
 from plimsoll_contracts.runs import TERMINAL_GENERATOR_STATUSES, GeneratorStatus, RunStatus
 from plimsoll_contracts.targets import reachable
@@ -669,7 +670,7 @@ class Orchestrator:
 
     async def _judge(
         self, run: sa.Row[Any], org_id: uuid.UUID, *, degraded: bool, missing_samples: int
-    ) -> tuple[SlaResult, Side, bool]:
+    ) -> tuple[SlaResult, Side, bool, bool]:
         """Judge the run once, against merged data, from the rules it pinned.
 
         The snapshot's rules rather than the test's: a rule edited after the
@@ -682,6 +683,7 @@ class Orchestrator:
         async with session_for_org(org_id, EVERYTHING) as session:
             measured = await results_service.measured(session, run.id)
             generators = await repo.generators_for(session, run.id)
+            less_load = await self._less_load(session, run, generators)
         verdict = evaluate(
             rules,
             measured.results,
@@ -697,9 +699,67 @@ class Orchestrator:
                     if row.health is not None
                 ]
             ),
+            less_load=less_load,
         )
         unanswered = any((row.health or {}).get("unanswered") for row in generators)
-        return verdict, measured, unanswered
+        return verdict, measured, unanswered, bool(less_load)
+
+    async def _less_load(
+        self, session: AsyncSession, run: sa.Row[Any], generators: list[sa.Row[Any]]
+    ) -> str:
+        """How the load fell short of the one that was asked for, or nothing."""
+        workload = run.configuration_snapshot["workload"]
+        if run.configuration_snapshot.get("check") or (run.summary or {}).get("stoppedEarly"):
+            # One request, or a target that was down: each says so itself.
+            return ""
+        there = {}
+        # Of a rate nobody can say how many are there at once. It has a count of its own.
+        steady = (
+            None if workload.get("arrivals") else await results_service.steady_window(session, run)
+        )
+        if steady is not None:
+            since, before = (datetime.fromtimestamp(at, UTC) for at in steady)
+            there = {
+                row.ordinal: row
+                for row in await metrics_repo.users_there(
+                    session,
+                    run.id,
+                    since=since,
+                    before=before,
+                    may_miss=capacity.GONE_SHARE,
+                    may_miss_people=capacity.GONE,
+                )
+            }
+
+        def lasted(row: sa.Row[Any]) -> float | None:
+            said = (row.health or {}).get("loaded_seconds")
+            if said is not None:
+                return float(said)
+            if run.started_at is None or row.last_heartbeat is None:
+                return None
+            # One older than that. Its last word comes after its files are away, so it was
+            # there no longer than this.
+            return float((row.last_heartbeat - run.started_at).total_seconds())
+
+        return capacity.less_than_asked(
+            [
+                capacity.Load(
+                    ordinal=row.ordinal,
+                    lasted=lasted(row),
+                    users=row.assigned_users,
+                    watched=there[row.ordinal].windows * WINDOW_SECONDS
+                    if row.ordinal in there
+                    else 0,
+                    short=there[row.ordinal].short * WINDOW_SECONDS if row.ordinal in there else 0,
+                    fewest=there[row.ordinal].fewest if row.ordinal in there else None,
+                )
+                for row in generators
+                # One that was lost is told apart, as capacity.
+                if row.status == GeneratorStatus.COMPLETED
+            ],
+            float(workload["durationSeconds"]),
+            stopped=run.status == RunStatus.STOPPING,
+        )
 
     async def _hold_against_baseline(
         self, run: sa.Row[Any], org_id: uuid.UUID, measured: Side
@@ -766,7 +826,7 @@ class Orchestrator:
         if missing is None:
             return False
         degraded = bool(run.degraded) or lost_fraction(view) > 0
-        unanswered = False
+        unanswered = less_load = False
         summary: dict[str, Any] = {
             "generators": len(handles),
             "outcome": str(RunStatus.COMPLETED),
@@ -778,7 +838,7 @@ class Orchestrator:
             if attempts > JUDGING_ATTEMPTS:
                 raise JudgingGivenUp
             async with self._judging:
-                verdict, measured, unanswered = await self._judge(
+                verdict, measured, unanswered, less_load = await self._judge(
                     run, org_id, degraded=degraded, missing_samples=missing
                 )
                 comparison, gate = await self._hold_against_baseline(run, org_id, measured)
@@ -805,8 +865,8 @@ class Orchestrator:
                     outcome = "FAIL"
 
         # One whose generators were the limit is no more to be built on than one that
-        # lost some of them.
-        degraded = degraded or outcome == Verdict.INCONCLUSIVE.name
+        # lost some of them, or than one with less load than was asked for.
+        degraded = degraded or less_load or outcome == Verdict.INCONCLUSIVE.name
         self._waiting_since.pop(run.id, None)
         if missing:
             summary["missingSamples"] = missing
@@ -862,7 +922,7 @@ class Orchestrator:
             "WARNING": "warning",
             "INCONCLUSIVE": "generators_were_the_limit",
         }.get(outcome, "failed")
-        if outcome != "INCONCLUSIVE" and (degraded or missing > 0):
+        if less_load or (outcome != "INCONCLUSIVE" and (degraded or missing > 0)):
             ended = "incomplete"
         RUNS_ENDED.labels(outcome=ended).inc()
         return True
