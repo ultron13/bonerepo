@@ -24,6 +24,7 @@ from plimsoll_api.db.session import session_for_org
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.services import runs
 from plimsoll_api.services.runs import Scheduled
+from tests.integration.conftest import sign_in
 from tests.integration.test_notifications_api import MAIL, _mail_to
 from tests.integration.test_run_execution import _short_test
 
@@ -203,9 +204,7 @@ def test_it_runs_with_what_its_person_may_do_that_day(
         "/api/v1/users", json={"email": email, "name": "L", "orgRole": "PERFORMANCE_ENGINEER"}
     ).json()
     with httpx.Client(base_url=admin_client.base_url, timeout=30) as leaver:
-        token = leaver.post(
-            "/api/v1/auth/login", json={"email": email, "password": invited["temporaryPassword"]}
-        ).json()["accessToken"]
+        token = sign_in(leaver, email, invited["temporaryPassword"]).json()["accessToken"]
         leaver.headers["Authorization"] = f"Bearer {token}"
         made = _schedule(leaver, test_id, NIGHTLY)
     assert admin_client.post(f"/api/v1/users/{invited['id']}/deactivate").status_code == 200
@@ -231,9 +230,7 @@ def test_it_stops_when_its_person_loses_the_project(
     project = admin_client.get(f"/api/v1/tests/{test_id}").json()["projectId"]
     access = f"/api/v1/projects/{project}/access"
     with httpx.Client(base_url=admin_client.base_url, timeout=30) as moved:
-        token = moved.post(
-            "/api/v1/auth/login", json={"email": email, "password": invited["temporaryPassword"]}
-        ).json()["accessToken"]
+        token = sign_in(moved, email, invited["temporaryPassword"]).json()["accessToken"]
         moved.headers["Authorization"] = f"Bearer {token}"
         made = _schedule(moved, test_id, NIGHTLY)
     # It is said before it is done.

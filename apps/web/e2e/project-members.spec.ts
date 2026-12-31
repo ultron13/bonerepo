@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
+import { own } from "./password";
+
 /**
  * Closing a project, and letting one person back in.
  *
@@ -20,7 +22,7 @@ async function invite(request: APIRequestContext, name: string) {
     data: { email, name, orgRole: "PERFORMANCE_ENGINEER" },
   });
   const { temporaryPassword } = (await invited.json()) as { temporaryPassword: string };
-  return { email, name, password: temporaryPassword };
+  return { email, name, password: await own(request, email, temporaryPassword) };
 }
 
 async function open(browser: Browser, who: { email: string; password: string }): Promise<Page> {

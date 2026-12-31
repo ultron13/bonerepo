@@ -104,6 +104,7 @@ CREATE TABLE users (
     email            VARCHAR(320) NOT NULL,
     name             VARCHAR(255) NOT NULL,
     password_hash    TEXT,                      -- Argon2id; NULL for SSO users
+    password_temporary BOOLEAN NOT NULL DEFAULT false,  -- somebody else made it: replaced at the next sign-in
     status           VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
     org_role         VARCHAR(50) NOT NULL DEFAULT 'VIEWER',
     org_role_by_hand BOOLEAN NOT NULL DEFAULT true,  -- false: a sign-in gave it, and nobody chose

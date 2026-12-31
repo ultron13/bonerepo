@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -7,6 +9,22 @@ class LoginRequest(BaseModel):
     email: EmailStr
     # Bounded because hashing it is the expensive step.
     password: str = Field(min_length=1, max_length=1024)
+    # Only with a temporary password, which is refused without it: PASSWORD_CHANGE_REQUIRED.
+    new_password: str | None = Field(default=None, max_length=1024, alias="newPassword")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    current_password: str = Field(min_length=1, max_length=1024, alias="currentPassword")
+    new_password: str = Field(max_length=1024, alias="newPassword")
+
+
+# What somebody signs in with. PROVIDER is for whom the organisation's identity provider is the
+# only way in.
+SignsInWith = Literal["PASSWORD", "PROVIDER"]
 
 
 class TokenResponse(BaseModel):
@@ -25,3 +43,4 @@ class MeResponse(BaseModel):
     name: str
     org_role: str = Field(serialization_alias="orgRole")
     organization_id: str = Field(serialization_alias="organizationId")
+    signs_in_with: SignsInWith = Field(serialization_alias="signsInWith")

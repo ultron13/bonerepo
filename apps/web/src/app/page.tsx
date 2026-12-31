@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { NewPassword } from "@/components/new-password";
 import { Card, Empty, Status } from "@/components/ui";
-import { api, readToken, signIn, signOnUrl, signOut } from "@/lib/api";
+import { api, ApiError, readToken, signIn, signOnUrl, signOut } from "@/lib/api";
 import { takePlace } from "@/lib/place";
 import { useProjects } from "@/lib/projects";
 import { TERMINAL, type Me, type Page, type Run } from "@/lib/types";
@@ -18,6 +19,32 @@ function SignIn({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [slug, setSlug] = useState("");
   const [sso, setSso] = useState(false);
+  const [given, setGiven] = useState(false);
+
+  if (given) {
+    return (
+      <div className="mx-auto mt-24 max-w-sm space-y-4">
+        <h1 className="text-xl font-semibold text-slate-100">Choose your password</h1>
+        <p className="text-sm text-muted">
+          The one you were given is good for this once: whoever passed it on has seen it.
+        </p>
+        <NewPassword
+          submit="Save and sign in"
+          onChosen={async (chosen) => {
+            await signIn(email, password, chosen);
+            onDone();
+          }}
+        />
+        <button
+          type="button"
+          className="block w-full text-xs text-muted hover:text-slate-300"
+          onClick={() => setGiven(false)}
+        >
+          Back
+        </button>
+      </div>
+    );
+  }
 
   if (sso) {
     return (
@@ -67,6 +94,8 @@ function SignIn({ onDone }: { onDone: () => void }) {
           await signIn(email, password);
           onDone();
         } catch (cause) {
+          if (cause instanceof ApiError && cause.code === "PASSWORD_CHANGE_REQUIRED")
+            return setGiven(true);
           setError(cause instanceof Error ? cause.message : "Sign-in failed.");
         } finally {
           setBusy(false);
@@ -107,6 +136,9 @@ function SignIn({ onDone }: { onDone: () => void }) {
       >
         Single sign-on
       </button>
+      <p className="text-center text-xs text-muted">
+        Forgot your password? Ask an administrator for a new one.
+      </p>
     </form>
   );
 }
@@ -296,6 +328,11 @@ export default function Home() {
           <Link className="text-accent hover:underline" href="/projects">
             Projects →
           </Link>
+          {me.data?.signsInWith === "PASSWORD" ? (
+            <Link className="text-muted hover:text-slate-200" href="/settings/password">
+              Your password
+            </Link>
+          ) : null}
           <button className="text-muted hover:text-slate-200" onClick={() => void signOut()}>
             Sign out
           </button>

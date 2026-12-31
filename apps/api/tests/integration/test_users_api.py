@@ -25,7 +25,7 @@ from plimsoll_api.services import users as service
 from plimsoll_api.services.refresh import issue_family
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.users import UserInvite
-from tests.integration.conftest import ADMIN, API_URL
+from tests.integration.conftest import ADMIN, API_URL, sign_in
 
 pytestmark = pytest.mark.integration
 
@@ -147,7 +147,7 @@ def _session_for(email: str, password: str) -> Iterator[httpx.Client]:
     """A real signed-in session, refresh cookie and all -- which is the part
     that matters here, because the cookie is what outlives a deactivation."""
     with httpx.Client(base_url=API_URL, timeout=30) as client:
-        response = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+        response = sign_in(client, email, password)
         assert response.status_code == 200, response.text
         client.headers["Authorization"] = f"Bearer {response.json()['accessToken']}"
         yield client

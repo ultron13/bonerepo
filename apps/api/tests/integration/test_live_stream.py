@@ -14,7 +14,7 @@ import websockets
 
 from plimsoll_api.messaging import live_channel
 from plimsoll_api.seed import DEMO_TEST_ID
-from tests.integration.conftest import ADMIN, API_URL, VIEWER
+from tests.integration.conftest import ADMIN, API_URL, VIEWER, sign_in
 from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
 
 pytestmark = pytest.mark.integration
@@ -34,7 +34,7 @@ def _stop_and_settle(token: str, run_id: str) -> None:
 
 def _token(account: dict[str, str]) -> str:
     with httpx.Client(base_url=API_URL, timeout=30) as client:
-        return str(client.post("/api/v1/auth/login", json=account).json()["accessToken"])
+        return str(sign_in(client, **account).json()["accessToken"])
 
 
 @asynccontextmanager

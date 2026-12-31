@@ -26,6 +26,8 @@ class Door:
         self.trust = ssl.create_default_context(cafile=os.environ["CA"])
         self.client = httpx.Client(base_url=url, timeout=60, verify=self.trust)
         account = {"email": "admin@example.com", "password": os.environ["PASSWORD"]}
+        if "NEW_PASSWORD" in os.environ:
+            account["newPassword"] = os.environ["NEW_PASSWORD"]
         self.token = str(self.call("POST", "auth/login", **account)["accessToken"])
         self.client.headers["Authorization"] = f"Bearer {self.token}"
 

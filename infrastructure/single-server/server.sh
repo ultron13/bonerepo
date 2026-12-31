@@ -7,6 +7,8 @@
 #   server.sh status | start | stop
 #   server.sh backup [directory]
 #   server.sh restore <directory>
+#   server.sh new-password <email> [--administrator]
+#                                  for somebody who cannot sign in, and nobody inside can help
 #   server.sh compose ...          anything docker compose can do with it
 #
 # Of install:
@@ -246,6 +248,12 @@ case "${1:-}" in
       ./scripts/restore.sh "$from")
     # And it may be of an older version.
     up
+    ;;
+  new-password)
+    installed
+    who="${2:?whose email address?}"
+    shift 2
+    compose exec -T api python -m plimsoll_api.new_password --email "$who" "$@" </dev/null
     ;;
   compose) installed; shift; compose "$@" ;;
   -h | --help | help) usage ;;

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sys
 import urllib.error
 import urllib.request
@@ -45,11 +46,19 @@ def main() -> int:
     if status != 201:
         print(json.dumps(made, indent=2), file=sys.stderr)
         return 1
-    password = made["adminTemporaryPassword"]
-    # First of all: it is shown once, whatever goes wrong after it.
-    print(f"  Sign in as    {asked['ADMIN_EMAIL']}\n  Password      {password}", flush=True)
-
-    status, session = call("", "auth/login", {"email": asked["ADMIN_EMAIL"], "password": password})
+    given, chosen = made["adminTemporaryPassword"], secrets.token_urlsafe(24)
+    # The one it was given opens nothing until it is replaced, and there is a pool to make.
+    # Whoever runs this is told the one that is good, whatever goes wrong.
+    status, session = 0, "the API did not answer"
+    try:
+        status, session = call(
+            "",
+            "auth/login",
+            {"email": asked["ADMIN_EMAIL"], "password": given, "newPassword": chosen},
+        )
+    finally:
+        password = chosen if status == 200 else given
+        print(f"  Sign in as    {asked['ADMIN_EMAIL']}\n  Password      {password}", flush=True)
     if status == 200:
         pool = {
             "name": "This server",

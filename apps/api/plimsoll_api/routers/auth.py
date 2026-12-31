@@ -20,16 +20,17 @@ from plimsoll_api.security.throttle import (
     refuse_if_throttled,
 )
 from plimsoll_api.security.tokens import issue_access_token
-from plimsoll_api.services import audit, own_groups, security_events
-from plimsoll_api.services.auth import AuthenticationFailed, authenticate
+from plimsoll_api.services import audit, own_groups, passwords, security_events
+from plimsoll_api.services.auth import AuthenticationFailed, PasswordIsTemporary, authenticate
 from plimsoll_api.services.refresh import (
     ConfirmAgain,
     RefreshRejected,
+    issue_family,
     organization_for,
     revoke,
     rotate,
 )
-from plimsoll_contracts.auth import LoginRequest, MeResponse, TokenResponse
+from plimsoll_contracts.auth import LoginRequest, MeResponse, PasswordChange, TokenResponse
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.groups import OwnGroups
 
@@ -71,7 +72,15 @@ async def login(
         security_events.later(security_events.sign_in_throttled(body.email, address))
         raise
     try:
-        access, refresh, ttl = await authenticate(session, body.email, body.password, address)
+        access, refresh, ttl = await authenticate(
+            session, body.email, body.password, address, body.new_password
+        )
+    except PasswordIsTemporary as exc:
+        await record_success(body.email)
+        raise PlimsollError(
+            ErrorCode.PASSWORD_CHANGE_REQUIRED,
+            "This password was made for you. Choose your own to sign in.",
+        ) from exc
     except AuthenticationFailed as exc:
         AUTH_FAILURES.labels(reason="password").inc()
         await record_failure(body.email, address)
@@ -82,6 +91,51 @@ async def login(
     await record_success(body.email)
     _set_refresh_cookie(response, refresh)
     return TokenResponse(access_token=access, expires_in=ttl)
+
+
+@router.post("/password", response_model=TokenResponse)
+async def change_password(
+    body: PasswordChange,
+    request: Request,
+    response: Response,
+    principal: CurrentPrincipal,
+    session: TenantSession,
+) -> TokenResponse:
+    """Ends every session of theirs, and begins a new one for whoever changed it."""
+    if principal.user_id is None:
+        raise PlimsollError(ErrorCode.PERMISSION_DENIED, "An API key has no password.")
+    profile = await user_repo.get_profile(session, principal.user_id)
+    if profile is None:
+        raise PlimsollError(ErrorCode.NOT_FOUND, "The account no longer exists.")
+    address = client_address(request)
+    # A page that somebody left open is not a place to try passwords at leisure.
+    await refuse_if_throttled(profile.email, address)
+    try:
+        await passwords.choose(
+            session, principal.user_id, current=body.current_password, new=body.new_password
+        )
+    except passwords.PasswordNotRight as exc:
+        await record_failure(profile.email, address)
+        # Not a 401, which says that the session is over.
+        raise PlimsollError(
+            ErrorCode.VALIDATION_FAILED, "The current password is not right."
+        ) from exc
+    await audit.record(
+        session,
+        principal=principal,
+        action="auth.password_changed",
+        entity_type="user",
+        entity_id=principal.user_id,
+    )
+    _set_refresh_cookie(
+        response, await issue_family(session, principal.user_id, principal.organization_id)
+    )
+    return TokenResponse(
+        access_token=issue_access_token(
+            principal.user_id, principal.organization_id, profile.org_role
+        ),
+        expires_in=get_settings().access_token_ttl_seconds,
+    )
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -190,12 +244,14 @@ async def me(principal: CurrentPrincipal, session: TenantSession) -> MeResponse:
     profile = await user_repo.get_profile(session, principal.user_id)
     if profile is None:
         raise PlimsollError(ErrorCode.NOT_FOUND, "The account no longer exists.")
+    held = await user_repo.credentials(session, principal.user_id)
     return MeResponse(
         id=str(profile.id),
         email=profile.email,
         name=profile.name,
         org_role=profile.org_role,
         organization_id=str(profile.organization_id),
+        signs_in_with="PROVIDER" if held is None or held.provider_only else "PASSWORD",
     )
 
 

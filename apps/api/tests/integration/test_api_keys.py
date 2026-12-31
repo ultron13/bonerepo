@@ -16,7 +16,7 @@ import sqlalchemy as sa
 
 from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
-from tests.integration.conftest import API_URL
+from tests.integration.conftest import API_URL, sign_in
 
 pytestmark = pytest.mark.integration
 
@@ -223,13 +223,9 @@ def test_a_key_outlasts_whoever_made_it_and_says_so(admin_client: httpx.Client) 
             "orgRole": "ORG_ADMIN",
         },
     ).json()
-    signed_in = httpx.post(
-        f"{API_URL}/api/v1/auth/login",
-        json={"email": invited["email"], "password": invited["temporaryPassword"]},
-    ).json()
-    with httpx.Client(
-        base_url=API_URL, headers={"Authorization": f"Bearer {signed_in['accessToken']}"}
-    ) as maker:
+    with httpx.Client(base_url=API_URL, timeout=30) as maker:
+        signed_in = sign_in(maker, invited["email"], invited["temporaryPassword"]).json()
+        maker.headers["Authorization"] = f"Bearer {signed_in['accessToken']}"
         key = _create(maker, scopes=["admin.system", "test.read"])
     with _as_key(str(key["secret"])) as with_it:
         # A key that a key made is the doing of whoever has the first one.

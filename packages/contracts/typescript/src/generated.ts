@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description Ends every session of theirs, and begins a new one for whoever changed it.
+         */
+        post: operations["change_password_api_v1_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -404,6 +424,27 @@ export interface paths {
         put?: never;
         /** Reactivate User */
         post: operations["reactivate_user_api_v1_users__user_id__reactivate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/new-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Password
+         * @description For somebody who forgot theirs, or whose password somebody else has. Returned once,
+         *     and replaced by its owner at their next sign-in.
+         */
+        post: operations["new_password_api_v1_users__user_id__new_password_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2183,6 +2224,8 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+            /** Newpassword */
+            newPassword?: string | null;
         };
         /** MeResponse */
         MeResponse: {
@@ -2196,6 +2239,11 @@ export interface components {
             orgRole: string;
             /** Organizationid */
             organizationId: string;
+            /**
+             * Signsinwith
+             * @enum {string}
+             */
+            signsInWith: "PASSWORD" | "PROVIDER";
         };
         /** Member */
         Member: {
@@ -2418,6 +2466,13 @@ export interface components {
             items: components["schemas"]["Webhook"][];
             /** Nextcursor */
             nextCursor?: string | null;
+        };
+        /** PasswordChange */
+        PasswordChange: {
+            /** Currentpassword */
+            currentPassword: string;
+            /** Newpassword */
+            newPassword: string;
         };
         /** PlanSummaryResponse */
         PlanSummaryResponse: {
@@ -3288,6 +3343,11 @@ export interface components {
              */
             status: "ACTIVE" | "SUSPENDED";
             /**
+             * Signsinwith
+             * @enum {string}
+             */
+            signsInWith: "PASSWORD" | "PROVIDER";
+            /**
              * Createdat
              * Format: date-time
              */
@@ -3313,9 +3373,9 @@ export interface components {
          * UserInvited
          * @description The one response that carries a secret.
          *
-         *     Shown once, like an API key. There is no mail transport in v0.1, so the
-         *     administrator passes it on; the user is required to replace it, and until
-         *     they do it is all the account has.
+         *     Shown once, like an API key. The administrator passes it on, and it opens
+         *     nothing until its owner has replaced it, at their first sign-in. Also the
+         *     answer when somebody forgot theirs.
          */
         UserInvited: {
             /** Id */
@@ -3342,6 +3402,11 @@ export interface components {
              * @enum {string}
              */
             status: "ACTIVE" | "SUSPENDED";
+            /**
+             * Signsinwith
+             * @enum {string}
+             */
+            signsInWith: "PASSWORD" | "PROVIDER";
             /**
              * Createdat
              * Format: date-time
@@ -3524,6 +3589,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_api_v1_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
             };
         };
         responses: {
@@ -4113,6 +4211,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_password_api_v1_users__user_id__new_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserInvited"];
                 };
             };
             /** @description Validation Error */

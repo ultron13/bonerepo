@@ -8,10 +8,12 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
+from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import users_admin as repo
 from plimsoll_api.security.permissions import Permission, requires
-from plimsoll_api.services import audit
+from plimsoll_api.services import audit, passwords
 from plimsoll_api.services import users as service
+from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.pagination import Page
 from plimsoll_contracts.users import User, UserInvite, UserInvited, UserUpdate
 
@@ -36,6 +38,7 @@ def _response(row: Any) -> User:
         groups_seen_at=row.groups_seen_at,
         other_at=row.other_at,
         status=row.status,
+        signs_in_with="PROVIDER" if row.provider_only else "PASSWORD",
         created_at=row.created_at,
     )
 
@@ -111,6 +114,30 @@ async def reactivate_user(
         entity_id=user_id,
     )
     return _response(row)
+
+
+@router.post("/{user_id}/new-password", response_model=UserInvited)
+async def new_password(
+    user_id: uuid.UUID, principal: CurrentPrincipal, session: TenantSession
+) -> UserInvited:
+    """For somebody who forgot theirs, or whose password somebody else has. Returned once,
+    and replaced by its owner at their next sign-in."""
+    if user_id == principal.user_id:
+        raise PlimsollError(
+            ErrorCode.VALIDATION_FAILED, "Change your own password under Your password."
+        )
+    row, password = await passwords.replace(session, user_id)
+    await audit.record(
+        session,
+        principal=principal,
+        action="user.password_replaced",
+        entity_type="user",
+        entity_id=user_id,
+    )
+    return UserInvited(
+        **_response(row).model_dump(by_alias=False),
+        temporary_password=password,
+    )
 
 
 @router.post("/{user_id}/same-person", response_model=User)

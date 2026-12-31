@@ -21,7 +21,7 @@ from sqlalchemy.exc import DBAPIError
 from plimsoll_api.db.reach import EVERYTHING, NOTHING, Reach, person
 from plimsoll_api.db.session import session_for_org, whole_organization
 from plimsoll_api.main import app
-from tests.integration.conftest import ADMIN, API_URL
+from tests.integration.conftest import ADMIN, API_URL, sign_in
 from tests.integration.test_live_stream import _refusal, _watch
 from tests.integration.test_run_execution import TERMINAL, _await_status, _short_test
 from tests.integration.test_users_api import _drop_org, _make_org_with_one_admin
@@ -47,7 +47,7 @@ def _as_owner(for_org: str, statement: str, **values: Any) -> None:
 
 def _signed_in(email: str, password: str) -> httpx.Client:
     client = httpx.Client(base_url=API_URL, timeout=60)
-    answer = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    answer = sign_in(client, email, password)
     assert answer.status_code == 200, answer.text
     client.headers["Authorization"] = f"Bearer {answer.json()['accessToken']}"
     return client

@@ -35,7 +35,13 @@ def main(base_url: str) -> int:
         "POST", "organizations", name="Chart test", slug=slug, adminEmail=email, adminName="Admin"
     )
     del client.headers["Authorization"]
-    signed_in = call("POST", "auth/login", email=email, password=created["adminTemporaryPassword"])
+    signed_in = call(
+        "POST",
+        "auth/login",
+        email=email,
+        password=created["adminTemporaryPassword"],
+        newPassword=f"own-{uuid.uuid4().hex}",
+    )
     client.headers["Authorization"] = f"Bearer {signed_in['accessToken']}"
 
     # The Service's name, and the pod's address behind it: a cluster's network sees

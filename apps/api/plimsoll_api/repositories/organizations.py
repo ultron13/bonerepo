@@ -36,8 +36,9 @@ async def insert_first_admin(
 ) -> None:
     await session.execute(
         sa.text(
-            "INSERT INTO users (id, organization_id, email, name, org_role, password_hash) "
-            "VALUES (:id, :org, lower(:email), :name, 'ORG_ADMIN', :hash)"
+            "INSERT INTO users (id, organization_id, email, name, org_role, password_hash, "
+            "                   password_temporary) "
+            "VALUES (:id, :org, lower(:email), :name, 'ORG_ADMIN', :hash, true)"
         ),
         {"id": user_id, "org": org_id, "email": email, "name": name, "hash": password_hash},
     )

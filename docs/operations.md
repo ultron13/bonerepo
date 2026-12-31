@@ -123,7 +123,8 @@ curl -X POST https://plimsoll.example.com/api/v1/organizations \
 ```
 
 The response carries a temporary password for that first administrator, once.
-They can then invite everybody else and configure single sign-on.
+They choose [their own](#passwords) when they first sign in, and can then invite everybody else
+and configure single sign-on.
 
 **The route refuses unless `PLIMSOLL_INSTANCE_TOKEN` is set**, and refuses
 even a correct-looking value when it is not. A default would be a way into
@@ -238,7 +239,7 @@ A refusal is an event too, so an attack can be seen while it happens.
 | --- | --- | --- |
 | `audit.auth.sign_in_refused` | A wrong password for an account that exists | One is a typing mistake. Many, from one address: block it |
 | `audit.auth.sign_in_throttled` | The throttle closed on that account. Once in fifteen minutes | Ask whose account it is. Block the address |
-| `audit.auth.session_replayed` | A session that was already used was presented again | It is ended. Reset that password, and read what the account did |
+| `audit.auth.session_replayed` | A session that was already used was presented again | It is ended. [Give them a new password](#passwords), and read what the account did |
 | `audit.auth.sso_refused` | The identity provider's answer did not hold | Usually a setting. Many: look at the provider's own log |
 | `audit.auth.sso_groups_left_out` | Somebody is in more groups than the provider sends, and it sent none. Their role stayed as it was | [Tell the provider which groups to send](#single-sign-on). Until then, leaving the administrators' group changes nothing for them |
 | `audit.auth.sso_another_person` | Somebody came with the address of a person who is known, and is another account at your provider | Look under *People*, and ask who it is |
@@ -257,6 +258,35 @@ sign-in, because nobody knows who that was: `entity` is the account it was tried
 A wrong password for an account that does not exist, and an API key that is none, belong
 to no organisation. They are counted, in `plimsoll_auth_failures_total`, and in nobody's
 trail.
+
+## Passwords
+
+Whoever signs in through an identity provider has their password there. This is for everybody
+else.
+
+- **The first one** is made by Plimsoll, shown once to whoever invites somebody, and opens nothing
+  by itself: at the first sign-in its owner chooses their own. A script that signs in with a
+  temporary password gets `403` and `PASSWORD_CHANGE_REQUIRED`, and sends `newPassword` with it.
+- **To change it:** *Your password*, on the first page. Every other session of theirs ends.
+- **When it is forgotten,** an administrator presses *New password* beside them under *People*.
+  The old one stops working at once, and they are signed out. What they have open ends within
+  fifteen minutes. Do the same when somebody else knows it.
+- **When nobody can sign in** who administers the organisation, it is done on the server:
+
+```bash
+./infrastructure/single-server/server.sh new-password you@example.com        # one server
+kubectl -n plimsoll exec deploy/plimsoll-api -- \
+  python -m plimsoll_api.new_password --email you@example.com                # Kubernetes
+```
+
+  With `--administrator` they become an active administrator as well, with a password that works
+  beside the identity provider. That is the way in when the provider is gone.
+
+A password has at least twelve characters, and no rules about signs. Both ways are in the audit
+log, as `auth.password_changed` and `user.password_replaced`; one from the server has
+`"from": "server"` and nobody's name. Ask who did it when you did not expect one.
+
+Accounts from before this version keep their passwords, also those they were given.
 
 ## Single sign-on
 
@@ -465,7 +495,7 @@ the API and port 9100 of the worker. For Grafana, import
 | `PlimsollApiErrors` | `/readyz` says which dependency is away |
 | `PlimsollApiSlow` | Usually the database. The dashboard says since when |
 | `PlimsollSignInsRefused` | The throttle is already slowing it. `auth.sign_in_refused` in the audit log has the address. Block it at the proxy |
-| `PlimsollSessionReplayed` | That session is over already. Ask whose it was, reset their password, and read what they did in the audit log |
+| `PlimsollSessionReplayed` | That session is over already. Ask whose it was, [give them a new password](#passwords), and read what they did in the audit log |
 | `PlimsollReceiverAway` | The worker's log says why. What waits for it is kept for three days |
 | `PlimsollReceiverSuspended` | `GET /api/v1/webhooks` says why. Mend the receiver, then resume it |
 

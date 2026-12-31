@@ -24,6 +24,7 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "RATE_LIMITED"
     DEPENDENCY_UNAVAILABLE = "DEPENDENCY_UNAVAILABLE"
     INTERNAL = "INTERNAL"
+    PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED"  # noqa: S105 - the name of an answer
 
 
 HTTP_STATUS_FOR_CODE: dict[ErrorCode, int] = {
@@ -45,6 +46,8 @@ HTTP_STATUS_FOR_CODE: dict[ErrorCode, int] = {
     # it pages whoever owns the code rather than whoever owns the database.
     ErrorCode.DEPENDENCY_UNAVAILABLE: 503,
     ErrorCode.INTERNAL: 500,
+    # Who it is, is known. What they may do with this password is choose another.
+    ErrorCode.PASSWORD_CHANGE_REQUIRED: 403,
 }
 
 

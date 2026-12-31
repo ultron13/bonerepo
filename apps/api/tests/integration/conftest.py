@@ -84,6 +84,25 @@ ADMIN = {"email": "admin@demo.plimsoll.dev", "password": "plimsoll-demo-password
 VIEWER = {"email": "viewer@demo.plimsoll.dev", "password": "plimsoll-demo-password"}
 
 
+def own(temporary: str) -> str:
+    """What somebody in these tests chooses in place of the password they were given."""
+    return f"{temporary}-own"
+
+
+def sign_in(client: httpx.Client, email: str, password: str) -> httpx.Response:
+    """As somebody does who was given this password: the first time, they choose their own."""
+    account = {"email": email, "password": password}
+    answer = client.post("/api/v1/auth/login", json=account)
+    if answer.status_code == 403:
+        assert answer.json()["error"]["code"] == "PASSWORD_CHANGE_REQUIRED", answer.text
+        account["newPassword"] = own(password)
+    elif answer.status_code == 401:
+        account["password"] = own(password)
+    else:
+        return answer
+    return client.post("/api/v1/auth/login", json=account)
+
+
 def _signed_in(account: dict[str, str]) -> Iterator[httpx.Client]:
     """Signing in happens inside the context manager.
 

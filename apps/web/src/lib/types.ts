@@ -476,11 +476,12 @@ export interface User {
   /** When somebody came with this address whom the provider says is not them. */
   otherAt: string | null;
   status: "ACTIVE" | "SUSPENDED";
+  signsInWith: SignsInWith;
   createdAt: string;
 }
 
 export interface UserInvited extends User {
-  /** Returned once, at invitation. There is no endpoint that shows it again. */
+  /** Returned once, when it is made. There is no endpoint that shows it again. */
   temporaryPassword: string;
 }
 
@@ -490,7 +491,11 @@ export interface Me {
   name: string;
   orgRole: OrgRole;
   organizationId: string;
+  signsInWith: SignsInWith;
 }
+
+/** PROVIDER is for whom the identity provider is the only way in. */
+export type SignsInWith = "PASSWORD" | "PROVIDER";
 
 export interface Credential {
   id: string;

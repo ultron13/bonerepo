@@ -93,6 +93,19 @@ refused env CA="$WORK/root.crt" uv run python infrastructure/single-server/journ
 "$SERVER" restore "$WORK/backup"
 CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443
 
+echo "== The only password forgotten"
+look() { CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443; }
+refused "$SERVER" new-password nobody@example.com
+forgotten="$PASSWORD"
+PASSWORD="$("$SERVER" new-password admin@example.com | sed -n 's/^  Password  *//p')"
+[ -n "$PASSWORD" ]
+refused env PASSWORD="$forgotten" CA="$WORK/root.crt" \
+  uv run python infrastructure/single-server/journey.py look https://localhost:8443
+# Nothing opens with it but choosing another.
+refused look
+NEW_PASSWORD="chosen by whoever runs this" look
+PASSWORD="chosen by whoever runs this" look
+
 echo "== The last release"
 docker rm -f plimsoll-try-git plimsoll-try-shop >/dev/null
 "$SERVER" compose down -v

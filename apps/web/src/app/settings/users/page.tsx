@@ -9,7 +9,7 @@ import { Card, Empty, Status } from "@/components/ui";
 import { api } from "@/lib/api";
 import { byGroups } from "@/lib/names";
 import { ORG_ROLES, orgRole } from "@/lib/roles";
-import type { ApiKey, OrganizationSettings, OrgRole, Page as Paged, User, UserInvited } from "@/lib/types";
+import type { ApiKey, Me, OrganizationSettings, OrgRole, Page as Paged, User, UserInvited } from "@/lib/types";
 
 const MONTH = 30 * 24 * 3600 * 1000;
 
@@ -135,18 +135,23 @@ function KeysLeft({ user, keys }: { user: User; keys: ApiKey[] }) {
   );
 }
 
-function Invited({
+function Given({
   user,
+  isNew,
   onDismiss,
 }: {
   user: UserInvited;
+  isNew: boolean;
   onDismiss: () => void;
 }) {
   return (
     <div className="mb-6 rounded-sm border border-accent/40 bg-accent/10 p-3">
       <p className="text-sm text-slate-200">
-        {user.name} has been added. This password is shown once — pass it on
-        now.
+        {isNew
+          ? `${user.name} has been added.`
+          : `The old password of ${user.name} no longer works, and they are signed out.`}{" "}
+        This password is shown once: pass it on
+        now. They choose their own when they sign in with it.
       </p>
       <p className="mt-2 select-all font-mono text-sm text-accent">
         {user.temporaryPassword}
@@ -195,7 +200,9 @@ export default function UsersPage() {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [orgRole, setOrgRole] = useState<string>("VIEWER");
-  const [invited, setInvited] = useState<UserInvited | null>(null);
+  // Here and nowhere else: a mutation would keep the password in the query client's cache.
+  const [given, setGiven] = useState<{ user: UserInvited; isNew: boolean } | null>(null);
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/v1/auth/me") });
 
   const users = useQuery({
     queryKey: ["users"],
@@ -215,10 +222,11 @@ export default function UsersPage() {
     ]);
 
   const invite = useMutation({
+    gcTime: 0,
     mutationFn: () =>
       api.post<UserInvited>("/api/v1/users", { email, name, orgRole }),
     onSuccess: (user) => {
-      setInvited(user);
+      setGiven({ user, isNew: true });
       setEmail("");
       setName("");
       refresh();
@@ -242,6 +250,16 @@ export default function UsersPage() {
     onSuccess: refresh,
   });
 
+  const replace = useMutation({
+    gcTime: 0,
+    mutationFn: (id: string) => api.post<UserInvited>(`/api/v1/users/${id}/new-password`),
+    onSuccess: (user) => {
+      setGiven({ user, isNew: false });
+      // It is at the top, and the list can be long.
+      window.scrollTo({ top: 0 });
+    },
+  });
+
   const decide = useMutation({
     mutationFn: ({ id, what }: { id: string; what: string }) =>
       api.post<User>(`/api/v1/users/${id}/${what}`),
@@ -250,6 +268,7 @@ export default function UsersPage() {
 
   const problem = [
     invite.error,
+    replace.error,
     change.error,
     setActive.error,
     decide.error,
@@ -267,9 +286,7 @@ export default function UsersPage() {
       </div>
 
       <Card title="Organisation members">
-        {invited ? (
-          <Invited user={invited} onDismiss={() => setInvited(null)} />
-        ) : null}
+        {given ? <Given {...given} onDismiss={() => setGiven(null)} /> : null}
         {problem ? (
           <p className="mb-6 rounded-sm border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
             {problem.message}
@@ -290,7 +307,7 @@ export default function UsersPage() {
                   </p>
                   <From user={user} />
                 </div>
-                <div className="flex shrink-0 items-center gap-3">
+                <div className="flex shrink-0 flex-wrap items-center gap-3">
                   <Status value={user.status} />
                   <select
                     aria-label={`Role of ${user.name}`}
@@ -312,6 +329,26 @@ export default function UsersPage() {
                       </option>
                     ))}
                   </select>
+                  {/* Their own is changed by whoever knows it, on a page of its own. */}
+                  {user.status === "ACTIVE" &&
+                  user.signsInWith === "PASSWORD" &&
+                  user.id !== me.data?.id ? (
+                    <button
+                      className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
+                      aria-label={`New password for ${user.name}`}
+                      disabled={replace.isPending}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Make a new password for ${user.name}? The one they have stops working, and they are signed out everywhere.`,
+                          )
+                        )
+                          replace.mutate(user.id);
+                      }}
+                    >
+                      New password
+                    </button>
+                  ) : null}
                   <button
                     className="rounded-sm border border-line px-2 py-1 text-xs text-slate-300 hover:border-accent disabled:opacity-50"
                     disabled={setActive.isPending}
