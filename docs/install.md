@@ -84,7 +84,9 @@ server.sh upgrade
 
 It makes a backup first, then moves to the version of the files. It is away for a minute or
 two; do it when no test runs. The backup is in `~/plimsoll-server/backups`, under a name that
-begins with `before-`.
+begins with `before-`. If there is no room for one, nothing is upgraded: make one on another
+disk with `server.sh backup`, and then `server.sh upgrade --no-backup`. They are never removed
+for you. Keep the last one or two, and remove the older ones by hand.
 
 **Going back to the version before**
 

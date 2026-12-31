@@ -73,6 +73,16 @@ CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py run ht
 
 echo "== A backup"
 "$SERVER" backup "$WORK/backup"
+[ -s "$WORK/backup/plimsoll.dump" ] && [ -n "$(find "$WORK/backup/objects" -type f | head -1)" ]
+# A disk that is too small is found out before anything is written.
+mkdir "$WORK/small"
+if sudo -n mount -t tmpfs -o "size=1m,uid=$(id -u)" tmpfs "$WORK/small"; then
+  refused "$SERVER" backup "$WORK/small/backup"
+  [ ! -e "$WORK/small/backup" ]
+  sudo -n umount "$WORK/small"
+else
+  echo "Not tried: a small disk needs sudo."
+fi
 
 echo "== Installed again, over it"
 before="$(grep -E 'PASSWORD|SECRET|KEY|TOKEN' "$PLIMSOLL_SERVER_DIR/settings.env" | sort | sha256sum)"

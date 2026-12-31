@@ -24,6 +24,13 @@ version may change an interface.
   description of itself is kept for five minutes. A stranger could begin so many that the
   provider stops answering, and then nobody signs in.
 
+### Fixed
+
+- **A backup could fill the disk, and stop the database with it.** It needed the space of every
+  file three times. Now it needs it once, asks first whether that is free, and writes nothing if
+  not. An upgrade then does not begin. After one, `server.sh` says how many backups there are
+  from before upgrades, because none is ever removed.
+
 ## 0.1.14 (2026-12-31)
 
 **Upgrade if more than one person uses it, or anybody may forget a password**, because of the

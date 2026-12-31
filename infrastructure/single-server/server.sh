@@ -217,10 +217,11 @@ EXTRA
 backup() {
   installed
   local to="${1:-$DIR/backups/$(date -u +%Y%m%dT%H%M%SZ)}"
-  mkdir -p "$to"
-  to="$(cd "$to" && pwd)"
+  # Each says so itself: `set -e` is off in here for whoever asks whether it worked.
+  mkdir -p "$to" || return 1
+  to="$(cd "$to" && pwd)" || return 1
   (cd "$ROOT" && COMPOSE="docker compose --env-file $SETTINGS -f $HERE/docker-compose.yml" \
-    ./scripts/backup.sh "$to")
+    ./scripts/backup.sh "$to") || return 1
   say "That key is in $SETTINGS."
 }
 
@@ -229,11 +230,17 @@ case "${1:-}" in
   upgrade)
     installed; needs
     # Nothing goes back from a new schema but this.
-    [ "${2:-}" = --no-backup ] || backup "$DIR/backups/before-$(version_here)-$(date -u +%Y%m%dT%H%M%SZ)"
+    [ "${2:-}" = --no-backup ] || backup "$DIR/backups/before-$(version_here)-$(date -u +%Y%m%dT%H%M%SZ)" \
+      || stop "nothing was upgraded. With a backup of your own elsewhere, made with '$0 backup
+<directory>', use: $0 upgrade --no-backup"
     set_to VERSION "$(version_here)"
     images
     up
     say "Plimsoll $(setting VERSION) is at $(setting URL)"
+    kept=("$DIR"/backups/before-*)
+    # Never removed here: what somebody still needs, only they know.
+    [ "${#kept[@]}" -lt 3 ] || say "There are ${#kept[@]} backups from before an upgrade, of \
+$(du -shc "${kept[@]}" | tail -1 | cut -f1) in all, in $DIR/backups. One or two are enough: remove the oldest."
     ;;
   start) installed; needs; up; say "It is at $(setting URL)" ;;
   stop) installed; compose stop ;;
