@@ -21,6 +21,12 @@ Three parts, because any one of them alone is useless:
 rebuilds its view from the database on the next tick. Restoring a stale queue
 would replay decisions the database has already moved past.
 
+**Room for it.** A backup is as large as every file that is kept, and up to the size of the
+database. It asks first, and writes nothing when that is not free. Nothing here removes old
+ones: do it yourself, and keep some on another machine. Files older than
+`PLIMSOLL_ARTIFACT_RETENTION_DAYS` are cleared from the store, and a shorter time makes both
+smaller.
+
 ## Restore
 
 ```bash

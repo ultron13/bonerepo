@@ -21,9 +21,26 @@ COMPOSE="${COMPOSE:-docker compose -f infrastructure/docker/docker-compose.yml}"
 DESTINATION="${1:-backups/$(date -u +%Y%m%dT%H%M%SZ)}"
 BUCKET="${PLIMSOLL_S3_BUCKET:-plimsoll-artifacts}"
 
+STREAM="$(cat "$(dirname "${BASH_SOURCE[0]}")/stream-objects.py")"
+
 # It holds password hashes and customer artifacts.
 umask 077
 mkdir -p "$DESTINATION/objects"
+
+# A disk that fills up here stops the database, if it is the same one. The dump is
+# compressed and comes out smaller than the database, which leaves some room.
+files="$($COMPOSE exec -T api python -c "$STREAM" size </dev/null | tr -d '[:space:]')"
+database="$($COMPOSE exec -T postgres psql -U postgres -tAc \
+  "SELECT pg_database_size('plimsoll')" </dev/null | tr -d '[:space:]')"
+needed=$(((files + database) / 1048576 + 1))
+free=$(($(df -Pk "$DESTINATION" | awk 'NR == 2 { print $4 }') / 1024))
+if [ "$free" -lt "$needed" ]; then
+  # Only if this made them: rmdir leaves what has something in it.
+  rmdir "$DESTINATION/objects" "$DESTINATION" 2>/dev/null || true
+  echo "Nothing was backed up: it can take $needed MB, and $DESTINATION has $free MB free." >&2
+  echo "Remove backups that you no longer need, or name a directory on another disk." >&2
+  exit 1
+fi
 
 echo "Backing up to $DESTINATION"
 
@@ -35,12 +52,10 @@ $COMPOSE exec -T postgres pg_dumpall -U postgres --roles-only \
 
 $COMPOSE exec -T postgres pg_dump -U postgres -d plimsoll -Fc > "$DESTINATION/plimsoll.dump"
 
-# The object store, copied by the application, because that is the one program
-# here that is certain to speak to whatever store is behind it.
-$COMPOSE exec -T api sh -c "rm -rf /tmp/backup-objects && mkdir /tmp/backup-objects \
-  && python -m plimsoll_api.objects export /tmp/backup-objects" >/dev/null
-$COMPOSE cp "api:/tmp/backup-objects/." "$DESTINATION/objects/" >/dev/null
-$COMPOSE exec -T api rm -rf /tmp/backup-objects
+# The object store, read by the application, because that is the one program
+# here that is certain to speak to whatever store is behind it. Straight to where it
+# belongs: a copy in the container first took the same space twice more.
+$COMPOSE exec -T api python -c "$STREAM" </dev/null | tar -C "$DESTINATION/objects" -xf -
 
 cat > "$DESTINATION/MANIFEST" <<MANIFEST
 taken_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
