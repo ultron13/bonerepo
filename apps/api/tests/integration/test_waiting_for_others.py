@@ -23,6 +23,7 @@ from plimsoll_api.routers import oidc as sso
 from plimsoll_api.security import oidc
 from plimsoll_api.security.tokens import AccessClaims
 from plimsoll_api.security.webhooks import WebhookRefused
+from plimsoll_api.services import security_events
 from plimsoll_contracts.identity import IdentityProviderInput
 from plimsoll_contracts.webhooks import WebhookInput
 from tests.integration.test_sso import _slug, configured  # noqa: F401
@@ -90,6 +91,8 @@ async def test_finishing_a_sign_in(
         request = _request(f"{sso._cookie_of(state)}={state}")
         with pytest.raises(PlimsollError, match="no answer"):
             await sso.callback(request, Response(), state=state, code="c", error=None)
+        # That it was refused is written afterwards, with a connection of its own.
+        await security_events.finish()
 
     await finish()
 
