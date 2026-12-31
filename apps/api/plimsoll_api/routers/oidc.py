@@ -30,7 +30,7 @@ from plimsoll_api.repositories import user_identities
 from plimsoll_api.security import oidc
 from plimsoll_api.security.oidc import OidcError
 from plimsoll_api.security.secrets import get_key_provider
-from plimsoll_api.security.throttle import client_address
+from plimsoll_api.security.throttle import client_address, refuse_if_over_rate
 from plimsoll_api.services import audit, own_groups, security_events
 from plimsoll_api.services import oidc as service
 from plimsoll_api.services.refresh import issue_family
@@ -59,14 +59,18 @@ def _redirect_uri() -> str:
 
 
 @router.get("/{slug}/start")
-async def start(slug: str, session: AnonymousSession) -> RedirectResponse:
+async def start(slug: str, request: Request, session: AnonymousSession) -> RedirectResponse:
     """Send somebody to their organisation's identity provider.
 
     The slug is the only thing the caller supplies, and all it can do is choose
     which provider they are sent to -- it cannot make them anybody. A slug that
     names no provider is refused the same way a wrong one is, so this is not a
     way to enumerate which organisations use single sign-on.
+
+    Anybody may ask, and each time something is kept for ten minutes, so one address may
+    only ask so often.
     """
+    await refuse_if_over_rate("sso", client_address(request), get_settings().sso_starts_per_minute)
     provider = await repo.lookup_by_slug(session, slug)
     if provider is None:
         raise PlimsollError(
@@ -74,7 +78,7 @@ async def start(slug: str, session: AnonymousSession) -> RedirectResponse:
         )
 
     try:
-        discovery = await oidc.discover(provider.issuer)
+        discovery = await oidc.described(provider.issuer)
     except OidcError as exc:
         raise PlimsollError(ErrorCode.INTERNAL, str(exc)) from exc
 
@@ -191,7 +195,7 @@ async def callback(
         )
 
         try:
-            discovery = await oidc.discover(provider.issuer)
+            discovery = await oidc.described(provider.issuer)
             tokens = await oidc.exchange_code(
                 discovery,
                 code=code,

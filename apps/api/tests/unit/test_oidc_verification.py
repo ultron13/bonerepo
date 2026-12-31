@@ -502,6 +502,31 @@ async def test_the_operator_can_vouch_for_a_host_and_only_that_one(
         await oidc.discover("https://other.example.com")
 
 
+async def test_a_provider_is_not_asked_for_every_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Anybody may begin one. A provider that is asked too often stops answering, and then
+    nobody signs in."""
+    monkeypatch.setattr(oidc, "_described", {})
+    answers = {DISCOVERY: httpx.Response(503)}
+    seen = _provider(monkeypatch, answers)
+    for _ in range(2):
+        with pytest.raises(OidcError):
+            await oidc.described(ISSUER)
+    assert len(seen) == 2, "what could not be read is not kept"
+
+    seen.clear()
+    answers.update(_answers())
+    assert await oidc.described(ISSUER) == await oidc.described(ISSUER)
+    assert len(seen) == 1
+    # Whoever sets it up is told what it says now.
+    await oidc.discover(ISSUER)
+    assert len(seen) == 2
+    monkeypatch.setattr(oidc, "DESCRIBED_SECONDS", 0)
+    await oidc.described(ISSUER)
+    assert len(seen) == 3
+
+
 async def test_a_redirect_is_not_followed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Where it leads was not checked."""
     moved = httpx.Response(302, headers={"location": "http://169.254.169.254/latest"})

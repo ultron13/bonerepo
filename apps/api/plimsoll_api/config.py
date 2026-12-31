@@ -168,6 +168,9 @@ class Settings(BaseSettings):
     auth_failure_limit: int = 8
     auth_failure_limit_per_address: int = 40
     auth_failure_window_seconds: int = 900
+    # Single sign-ons begun from one address in a minute. A whole office can be behind one,
+    # and each of them is a flow to keep.
+    sso_starts_per_minute: int = 120
     # Whether X-Forwarded-For may be believed. Off unless a deployment says it
     # sits behind a proxy that sets it: trusting it by default lets anyone claim
     # a fresh address per attempt and walk through the throttle.
