@@ -5,14 +5,16 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.14 (2026-12-31)
+
+**Upgrade if more than one person uses it, or anybody may forget a password**, because of the
+security fixes below. The database changes, and an upgrade does that itself.
 
 ### Before you upgrade
 
 - **A script that signs in with a temporary password** now gets `403 PASSWORD_CHANGE_REQUIRED`,
   and has to send `newPassword` as well. API keys, and accounts that are there already, are not
   affected.
-
 - **With single sign-on, whoever has signed in through your provider can no longer use a
   password**, if they were invited with one. Keep one administrator who never signs in
   through the provider and knows their password, for the day it breaks
@@ -23,7 +25,7 @@ version may change an interface.
 - **Everybody can change their own password**, under *Your password*. It ends their other
   sessions.
 
-### Fixed
+### Security
 
 - **A password could not be changed or replaced.** Whoever forgot theirs was locked out, a stolen
   one stayed good, and an organisation whose only administrator forgot it was lost. Administrators
@@ -42,6 +44,9 @@ version may change an interface.
   button to revoke each, and *API keys* says who made each key. A key that was made with another
   key counts as made by the same person. Keys that were made with a key before this version show
   nobody.
+
+### Fixed
+
 - **With more than one worker, two could work on the same run** after Redis failed to answer once.
   A worker now asks again, and stops working on a run before another can have it.
 
