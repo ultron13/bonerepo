@@ -7,8 +7,19 @@ version may change an interface.
 
 ## Unreleased
 
+### Before you upgrade
+
+- **On Kubernetes, upgrade when no test runs.** The network rules change, and a generator that
+  loses its connection during the upgrade cannot come back.
+- **If you wrote the network rules or `PLIMSOLL_INTERNAL_API_URL` yourself:** generators now reach
+  the API at port 8001. Port 8000 still answers them, so nothing breaks before you change it.
+
 ### Security
 
+- **A plan could guess passwords without being slowed down.** Behind a proxy the API believes what
+  a request says about its address, and generators reached the API without the proxy. They now
+  have a port of their own, 8001, which answers nothing but their own channel, and the network
+  opens no other to them.
 - **Beginning a single sign-on is limited** to 120 a minute from one address, and the provider's
   description of itself is kept for five minutes. A stranger could begin so many that the
   provider stops answering, and then nobody signs in.

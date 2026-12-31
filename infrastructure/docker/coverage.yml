@@ -21,12 +21,7 @@ services:
       - run
       - --parallel-mode
       - --module
-      - uvicorn
-      - plimsoll_api.main:app
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
+      - plimsoll_api.serve
     environment:
       COVERAGE_FILE: /srv/.coverage-data/.coverage
     volumes:

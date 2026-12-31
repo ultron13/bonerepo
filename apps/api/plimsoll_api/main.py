@@ -12,6 +12,7 @@ from plimsoll_api.logging import configure_logging
 from plimsoll_api.middleware import (
     DOCS_PATH,
     BodyLimitMiddleware,
+    GeneratorDoor,
     request_id_middleware,
     security_headers_middleware,
 )
@@ -69,6 +70,8 @@ def create_app() -> FastAPI:
     # After the request-id middleware so a slow request is countable and
     # traceable by the same identifier.
     app.middleware("http")(measure)
+    # The last one added is the first to be asked.
+    app.add_middleware(GeneratorDoor)
     register_error_handlers(app)
 
     from plimsoll_api.db.session import get_engine

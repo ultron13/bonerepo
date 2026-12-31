@@ -207,6 +207,10 @@ guard's rules on Docker.
   can go past it, and a file that is deleted while it is open is not seen.
 - Each run can connect to its organisation's permitted targets and the control
   plane, and not to another run's or its generators.
+- Of the control plane it reaches one port, 8001, which answers generators on their own
+  channel and nothing else. Where people sign in is another port, 8000: the API believes the
+  proxy about the address of a request, and a plan that reached it could claim any. A cluster
+  that ignores NetworkPolicy does not keep this apart either.
 - No cloud metadata access — otherwise a malicious plan could exfiltrate the
   node's IAM role.
 - Run-scoped credentials only. A compromised generator can affect its own run

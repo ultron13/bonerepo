@@ -29,6 +29,8 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - { name: http, containerPort: 8000 }
+            # Generators come in here, and it answers nothing else.
+            - { name: generators, containerPort: 8001 }
           env:
             {{- include "plimsoll.env" . | nindent 12 }}
           # Traffic keeps arriving for a moment after a pod is told to go.
@@ -68,6 +70,7 @@ spec:
   selector: { app.kubernetes.io/name: plimsoll, app.kubernetes.io/component: api }
   ports:
     - { name: http, port: 80, targetPort: http }
+    - { name: generators, port: 8001, targetPort: generators }
 ---
 # Two replicas mean nothing if a node drain takes both at once.
 apiVersion: policy/v1

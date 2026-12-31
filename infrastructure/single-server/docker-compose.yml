@@ -105,7 +105,8 @@ services:
     group_add: ["${PLIMSOLL_SERVER_DOCKER_GID:?}"]
     environment:
       <<: *environment
-      PLIMSOLL_INTERNAL_API_URL: http://api:8000
+      # The port that is for generators. No other is open to them.
+      PLIMSOLL_INTERNAL_API_URL: http://api:8001
       PLIMSOLL_GENERATOR_NETWORK: plimsoll-server_generators
     volumes:
       # Whoever holds this is root on the machine. It creates the generators, and nothing

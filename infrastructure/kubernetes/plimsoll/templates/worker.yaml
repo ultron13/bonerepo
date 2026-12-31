@@ -40,7 +40,7 @@ spec:
               value: {{ .Values.generators.diskLimit | quote }}
             # The full name: generators are in another namespace.
             - name: PLIMSOLL_INTERNAL_API_URL
-              value: http://{{ .Release.Name }}-api.{{ .Release.Namespace }}.svc
+              value: http://{{ .Release.Name }}-api.{{ .Release.Namespace }}.svc:8001
           # Liveness only. A worker serves no traffic, so there is nothing to
           # take it out of; what matters is that the reconciler is still
           # ticking, which is what this endpoint reports.
