@@ -34,7 +34,7 @@ AUTH_FAILURES = Counter(
 )
 # Each there from the start, at nothing. A series that begins at one has not risen,
 # as far as an alert on its rise can tell.
-for _reason in ("password", "throttled", "replayed", "single_sign_on", "api_key"):
+for _reason in ("password", "throttled", "replayed", "provider", "single_sign_on", "api_key"):
     AUTH_FAILURES.labels(reason=_reason)
 
 REFUSED = Counter(

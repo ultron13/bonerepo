@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import bind_session_to_org
 from plimsoll_api.errors import PlimsollError
+from plimsoll_api.repositories import organizations
 from plimsoll_api.repositories import users as user_repo
 from plimsoll_api.security.passwords import hash_password, verify_password_async
 from plimsoll_api.security.tokens import issue_access_token
@@ -26,6 +27,15 @@ class AuthenticationFailed(Exception):
 
 class PasswordIsTemporary(Exception):
     """They matched, and somebody else chose the password. It opens nothing by itself."""
+
+
+class ProviderDecides(Exception):
+    """They matched, and this person is known at the organisation's identity provider, which
+    says whether they may still come in and which groups they are in. A password says neither."""
+
+    def __init__(self, slug: str) -> None:
+        super().__init__("You sign in through your organisation's identity provider.")
+        self.slug = slug
 
 
 async def authenticate(
@@ -52,6 +62,8 @@ async def authenticate(
 
     held = await user_repo.credentials(session, row.id)
     assert held is not None
+    if held.provider_only:
+        raise ProviderDecides(await organizations.slug(session))
     if held.password_temporary and new_password is None:
         raise PasswordIsTemporary
     if new_password is not None:

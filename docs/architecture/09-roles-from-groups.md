@@ -108,9 +108,12 @@ be what somebody typed in their profile.
 - When a session ends is worked out each time it is carried on, from when it began. A change to
   how long counts for sessions that are open, and nobody has to be signed out for it.
 - An access token does not outlive its session: twelve hours, and not twelve and a quarter.
-- They count for a session that began at the provider. Whoever has a password as well can
-  sign in with that, which confirms no group. For somebody without one, every session began at
-  the provider, also those from before the upgrade.
+- They count for everybody whom the provider knows, however their session began. Whoever was
+  invited with a password before cannot sign in with it any more, once they came through the
+  provider: a password confirms no group. The one exception is an administrator whose role was
+  given by hand, and it stays theirs: as soon as a group gives administration, a sign-in through
+  the provider ends that. Whoever never came through it is not known there and keeps their
+  password, which is the account to have for the day the provider is broken. Up to 0.1.13 everybody's password still worked.
 - When a session ends, the page says so and stays. *Sign in again* leads through the provider and
   back to the same page. In a new tab, what was typed and not saved is kept as well. Where
   somebody was stays in their browser, and is not told to the provider.

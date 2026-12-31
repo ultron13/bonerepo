@@ -250,3 +250,33 @@ test("the sign-in page offers single sign-on without a password", async ({
   await page.getByRole("button", { name: "Use a password instead" }).click();
   await expect(page.getByRole("textbox", { name: "Password" })).toBeVisible();
 });
+
+test("whoever the provider knows is sent there, and not let in by a password", async ({ page }) => {
+  // What the API answers is tested there. This is whether somebody finds the way.
+  await page.route(/\/api\/v1\/auth\/login$/, (route) =>
+    route.fulfill({
+      status: 403,
+      headers: {
+        "access-control-allow-origin": new URL(page.url()).origin,
+        "access-control-allow-credentials": "true",
+      },
+      json: {
+        error: {
+          code: "PERMISSION_DENIED",
+          message: "You sign in through your organisation's identity provider.",
+          details: { signInWith: "acme" },
+          requestId: "-",
+        },
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Email" }).fill("ada@example.com");
+  await page.getByRole("textbox", { name: "Password" }).fill("what they had before");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("You sign in through your organisation's")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Continue to your provider" })).toHaveAttribute(
+    "href",
+    /\/api\/v1\/auth\/oidc\/acme\/start$/,
+  );
+});

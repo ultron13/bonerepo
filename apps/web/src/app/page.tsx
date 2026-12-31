@@ -20,6 +20,8 @@ function SignIn({ onDone }: { onDone: () => void }) {
   const [slug, setSlug] = useState("");
   const [sso, setSso] = useState(false);
   const [given, setGiven] = useState(false);
+  // The organisation whose provider lets this person in, and not a password.
+  const [there, setThere] = useState<string | null>(null);
 
   if (given) {
     return (
@@ -90,12 +92,15 @@ function SignIn({ onDone }: { onDone: () => void }) {
         event.preventDefault();
         setBusy(true);
         setError(null);
+        setThere(null);
         try {
           await signIn(email, password);
           onDone();
         } catch (cause) {
           if (cause instanceof ApiError && cause.code === "PASSWORD_CHANGE_REQUIRED")
             return setGiven(true);
+          const provider = cause instanceof ApiError ? cause.details?.signInWith : null;
+          setThere(typeof provider === "string" ? provider : null);
           setError(cause instanceof Error ? cause.message : "Sign-in failed.");
         } finally {
           setBusy(false);
@@ -123,6 +128,11 @@ function SignIn({ onDone }: { onDone: () => void }) {
         />
       </label>
       {error ? <p className="text-sm text-fail">{error}</p> : null}
+      {there ? (
+        <a className="block text-sm text-accent hover:underline" href={signOnUrl(there)}>
+          Continue to your provider
+        </a>
+      ) : null}
       <button
         className="w-full rounded-sm bg-accent px-3 py-2 text-sm font-medium text-ink disabled:opacity-50"
         disabled={busy}

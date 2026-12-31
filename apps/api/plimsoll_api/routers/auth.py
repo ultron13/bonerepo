@@ -21,7 +21,12 @@ from plimsoll_api.security.throttle import (
 )
 from plimsoll_api.security.tokens import issue_access_token
 from plimsoll_api.services import audit, own_groups, passwords, security_events
-from plimsoll_api.services.auth import AuthenticationFailed, PasswordIsTemporary, authenticate
+from plimsoll_api.services.auth import (
+    AuthenticationFailed,
+    PasswordIsTemporary,
+    ProviderDecides,
+    authenticate,
+)
 from plimsoll_api.services.refresh import (
     ConfirmAgain,
     RefreshRejected,
@@ -75,6 +80,13 @@ async def login(
         access, refresh, ttl = await authenticate(
             session, body.email, body.password, address, body.new_password
         )
+    except ProviderDecides as exc:
+        AUTH_FAILURES.labels(reason="provider").inc()
+        await record_success(body.email)
+        # Only whoever knows the password is told, so this says nothing of who uses what.
+        raise PlimsollError(
+            ErrorCode.PERMISSION_DENIED, str(exc), details={"signInWith": exc.slug}
+        ) from exc
     except PasswordIsTemporary as exc:
         await record_success(body.email)
         raise PlimsollError(

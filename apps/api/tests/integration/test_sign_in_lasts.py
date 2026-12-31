@@ -8,7 +8,7 @@ import httpx
 import jwt
 import pytest
 
-from tests.integration.conftest import API_URL, sign_in
+from tests.integration.conftest import API_URL, own, sign_in
 from tests.integration.test_group_roles import Somebody, _give, _new
 from tests.integration.test_project_members import People, people  # noqa: F401
 from tests.integration.test_project_reach import _as_owner
@@ -93,25 +93,72 @@ def test_a_token_does_not_outlive_the_session(
     assert 0 < said["expiresIn"] <= 60
 
 
-def test_a_sign_in_with_a_password_is_not_asked_again(
+def _with_a_password(team: People, email: str, role: str) -> tuple[str, Browser]:
+    body = {"email": email, "name": "Both", "orgRole": role}
+    invited = team.admin.post("/api/v1/users", json=body).json()
+    with httpx.Client(base_url=API_URL, timeout=30) as client:
+        sign_in(client, email, invited["temporaryPassword"]).raise_for_status()
+        return own(invited["temporaryPassword"]), Browser(client.cookies["plimsoll_refresh"])
+
+
+def _password(email: str, password: str) -> httpx.Response:
+    account = {"email": email, "password": password}
+    return httpx.post(f"{API_URL}/api/v1/auth/login", json=account, timeout=30)
+
+
+def test_a_password_does_not_go_round_the_provider(
     people: People,  # noqa: F811
     kept: dict[str, Any],
     configured: dict[str, str],  # noqa: F811
 ) -> None:
-    """And the same person's through the provider is."""
+    """Whoever is known there comes in when the provider says so, and with the groups it says.
+    Their password said neither, and kept what a group gave them for thirty days."""
     email = Somebody(configured["startUrl"]).email
-    invited = people.admin.post(
-        "/api/v1/users", json={"email": email, "name": "Both", "orgRole": "TESTER"}
-    ).json()
-    with httpx.Client(base_url=API_URL, timeout=30) as client:
-        sign_in(client, email, invited["temporaryPassword"])
-        by_password = Browser(client.cookies["plimsoll_refresh"])
+    password, by_password = _with_a_password(people, email, "TESTER")
+    # Until they are known there, it is what they have.
+    _began(configured["org"], email, 13)
+    assert by_password.comes_back().status_code == 200
+    assert _password(email, password).status_code == 200
+
+    _sign_in(configured["startUrl"], plimsoll_email=email)
+    refused = _password(email, password)
+    assert refused.status_code == 403
+    assert refused.json()["error"]["details"] == {"signInWith": _slug(people.admin)}
+    # Not told to whoever does not know it.
+    assert _password(email, "not it").status_code == 401
+    # And a session that it began ends with the others.
+    _began(configured["org"], email, 13)
+    assert "signInAgain" in by_password.comes_back().text
+
+    listed = people.admin.get("/api/v1/users").json()["items"]
+    them = next(item for item in listed if item["email"] == email)
+    assert them["signsInWith"] == "PROVIDER"
+    assert people.admin.post(f"/api/v1/users/{them['id']}/new-password").status_code == 409
+
+    people.admin.delete("/api/v1/identity-provider").raise_for_status()
+    assert _password(email, password).status_code == 200
+
+
+def test_an_administrator_by_hand_keeps_the_password(
+    people: People,  # noqa: F811
+    configured: dict[str, str],  # noqa: F811
+) -> None:
+    """A provider that broke is mended by somebody who can come in without it. Where a group
+    makes administrators, coming through the provider ends what was given by hand."""
+    for group in people.admin.get("/api/v1/organization-groups").json()["items"]:
+        people.admin.delete(f"/api/v1/organization-groups/{group['id']}")
+    _give(people.admin, "/api/v1/organization-groups", _new("team"), "VIEWER")
+    email = Somebody(configured["startUrl"]).email
+    password, by_password = _with_a_password(people, email, "ORG_ADMIN")
     through = Browser(
         _sign_in(configured["startUrl"], plimsoll_email=email).cookies["plimsoll_refresh"]
     )
+    assert _password(email, password).status_code == 200
     _began(configured["org"], email, 13)
     assert by_password.comes_back().status_code == 200
     assert "signInAgain" in through.comes_back().text
+    for group in people.admin.get("/api/v1/organization-groups").json()["items"]:
+        people.admin.delete(f"/api/v1/organization-groups/{group['id']}")
 
 
 def test_without_a_group_that_has_a_role_nothing_changes(
