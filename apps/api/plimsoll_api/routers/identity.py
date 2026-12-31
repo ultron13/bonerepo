@@ -11,7 +11,7 @@ from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
-from plimsoll_api.repositories import groups
+from plimsoll_api.repositories import groups, users_admin
 from plimsoll_api.repositories import identity_providers as repo
 from plimsoll_api.security import oidc
 from plimsoll_api.security.oidc import OidcError
@@ -78,6 +78,7 @@ async def configure(
     except OidcError as exc:
         raise PlimsollError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
 
+    await users_admin.one_at_a_time(session)
     ciphertext, key_ref = get_key_provider().encrypt(body.client_secret.encode())
     before = await repo.get_for_org(session)
     admin_group = body.admin_group or None

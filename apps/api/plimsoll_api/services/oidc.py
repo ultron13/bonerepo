@@ -163,6 +163,7 @@ async def sign_in(
             f"{identity.email.rsplit('@', 1)[-1]}."
         )
 
+    await users_admin.one_at_a_time(session)
     existing = await user_identities.person(session, provider.issuer, identity.subject)
     moved = None
     if existing is None:

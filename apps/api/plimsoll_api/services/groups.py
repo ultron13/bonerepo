@@ -113,6 +113,8 @@ async def change(
 ) -> sa.Row[Any]:
     if project_id is not None:
         await projects.require(session, project_id)
+    else:
+        await users_admin.one_at_a_time(session)
     before = await _require(session, project_id, group_role_id)
     name = body.name if "name" in body.model_fields_set else before.name
     role = body.role or before.role
@@ -139,6 +141,8 @@ async def remove(
 ) -> None:
     if project_id is not None:
         await projects.require(session, project_id)
+    else:
+        await users_admin.one_at_a_time(session)
     before = await _require(session, project_id, group_role_id)
     await repo.remove(session, group_role_id)
     await _changed(session, principal, project_id, "removed", before.group_name, role=before.role)

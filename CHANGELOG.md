@@ -5,6 +5,13 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Fixed
+
+- **Two administrators who removed each other at the same moment left nobody to administer the
+  organisation**, and nothing in Plimsoll could bring it back. Now one of them is refused.
+
 ## 0.1.13 (2026-12-31)
 
 **Upgrade if anybody signs in through an identity provider**, because of the security fix below.
