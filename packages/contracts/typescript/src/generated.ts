@@ -1628,6 +1628,49 @@ export interface components {
             /** Secret */
             secret: string;
         };
+        /** ApiKeyListed */
+        ApiKeyListed: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Prefix */
+            prefix: string;
+            /** Scopes */
+            scopes: string[];
+            /** Projectids */
+            projectIds: string[] | null;
+            /** Lastusedat */
+            lastUsedAt: string | null;
+            /** Expiresat */
+            expiresAt: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Expiringsoon */
+            expiringSoon: boolean;
+            createdBy: components["schemas"]["ApiKeyMaker"] | null;
+        };
+        /**
+         * ApiKeyMaker
+         * @description Who made a key. It goes on working when they are deactivated, so the list says so.
+         */
+        ApiKeyMaker: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Active */
+            active: boolean;
+        };
         /** ApiKeyResponse */
         ApiKeyResponse: {
             /**
@@ -2271,10 +2314,10 @@ export interface components {
             /** Leftout */
             leftOut: boolean;
         };
-        /** Page[ApiKeyResponse] */
-        Page_ApiKeyResponse_: {
+        /** Page[ApiKeyListed] */
+        Page_ApiKeyListed_: {
             /** Items */
-            items: components["schemas"]["ApiKeyResponse"][];
+            items: components["schemas"]["ApiKeyListed"][];
             /** Nextcursor */
             nextCursor?: string | null;
         };
@@ -3656,7 +3699,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_ApiKeyResponse_"];
+                    "application/json": components["schemas"]["Page_ApiKeyListed_"];
                 };
             };
         };

@@ -38,6 +38,8 @@ const EXPIRY = [
 ];
 
 function accessOf(scopes: string[]): string {
+  // The rest does not matter then: it can make itself a key for anything.
+  if (scopes.includes("admin.system")) return "Administers the organisation";
   const held = [...scopes].sort().join();
   const known = ACCESS.find((option) => [...option.scopes].sort().join() === held);
   // Made over the API with something else: say exactly what.
@@ -56,6 +58,21 @@ function Expiry({ apiKey: { expiresAt, expiringSoon } }: { apiKey: ApiKey }) {
     <span className="font-medium text-warn">
       Expires soon: {when}, on {day(expiresAt)}
     </span>
+  );
+}
+
+/** A key outlasts whoever made it, and they may still have a copy. */
+function Maker({ apiKey: { createdBy } }: { apiKey: ApiKey }) {
+  if (createdBy === null) return null;
+  if (createdBy.active) return <> · Made by {createdBy.name}</>;
+  return (
+    <>
+      {" "}
+      ·{" "}
+      <span className="font-medium text-warn">
+        Made by {createdBy.name}, who is deactivated. They may still have it
+      </span>
+    </>
   );
 }
 
@@ -244,6 +261,7 @@ function Keys() {
                 · Created {day(key.createdAt)} ·{" "}
                 {key.lastUsedAt ? `Last used ${day(key.lastUsedAt)}` : "Never used"} ·{" "}
                 <Expiry apiKey={key} />
+                <Maker apiKey={key} />
               </p>
             </div>
             <button

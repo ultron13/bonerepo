@@ -11,6 +11,11 @@ version may change an interface.
 
 - **Two administrators who removed each other at the same moment left nobody to administer the
   organisation**, and nothing in Plimsoll could bring it back. Now one of them is refused.
+- **The API keys of somebody who is deactivated went on working, and no page said so.** They
+  still work, because a pipeline may need them. *People* now lists them under that person, with a
+  button to revoke each, and *API keys* says who made each key. A key that was made with another
+  key counts as made by the same person. Keys that were made with a key before this version show
+  nobody.
 
 ## 0.1.13 (2026-12-31)
 

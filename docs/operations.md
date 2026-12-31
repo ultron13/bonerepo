@@ -378,6 +378,13 @@ signing in through the provider. Offboarding that a second sign-in route walks
 around is not offboarding. A live view they have open closes within seconds. Anything
 else they had open ends with their access token, fifteen minutes later at most.
 
+**The API keys they made go on working**, because a build pipeline may depend on one, and they
+may have a copy. *People* lists them under whoever is deactivated, and *API keys* says who made
+each. Revoke the ones that no pipeline needs. Replace the others: create a new key, store it in
+the pipeline, revoke the old one. Begin with a key that administers the organisation, which can
+invite people and make more keys. A key that was made with a key counts as made by the same
+person.
+
 A sign-in has to end in the browser it began in, within ten minutes. If everybody is told
 that it "was not started in this browser", the link they start from has another host than
 the redirect URI above, or a proxy drops cookies on the way back.

@@ -116,7 +116,8 @@ be what somebody typed in their profile.
   somebody was stays in their browser, and is not told to the provider.
 - A schedule that stops says why, and somebody who may can turn it on in their own name.
 - An API key belongs to the organisation and to nobody's groups. It lasts until it is revoked
-  or expires, as now. The audit log says who made each.
+  or expires, as now. *API keys* says who made each, and *People* which
+  ones somebody leaves behind who is deactivated.
 
 ## What would go wrong, if it were forgotten
 

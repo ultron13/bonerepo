@@ -70,3 +70,38 @@ test("an invited colleague can sign in, and deactivation takes it back", async (
   await expect(returningPage.getByText(/incorrect|not active/i)).toBeVisible();
   await returning.close();
 });
+
+test("whoever is deactivated leaves keys behind, and the page says which", async ({
+  page,
+  request,
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const API = process.env.PLIMSOLL_API_URL ?? "http://localhost:8000";
+  const signedIn = async (credentials: { email: string; password: string }) => {
+    const answer = await request.post(`${API}/api/v1/auth/login`, { data: credentials });
+    return { authorization: `Bearer ${(await answer.json()).accessToken}` };
+  };
+  const invited = await (
+    await request.post(`${API}/api/v1/users`, {
+      headers: await signedIn(ADMIN),
+      data: { email: `leaver-${suffix}@example.com`, name: `Leaver ${suffix}`, orgRole: "ORG_ADMIN" },
+    })
+  ).json();
+  const key = `left-behind-${suffix}`;
+  await request.post(`${API}/api/v1/api-keys`, {
+    headers: await signedIn({ email: invited.email, password: invited.temporaryPassword }),
+    data: { name: key, scopes: ["admin.system"] },
+  });
+
+  await signIn(page, ADMIN.email, ADMIN.password);
+  await page.getByRole("link", { name: "People" }).click();
+  const row = page.locator("li").filter({ hasText: invited.email });
+  await expect(row).not.toContainText(key);
+  await row.getByRole("button", { name: "Deactivate" }).click();
+  await expect(row).toContainText(`API keys that Leaver ${suffix} made still work`);
+  await expect(row).toContainText(`${key} · administers the organisation`);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await row.getByRole("button", { name: `Revoke ${key}` }).click();
+  await expect(row).not.toContainText(key);
+});
