@@ -1,6 +1,6 @@
 # ADR-0016 — Less load than was asked
 
-**Status:** Proposed · **Date:** 2026-12-31
+**Status:** Accepted · **Date:** 2026-12-31
 
 ## Context
 
