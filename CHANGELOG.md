@@ -5,7 +5,11 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.15 (2026-12-31)
+
+**Upgrade if several organisations share your installation, or people whom you do not trust write
+its test plans**, because of the security fixes below. The database changes, and an upgrade does
+that itself.
 
 ### Before you upgrade
 
@@ -34,7 +38,6 @@ version may change an interface.
 - **Beginning a single sign-on is limited** to 120 a minute from one address, and the provider's
   description of itself is kept for five minutes. A stranger could begin so many that the
   provider stops answering, and then nobody signs in.
-
 - **After a change of the client ID, an address stayed enough to be known by.** Everybody is
   matched by their address once more then, until they sign in. At a provider that gives the same
   id in every application that never ended, so somebody new with an old address came into the old
