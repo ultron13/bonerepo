@@ -55,24 +55,48 @@ async def finish() -> None:
         await asyncio.wait(_writing, timeout=5)
 
 
-async def sign_in_refused(email: str, address: str, action: str) -> None:
+async def sign_in_refused(
+    email: str, address: str, action: str, organization: str | None = None
+) -> None:
     """Nothing, when there is no such account: there is nobody whose trail it is in,
-    and the address typed may be a password in the wrong box."""
+    and the address typed may be a password in the wrong box.
+
+    An address may have accounts in several organisations. Each is told that it was tried,
+    and none from where: it may be the other's own person, who mistyped, and any organisation
+    can invite any address. Whoever runs the deployment has it in the log.
+    """
     async with session_for_org(None, NOTHING) as session:
-        accounts = await users_repo.accounts_of(session, email)
-    # Each organisation has its own trail, and it was tried on all of them.
+        accounts = [
+            account
+            for account in await users_repo.accounts_of(session, email)
+            # Named, and then it was tried on no other.
+            if organization in (None, account.organization_slug)
+        ]
+    if len(accounts) > 1:
+        logger.info(
+            "%s from %s, on the accounts %s",
+            action,
+            address,
+            ", ".join(str(account.id) for account in accounts),
+        )
     for account in accounts:
-        await _refused(account.organization_id, action, address, user_id=account.id)
+        await _refused(
+            account.organization_id,
+            action,
+            address if len(accounts) == 1 else None,
+            user_id=account.id,
+        )
 
 
-async def sign_in_throttled(email: str, address: str) -> None:
+async def sign_in_throttled(email: str, address: str, organization: str | None = None) -> None:
     """Once for each time the throttle closes, not for every knock on it."""
-    digest = hashlib.sha256(f"{email.strip().lower()}\n{address}".encode()).hexdigest()[:32]
+    asked = f"{email.strip().lower()}\n{address}\n{organization or ''}"
+    digest = hashlib.sha256(asked.encode()).hexdigest()[:32]
     first = await get_bus().client.set(
         f"auth:fail:told:{digest}", "1", nx=True, ex=get_settings().auth_failure_window_seconds
     )
     if first:
-        await sign_in_refused(email, address, "auth.sign_in_throttled")
+        await sign_in_refused(email, address, "auth.sign_in_throttled", organization)
 
 
 async def sso_refused(org_id: uuid.UUID, address: str) -> None:
@@ -80,7 +104,7 @@ async def sso_refused(org_id: uuid.UUID, address: str) -> None:
 
 
 async def _refused(
-    org_id: uuid.UUID, action: str, address: str, *, user_id: uuid.UUID | None = None
+    org_id: uuid.UUID, action: str, address: str | None, *, user_id: uuid.UUID | None = None
 ) -> None:
     async with session_for_org(org_id, EVERYTHING) as session:
         # The account is what it was done to. Who did it is the question.
