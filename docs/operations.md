@@ -537,6 +537,7 @@ signing secret, a malformed key, or any sample value from this repository.
 | `PLIMSOLL_GIT_ALLOWED_HOSTS` | Git servers on private addresses or plain http. Every other repository must be public https or ssh |
 | `PLIMSOLL_OIDC_ALLOWED_HOSTS` | Identity providers for single sign-on on private addresses. Every other one must be public |
 | `PLIMSOLL_TRUST_PROXY_HEADERS` | `true` only behind a proxy that sets `X-Forwarded-For`; otherwise callers choose their own address |
+| `PLIMSOLL_SSO_STARTS_PER_MINUTE` | Single sign-ons that may be begun from one address each minute. 120. Raise it for an office of thousands behind one address |
 | `PLIMSOLL_RUNS_PER_MINUTE` | Runs an organisation may start each minute. 30 |
 | `PLIMSOLL_REQUESTS_PER_MINUTE` | Requests one caller may make each minute. 1200 |
 | `PLIMSOLL_GUARD_IMAGE` | Docker only. The image of the containers that keep generators to their targets. The worker's own, unless it cannot tell which that is |

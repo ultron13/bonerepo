@@ -19,7 +19,14 @@ from collections.abc import Iterator
 import httpx
 import pytest
 import sqlalchemy as sa
+from fastapi import Request
 
+from plimsoll_api.config import get_settings
+from plimsoll_api.db.reach import NOTHING
+from plimsoll_api.db.session import session_for_org
+from plimsoll_api.errors import PlimsollError
+from plimsoll_api.routers.oidc import start
+from plimsoll_contracts.errors import ErrorCode
 from tests.integration.conftest import API_URL
 from tests.integration.test_organizations_api import _create, created  # noqa: F401
 
@@ -434,3 +441,22 @@ def test_a_provider_on_a_private_network_has_to_be_named(admin_client: httpx.Cli
     assert refused.status_code == 422, refused.text
     assert "PLIMSOLL_OIDC_ALLOWED_HOSTS" in refused.text
     assert admin_client.get("/api/v1/identity-provider").status_code == 404
+
+
+async def test_beginning_is_limited_for_each_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each one is kept for ten minutes, and asks the provider. Anybody may begin."""
+    monkeypatch.setattr(get_settings(), "sso_starts_per_minute", 2)
+
+    async def begin(address: str) -> ErrorCode:
+        scope = {"type": "http", "headers": [], "client": (address, 1)}
+        async with session_for_org(None, NOTHING) as session:
+            with pytest.raises(PlimsollError) as answer:
+                await start("nobody-is-called-this", Request(scope), session)
+        return answer.value.code
+
+    here, elsewhere = f"test-{uuid.uuid4()}", f"test-{uuid.uuid4()}"
+    # A minute may end in between, and then the count begins again.
+    said = [await begin(here) for _ in range(6)]
+    assert said[0] is ErrorCode.NOT_FOUND
+    assert ErrorCode.RATE_LIMITED in said
+    assert await begin(elsewhere) is ErrorCode.NOT_FOUND

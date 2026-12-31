@@ -43,6 +43,7 @@ import hashlib
 import json
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode, urlsplit
@@ -203,6 +204,21 @@ async def _ask(
         raise OidcError(f"The identity provider at {host} could not be reached.") from exc
 
 
+# By issuer: when it was read, and what it said. It names where to go, and no key.
+_described: dict[str, tuple[float, Discovery]] = {}
+DESCRIBED_SECONDS = 300
+
+
+async def described(issuer: str) -> Discovery:
+    """As the provider described itself in the last minutes. For the sign-ins, which are many
+    and anybody may begin: a provider that is asked too often stops answering, and then nobody
+    signs in. One that could not be read is asked again the next time."""
+    read = _described.get(issuer)
+    if read is not None and time.monotonic() - read[0] < DESCRIBED_SECONDS:
+        return read[1]
+    return await discover(issuer)
+
+
 async def discover(issuer: str) -> Discovery:
     """Read the provider's own description of itself.
 
@@ -234,6 +250,7 @@ async def discover(issuer: str) -> Discovery:
         raise OidcError(f"The provider at {issuer} identifies itself as {found.issuer}.")
     # A browser is sent there, and not this deployment, so only how is checked.
     _host_of(found.authorization_endpoint)
+    _described[issuer] = (time.monotonic(), found)
     return found
 
 

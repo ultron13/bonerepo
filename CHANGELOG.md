@@ -5,6 +5,14 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Security
+
+- **Beginning a single sign-on is limited** to 120 a minute from one address, and the provider's
+  description of itself is kept for five minutes. A stranger could begin so many that the
+  provider stops answering, and then nobody signs in.
+
 ## 0.1.14 (2026-12-31)
 
 **Upgrade if more than one person uses it, or anybody may forget a password**, because of the
