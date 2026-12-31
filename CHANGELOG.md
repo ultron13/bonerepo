@@ -20,6 +20,14 @@ version may change an interface.
   judged now, and the verdict says so. A test like that may fail that passed before: give it more
   time after the ramp-up.
 
+### Security
+
+- **One organisation's sign-in provider could stop Plimsoll for everybody.** Beginning a single
+  sign-on kept a database connection while the provider was asked, and there are 15 for all
+  organisations. When a provider did not answer, enough people who tried to sign in used them
+  all, and it took no account to be one of them. Nothing waits for somebody else's server with a
+  connection in its hand now.
+
 ## 0.1.15 (2026-12-31)
 
 **Upgrade if several organisations share your installation, or people whom you do not trust write

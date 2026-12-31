@@ -5,6 +5,10 @@ are for. What confines them is that neither takes anything from the caller that
 decides who they become. The organisation comes from the slug in the path, the
 identity comes from a signed token, and everything in between is looked up
 from state this deployment wrote itself.
+
+Neither holds a database connection while it waits for a provider. There are few of them,
+for all organisations together, and a provider that has stopped answering would keep each
+for as long as anybody is patient.
 """
 
 from __future__ import annotations
@@ -19,9 +23,8 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from plimsoll_api.config import get_settings
-from plimsoll_api.db.reach import EVERYTHING
+from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
-from plimsoll_api.dependencies import AnonymousSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.messaging import get_bus
 from plimsoll_api.observability import AUTH_FAILURES
@@ -59,7 +62,7 @@ def _redirect_uri() -> str:
 
 
 @router.get("/{slug}/start")
-async def start(slug: str, request: Request, session: AnonymousSession) -> RedirectResponse:
+async def start(slug: str, request: Request) -> RedirectResponse:
     """Send somebody to their organisation's identity provider.
 
     The slug is the only thing the caller supplies, and all it can do is choose
@@ -71,7 +74,8 @@ async def start(slug: str, request: Request, session: AnonymousSession) -> Redir
     only ask so often.
     """
     await refuse_if_over_rate("sso", client_address(request), get_settings().sso_starts_per_minute)
-    provider = await repo.lookup_by_slug(session, slug)
+    async with session_for_org(None, NOTHING) as session:
+        provider = await repo.lookup_by_slug(session, slug)
     if provider is None:
         raise PlimsollError(
             ErrorCode.NOT_FOUND, "No single sign-on is configured for that organisation."
@@ -144,6 +148,88 @@ async def _note_another(
         )
 
 
+async def _enter(
+    org_id: uuid.UUID, asked: Any, identity: oidc.Identity, address: str
+) -> tuple[str, uuid.UUID]:
+    """The part that is written here, once the provider has said who it is. All of it, or
+    nothing."""
+    async with session_for_org(org_id, EVERYTHING) as session:
+        # As it is now. What was asked, and with what, may have been changed meanwhile, and
+        # who may come in follows from this one.
+        provider = await repo.get_for_org(session)
+        if (
+            provider is None
+            or not provider.enabled
+            or (provider.issuer, provider.client_id) != (asked.issuer, asked.client_id)
+        ):
+            raise OidcError("Single sign-on was changed during this sign-in. Please start again.")
+        # The role is read when the refresh cookie is traded for an access token, so
+        # it is not carried through this response.
+        signed_in = await service.sign_in(
+            session, org_id=org_id, identity=identity, provider=provider
+        )
+        user_id = signed_in.user_id
+
+        await audit.record_for_user(
+            session,
+            org_id=org_id,
+            user_id=user_id,
+            action="auth.sso_sign_in",
+            entity_type="user",
+            entity_id=user_id,
+            metadata={"issuer": provider.issuer, "subject": identity.subject},
+            address=address,
+        )
+        if signed_in.moved:
+            await audit.record_for_user(
+                session,
+                org_id=org_id,
+                user_id=user_id,
+                action="user.address_changed",
+                entity_type="user",
+                entity_id=user_id,
+                metadata={"before": signed_in.moved[0], "after": signed_in.moved[1]},
+                address=address,
+            )
+        if signed_in.known_before:
+            # By their address alone. Whoever reads this can still ask whether it was them.
+            await audit.record_for_user(
+                session,
+                org_id=org_id,
+                user_id=user_id,
+                action="auth.sso_known_anew",
+                entity_type="user",
+                entity_id=user_id,
+                metadata={"before": signed_in.known_before, "after": identity.subject},
+                address=address,
+            )
+        if signed_in.changed:
+            await audit.record_for_user(
+                session,
+                org_id=org_id,
+                user_id=user_id,
+                action="auth.sso_roles_changed",
+                entity_type="user",
+                entity_id=user_id,
+                metadata=signed_in.changed,
+                address=address,
+            )
+        if identity.groups is None:
+            # Nothing was given or taken on it. Somebody has to know, because the provider
+            # goes on leaving them out until it is told which to send.
+            await audit.record_for_user(
+                session,
+                org_id=org_id,
+                user_id=user_id,
+                action="auth.sso_groups_left_out",
+                entity_type="user",
+                entity_id=user_id,
+                address=address,
+            )
+        refresh = await issue_family(session, user_id, org_id, by_sign_on=True)
+        return refresh, user_id
+
+
 @router.get("/callback")
 async def callback(
     request: Request,
@@ -190,97 +276,34 @@ async def callback(
             raise PlimsollError(
                 ErrorCode.UNAUTHENTICATED, "Single sign-on is no longer configured."
             )
-        secret = get_key_provider().decrypt(
-            bytes(provider.client_secret_ciphertext), provider.client_secret_key_ref
-        )
+    secret = get_key_provider().decrypt(
+        bytes(provider.client_secret_ciphertext), provider.client_secret_key_ref
+    )
 
-        try:
-            discovery = await oidc.described(provider.issuer)
-            tokens = await oidc.exchange_code(
-                discovery,
-                code=code,
-                redirect_uri=_redirect_uri(),
-                client_id=provider.client_id,
-                client_secret=secret.decode(),
-                verifier=flow["verifier"],
-            )
-            identity = await oidc.identify(
-                discovery,
-                tokens,
-                client_id=provider.client_id,
-                nonce=flow["nonce"],
-                groups_claim=provider.groups_claim,
-            )
-            # The role is read when the refresh cookie is traded for an access token, so
-            # it is not carried through this response.
-            signed_in = await service.sign_in(
-                session, org_id=org_id, identity=identity, provider=provider
-            )
-            user_id = signed_in.user_id
-        except OidcError as exc:
-            AUTH_FAILURES.labels(reason="single_sign_on").inc()
-            security_events.later(security_events.sso_refused(org_id, client_address(request)))
-            if isinstance(exc, service.AnotherPerson):
-                await _note_another(org_id, exc, provider.issuer, client_address(request))
-            raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
-
-        await audit.record_for_user(
-            session,
-            org_id=org_id,
-            user_id=user_id,
-            action="auth.sso_sign_in",
-            entity_type="user",
-            entity_id=user_id,
-            metadata={"issuer": provider.issuer, "subject": identity.subject},
-            address=client_address(request),
+    try:
+        discovery = await oidc.described(provider.issuer)
+        tokens = await oidc.exchange_code(
+            discovery,
+            code=code,
+            redirect_uri=_redirect_uri(),
+            client_id=provider.client_id,
+            client_secret=secret.decode(),
+            verifier=flow["verifier"],
         )
-        if signed_in.moved:
-            await audit.record_for_user(
-                session,
-                org_id=org_id,
-                user_id=user_id,
-                action="user.address_changed",
-                entity_type="user",
-                entity_id=user_id,
-                metadata={"before": signed_in.moved[0], "after": signed_in.moved[1]},
-                address=client_address(request),
-            )
-        if signed_in.known_before:
-            # By their address alone. Whoever reads this can still ask whether it was them.
-            await audit.record_for_user(
-                session,
-                org_id=org_id,
-                user_id=user_id,
-                action="auth.sso_known_anew",
-                entity_type="user",
-                entity_id=user_id,
-                metadata={"before": signed_in.known_before, "after": identity.subject},
-                address=client_address(request),
-            )
-        if signed_in.changed:
-            await audit.record_for_user(
-                session,
-                org_id=org_id,
-                user_id=user_id,
-                action="auth.sso_roles_changed",
-                entity_type="user",
-                entity_id=user_id,
-                metadata=signed_in.changed,
-                address=client_address(request),
-            )
-        if identity.groups is None:
-            # Nothing was given or taken on it. Somebody has to know, because the provider
-            # goes on leaving them out until it is told which to send.
-            await audit.record_for_user(
-                session,
-                org_id=org_id,
-                user_id=user_id,
-                action="auth.sso_groups_left_out",
-                entity_type="user",
-                entity_id=user_id,
-                address=client_address(request),
-            )
-        refresh = await issue_family(session, user_id, org_id, by_sign_on=True)
+        identity = await oidc.identify(
+            discovery,
+            tokens,
+            client_id=provider.client_id,
+            nonce=flow["nonce"],
+            groups_claim=provider.groups_claim,
+        )
+        refresh, user_id = await _enter(org_id, provider, identity, client_address(request))
+    except OidcError as exc:
+        AUTH_FAILURES.labels(reason="single_sign_on").inc()
+        security_events.later(security_events.sso_refused(org_id, client_address(request)))
+        if isinstance(exc, service.AnotherPerson):
+            await _note_another(org_id, exc, provider.issuer, client_address(request))
+        raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
     await own_groups.keep(org_id, user_id, identity.groups)
 
     # No token in the URL. The refresh cookie set below is what the browser
