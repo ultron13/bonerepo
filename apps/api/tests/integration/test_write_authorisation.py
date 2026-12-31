@@ -26,6 +26,9 @@ UNGUARDED_BY_DESIGN = {
     ("post", "/api/v1/auth/login"),
     ("post", "/api/v1/auth/refresh"),
     ("post", "/api/v1/auth/logout"),
+    # One's own, and nobody else's: whoever may sign in may change it. test_passwords has that
+    # neither a stranger nor an API key can.
+    ("post", "/api/v1/auth/password"),
     # Single sign-on: both ends of a flow that exists to establish a principal.
     ("get", "/api/v1/auth/oidc/{slug}/start"),
     ("get", "/api/v1/auth/oidc/callback"),
