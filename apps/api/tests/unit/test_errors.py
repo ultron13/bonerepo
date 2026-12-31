@@ -20,6 +20,7 @@ def test_catalogue_matches_the_api_contract() -> None:
         # this one and not that one.
         "DEPENDENCY_UNAVAILABLE",
         "INTERNAL",
+        "PASSWORD_CHANGE_REQUIRED",
     }
 
 

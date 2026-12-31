@@ -31,7 +31,8 @@ cd plimsoll
 ```
 
 It makes its own passwords, downloads the signed images, starts everything and prints the
-address with the password of the first administrator. That password is shown once.
+address with the password of the first administrator. That password is shown once. Sign in with
+it, and change it under *Your password*.
 
 [Releases](https://github.com/ultron13/bonerepo/releases) says which version is the latest.
 
@@ -64,6 +65,7 @@ There is no way without https: a session would be readable by whoever is on the 
 | Read its logs | `server.sh compose logs -f api worker` |
 | Make a backup | `server.sh backup /mnt/backups/today` |
 | Bring one back | `server.sh restore /mnt/backups/today` |
+| Get in again when the only administrator forgot their password | `server.sh new-password you@example.com`. [More on passwords](operations.md#passwords) |
 
 It starts again by itself with the machine.
 

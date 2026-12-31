@@ -116,7 +116,8 @@ In an open project the two add up. In a closed one only the role in the project 
 for the organisation's administrators. [Access to a project](08-project-access.md) has the
 table.
 
-Passwords use **Argon2id**. API keys are stored as SHA-256 hashes and displayed
+Passwords use **Argon2id**. One that somebody else made is good for choosing another, and for
+nothing else. API keys are stored as SHA-256 hashes and displayed
 once; a leaked key is revoked, never recovered. Refresh tokens rotate on use, and
 reuse of a consumed refresh token revokes the family — that is how token theft
 is detected.

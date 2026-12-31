@@ -7,8 +7,26 @@ version may change an interface.
 
 ## Unreleased
 
+### Before you upgrade
+
+- **A script that signs in with a temporary password** now gets `403 PASSWORD_CHANGE_REQUIRED`,
+  and has to send `newPassword` as well. API keys, and accounts that are there already, are not
+  affected.
+
+### Added
+
+- **Everybody can change their own password**, under *Your password*. It ends their other
+  sessions.
+
 ### Fixed
 
+- **A password could not be changed or replaced.** Whoever forgot theirs was locked out, a stolen
+  one stayed good, and an organisation whose only administrator forgot it was lost. Administrators
+  now have *New password* under *People*, and `server.sh new-password` or
+  `python -m plimsoll_api.new_password` works when no administrator can sign in
+  ([passwords](docs/operations.md#passwords)).
+- **A temporary password opens nothing any more until its owner has replaced it.** The invitation
+  said so, and it was not so.
 - **Two administrators who removed each other at the same moment left nobody to administer the
   organisation**, and nothing in Plimsoll could bring it back. Now one of them is refused.
 - **The API keys of somebody who is deactivated went on working, and no page said so.** They

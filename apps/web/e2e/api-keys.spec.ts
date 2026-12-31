@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { own } from "./password";
+
 /**
  * Giving a pipeline a key, and taking it away.
  *
@@ -126,7 +128,7 @@ test("somebody who is not an administrator is told so", async ({ page, request }
   });
   const { temporaryPassword } = (await invited.json()) as { temporaryPassword: string };
 
-  await signIn(page, { email, password: temporaryPassword });
+  await signIn(page, { email, password: await own(request, email, temporaryPassword) });
   await expect(page.getByRole("link", { name: "API keys" })).toHaveCount(0);
   await page.goto("/settings/api-keys");
   await expect(page.getByText("Only an administrator can manage API keys.")).toBeVisible();

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
 import uuid
 from typing import Any
 
@@ -14,6 +13,7 @@ from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import organizations, user_identities
 from plimsoll_api.repositories import users_admin as repo
 from plimsoll_api.security.passwords import hash_password
+from plimsoll_api.services import passwords
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.users import UserInvite
 
@@ -25,15 +25,10 @@ ADDRESS_NOT_FREE = (
 )
 
 
-def _temporary_password() -> str:
-    """Long enough that it does not need an expiry to be safe to hand over."""
-    return secrets.token_urlsafe(24)
-
-
 async def invite(
     session: AsyncSession, org_id: uuid.UUID, body: UserInvite
 ) -> tuple[sa.Row[Any], str]:
-    password = _temporary_password()
+    password = passwords.temporary()
     try:
         row = await repo.insert(
             session,

@@ -23,7 +23,7 @@ description: "Work as Plimsoll's SecOps: security events, alerts, audit trail an
 ## Incidents
 
 1. **Stop load first**, if any is going where it should not: cancel the runs, then block the generators' way out.
-2. **Leaked key:** revoke it, read what it did in `GET /api/v1/audit-logs`, cancel its runs, issue a narrower one that expires, find the leak. Somebody who left counts as one: deactivating them does not revoke the keys they made, and *People* lists those.
+2. **Leaked key:** revoke it, read what it did in `GET /api/v1/audit-logs`, cancel its runs, issue a narrower one that expires, find the leak. For somebody's password, it is *New password* under *People*: that ends their sessions too. Somebody who left counts as one: deactivating them does not revoke the keys they made, and *People* lists those.
 3. **Unauthorised target:** keep the run's snapshot, commit and logs, tell the owner of that system, add the case to the policy's tests.
 4. **Vulnerable dependency:** is it reachable? Patch, release, publish an advisory. An exception has an owner and an end date.
 5. **A release that is not ours, or signing misused:** disable the workflow, revoke tokens, name the bad digests, publish a new version. Never overwrite one.

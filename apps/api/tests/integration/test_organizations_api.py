@@ -20,7 +20,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
-from tests.integration.conftest import API_URL
+from tests.integration.conftest import API_URL, sign_in
 
 pytestmark = pytest.mark.integration
 
@@ -77,10 +77,7 @@ def test_a_new_organisation_comes_with_somebody_who_can_use_it(created: list[str
     created.append(body["id"])
 
     with httpx.Client(base_url=API_URL, timeout=30) as client:
-        signed_in = client.post(
-            "/api/v1/auth/login",
-            json={"email": body["adminEmail"], "password": body["adminTemporaryPassword"]},
-        )
+        signed_in = sign_in(client, body["adminEmail"], body["adminTemporaryPassword"])
         assert signed_in.status_code == 200, signed_in.text
         client.headers["Authorization"] = f"Bearer {signed_in.json()['accessToken']}"
 
@@ -98,10 +95,9 @@ def test_a_new_organisation_starts_empty(created: list[str]) -> None:
     created.append(body["id"])
 
     with httpx.Client(base_url=API_URL, timeout=30) as client:
-        token = client.post(
-            "/api/v1/auth/login",
-            json={"email": body["adminEmail"], "password": body["adminTemporaryPassword"]},
-        ).json()["accessToken"]
+        token = sign_in(client, body["adminEmail"], body["adminTemporaryPassword"]).json()[
+            "accessToken"
+        ]
         client.headers["Authorization"] = f"Bearer {token}"
 
         assert client.get("/api/v1/projects?limit=50").json()["items"] == []
@@ -173,8 +169,8 @@ def test_an_invitation_does_not_say_who_is_in_another_organisation(
     body = _create().json()
     created.append(body["id"])
     with httpx.Client(base_url=API_URL, timeout=30) as client:
-        account = {"email": body["adminEmail"], "password": body["adminTemporaryPassword"]}
-        token = client.post("/api/v1/auth/login", json=account).json()["accessToken"]
+        signed_in = sign_in(client, body["adminEmail"], body["adminTemporaryPassword"])
+        token = signed_in.json()["accessToken"]
         client.headers["Authorization"] = f"Bearer {token}"
 
         elsewhere = str(admin_client.get("/api/v1/auth/me").json()["email"])

@@ -62,6 +62,7 @@ repurposed. The v0.1 catalogue:
 | `REPO_UNREACHABLE` | 422 | Git host or credential failure during verify or ref resolution |
 | `RATE_LIMITED` | 429 | Limit exhausted; honour `Retry-After` |
 | `DEPENDENCY_UNAVAILABLE` | 503 | A dependency is unreachable; the request was not applied. Honour `Retry-After` |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | The password is right, and somebody else made it. Sign in again with `newPassword` |
 | `INTERNAL` | 500 | Unexpected fault; `requestId` is the support handle |
 
 ## Collections
@@ -90,7 +91,8 @@ GET /api/v1/runs?limit=50&cursor=eyJydW4iOi...
 
 ### Auth
 ```http
-POST /auth/login
+POST /auth/login           # with newPassword as well, if the password is one that somebody was given
+POST /auth/password        # {"currentPassword", "newPassword"}: ends every other session
 POST /auth/logout
 POST /auth/refresh         # 401 with details.signInAgain: the provider of that organisation has to be asked again
 GET  /auth/me
@@ -124,6 +126,7 @@ GET    /organization-groups                 # administrators: groups with a role
 POST   /organization-groups                 # {"group", "role", "name"}
 PATCH  /organization-groups/{groupRoleId}
 DELETE /organization-groups/{groupRoleId}
+POST   /users/{id}/new-password             # administrators: a temporary one, returned once
 POST   /users/{id}/same-person              # whoever came with this address is them, made anew at the provider
 POST   /users/{id}/somebody-new             # it is not: deactivate this account and free its address
 GET    /identity-provider/turning-off       # whom it would shut out to turn single sign-on off

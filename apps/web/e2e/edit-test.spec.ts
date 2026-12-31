@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { own } from "./password";
+
 /**
  * Changing what a test does and what it accepts.
  *
@@ -188,7 +190,7 @@ test("somebody who may only run tests sees the limits and cannot change them", a
   });
   const { temporaryPassword } = (await invited.json()) as { temporaryPassword: string };
 
-  await signIn(page, { email, password: temporaryPassword });
+  await signIn(page, { email, password: await own(request, email, temporaryPassword) });
   await page.goto(`/tests/${created.id}`);
   await expect(page.getByText("You can see this test but not change it.")).toBeVisible();
   await expect(page.getByRole("spinbutton", { name: "Limit" }).first()).toHaveValue("1000");

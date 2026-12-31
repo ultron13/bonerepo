@@ -84,6 +84,26 @@ ADMIN = {"email": "admin@demo.plimsoll.dev", "password": "plimsoll-demo-password
 VIEWER = {"email": "viewer@demo.plimsoll.dev", "password": "plimsoll-demo-password"}
 
 
+def own(temporary: str) -> str:
+    """What somebody in these tests chooses in place of the password they were given."""
+    return f"{temporary}-own"
+
+
+# Not tried out: a wrong password counts against the address that all of these come from.
+_replaced: set[str] = set()
+
+
+def sign_in(client: httpx.Client, email: str, password: str) -> httpx.Response:
+    """As somebody does who was given this password: the first time, they choose their own."""
+    account = {"email": email, "password": own(password) if password in _replaced else password}
+    answer = client.post("/api/v1/auth/login", json=account)
+    if answer.status_code != 403:
+        return answer
+    assert answer.json()["error"]["code"] == "PASSWORD_CHANGE_REQUIRED", answer.text
+    _replaced.add(password)
+    return client.post("/api/v1/auth/login", json={**account, "newPassword": own(password)})
+
+
 def _signed_in(account: dict[str, str]) -> Iterator[httpx.Client]:
     """Signing in happens inside the context manager.
 

@@ -252,12 +252,29 @@ export const api = {
   },
 };
 
-export async function signIn(email: string, password: string): Promise<void> {
+/**
+ * `newPassword` only for a password that somebody else made: without it the answer to that one
+ * is PASSWORD_CHANGE_REQUIRED.
+ */
+export async function signIn(
+  email: string,
+  password: string,
+  newPassword?: string,
+): Promise<void> {
   const body = await request<{ accessToken: string }>(
     "/api/v1/auth/login",
-    { method: "POST", body: JSON.stringify({ email, password }) },
+    { method: "POST", body: JSON.stringify({ email, password, newPassword }) },
     true,
   );
+  accessToken = body.accessToken;
+}
+
+/** Ends every session but this one, which goes on with what the answer brings. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const body = await api.post<{ accessToken: string }>("/api/v1/auth/password", {
+    currentPassword,
+    newPassword,
+  });
   accessToken = body.accessToken;
 }
 

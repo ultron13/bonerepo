@@ -17,8 +17,11 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from plimsoll_api.repositories.users import PROVIDER_ONLY
+
 _SELECT = (
-    "SELECT id, email, name, org_role, given_role, group_names, status, created_at, "
+    "SELECT id, email, name, org_role, given_role, group_names, status, created_at, "  # noqa: S608
+    "  (SELECT " + PROVIDER_ONLY + " FROM users u WHERE u.id = people.id) AS provider_only, "
     "  (SELECT max(g.seen_at) FROM user_groups g WHERE g.user_id = people.id) AS groups_seen_at, "
     "  (SELECT max(i.other_at) FROM user_identities i WHERE i.user_id = people.id) AS other_at "
     "FROM people "
@@ -50,8 +53,10 @@ async def insert(
     await session.execute(
         sa.text(
             "INSERT INTO users (id, organization_id, email, name, org_role, "
-            "                   org_role_by_hand, password_hash, status) "
-            "VALUES (:id, :org, lower(:email), :name, :role, :by_hand, :hash, 'ACTIVE')"
+            "                   org_role_by_hand, password_hash, password_temporary, status) "
+            "VALUES (:id, :org, lower(:email), :name, :role, :by_hand, CAST(:hash AS text), "
+            # Whoever writes one here made it for somebody else.
+            "        CAST(:hash AS text) IS NOT NULL, 'ACTIVE')"
         ),
         {
             "id": user_id,

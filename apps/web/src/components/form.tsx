@@ -11,6 +11,7 @@ export function Input({
   placeholder,
   hint,
   type = "text",
+  autoComplete,
 }: {
   label: string;
   value: string;
@@ -18,6 +19,8 @@ export function Input({
   placeholder?: string;
   hint?: string;
   type?: string;
+  /** What a password manager goes by. */
+  autoComplete?: string;
 }) {
   return (
     <label className="block text-sm text-muted">
@@ -29,6 +32,7 @@ export function Input({
         // Whole numbers are the browser's default, and half a per cent is a limit.
         step={type === "number" ? "any" : undefined}
         placeholder={placeholder}
+        autoComplete={autoComplete}
         onChange={(event) => onChange(event.target.value)}
       />
       {hint ? <span className="mt-1 block text-xs text-muted">{hint}</span> : null}

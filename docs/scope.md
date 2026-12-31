@@ -18,7 +18,7 @@ another way, the last section says so and why.
 | Departments and teams | Later, through groups from single sign-on rather than a tree of our own |
 | Single sign-on | Built: OpenID Connect, with groups to roles. SAML through a provider that speaks both, such as Keycloak |
 | Two-factor sign-in | Through single sign-on. For local accounts: later |
-| Passwords | Partly. The first one is made for you, and you cannot change it yourself yet |
+| Passwords | Built: the first one is replaced when it is first used, everybody can change theirs, and an administrator gives a new one when it is forgotten ([passwords](operations.md#passwords)). No mail with a link |
 | Audit trail | Built, with an API and a feed that also has what was refused. No page yet |
 
 ## Projects and tests

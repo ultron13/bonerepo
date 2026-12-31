@@ -99,6 +99,7 @@ async def record_unattributed(
     action: str,
     entity_type: str | None = None,
     entity_id: uuid.UUID | None = None,
+    metadata: dict[str, Any] | None = None,
     address: str | None = None,
 ) -> None:
     """For what was done by somebody nobody can name: a refused sign-in is not an
@@ -111,7 +112,7 @@ async def record_unattributed(
         action=action,
         entity_type=entity_type,
         entity_id=entity_id,
-        metadata=None,
+        metadata=metadata,
         address=address,
     )
     await outgoing.queue(

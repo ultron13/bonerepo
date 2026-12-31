@@ -6,11 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.session import bind_session_to_org
+from plimsoll_api.errors import PlimsollError
 from plimsoll_api.repositories import users as user_repo
 from plimsoll_api.security.passwords import hash_password, verify_password_async
 from plimsoll_api.security.tokens import issue_access_token
-from plimsoll_api.services import audit
+from plimsoll_api.services import audit, passwords
 from plimsoll_api.services.refresh import issue_family
+from plimsoll_contracts.errors import ErrorCode
 
 # A real hash of a value nobody knows. Verifying against it when the account
 # does not exist costs the same as a genuine mismatch, so response time does
@@ -22,8 +24,12 @@ class AuthenticationFailed(Exception):
     """Credentials did not match, or the account is not active."""
 
 
+class PasswordIsTemporary(Exception):
+    """They matched, and somebody else chose the password. It opens nothing by itself."""
+
+
 async def authenticate(
-    session: AsyncSession, email: str, password: str, address: str
+    session: AsyncSession, email: str, password: str, address: str, new_password: str | None = None
 ) -> tuple[str, str, int]:
     """Returns (access_token, refresh_token, access_ttl_seconds).
 
@@ -31,6 +37,8 @@ async def authenticate(
     user is resolved. It is bound to the principal's organisation before the
     refresh-token family is written, which is what lets that write pass the
     tenant policy.
+
+    A temporary password is taken only together with the one that replaces it.
     """
     row = await user_repo.lookup_for_login(session, email)
     if row is None or row.password_hash is None or row.status != "ACTIVE":
@@ -41,6 +49,30 @@ async def authenticate(
         raise AuthenticationFailed("Email or password is incorrect.")
 
     await bind_session_to_org(session, row.organization_id)
+
+    held = await user_repo.credentials(session, row.id)
+    assert held is not None
+    if held.password_temporary and new_password is None:
+        raise PasswordIsTemporary
+    if new_password is not None:
+        if not held.password_temporary:
+            raise PlimsollError(
+                ErrorCode.VALIDATION_FAILED,
+                "This password is your own already. Sign in with it, and change it there.",
+            )
+        try:
+            await passwords.choose(session, row.id, current=password, new=new_password)
+        except passwords.PasswordNotRight as exc:
+            raise AuthenticationFailed("Email or password is incorrect.") from exc
+        await audit.record_for_user(
+            session,
+            org_id=row.organization_id,
+            user_id=row.id,
+            action="auth.password_changed",
+            entity_type="user",
+            entity_id=row.id,
+            address=address,
+        )
 
     # Only now: a group's role is behind the organisation's policy.
     profile = await user_repo.get_profile(session, row.id)

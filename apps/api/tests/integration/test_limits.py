@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from plimsoll_api.seed import DEMO_API_HOST, DEMO_TEST_ID
+from tests.integration.conftest import sign_in
 
 pytestmark = pytest.mark.integration
 
@@ -182,9 +183,7 @@ def test_who_is_limited_cannot_lift_it(
         "/api/v1/users", json={"email": email, "name": "E", "orgRole": "PERFORMANCE_ENGINEER"}
     ).json()
     with httpx.Client(base_url=admin_client.base_url, timeout=30) as engineer:
-        token = engineer.post(
-            "/api/v1/auth/login", json={"email": email, "password": invited["temporaryPassword"]}
-        ).json()["accessToken"]
+        token = sign_in(engineer, email, invited["temporaryPassword"]).json()["accessToken"]
         engineer.headers["Authorization"] = f"Bearer {token}"
         assert engineer.get(path).status_code == 200
         assert engineer.put(path, json={}).status_code == 403

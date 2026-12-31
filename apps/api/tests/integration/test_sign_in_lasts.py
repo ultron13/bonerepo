@@ -8,7 +8,7 @@ import httpx
 import jwt
 import pytest
 
-from tests.integration.conftest import API_URL
+from tests.integration.conftest import API_URL, sign_in
 from tests.integration.test_group_roles import Somebody, _give, _new
 from tests.integration.test_project_members import People, people  # noqa: F401
 from tests.integration.test_project_reach import _as_owner
@@ -104,9 +104,7 @@ def test_a_sign_in_with_a_password_is_not_asked_again(
         "/api/v1/users", json={"email": email, "name": "Both", "orgRole": "TESTER"}
     ).json()
     with httpx.Client(base_url=API_URL, timeout=30) as client:
-        client.post(
-            "/api/v1/auth/login", json={"email": email, "password": invited["temporaryPassword"]}
-        )
+        sign_in(client, email, invited["temporaryPassword"])
         by_password = Browser(client.cookies["plimsoll_refresh"])
     through = Browser(
         _sign_in(configured["startUrl"], plimsoll_email=email).cookies["plimsoll_refresh"]
