@@ -13,6 +13,11 @@ version may change an interface.
   and has to send `newPassword` as well. API keys, and accounts that are there already, are not
   affected.
 
+- **With single sign-on, whoever has signed in through your provider can no longer use a
+  password**, if they were invited with one. Keep one administrator who never signs in
+  through the provider and knows their password, for the day it breaks
+  ([single sign-on](docs/operations.md#single-sign-on)).
+
 ### Added
 
 - **Everybody can change their own password**, under *Your password*. It ends their other
@@ -27,6 +32,9 @@ version may change an interface.
   ([passwords](docs/operations.md#passwords)).
 - **A temporary password opens nothing any more until its owner has replaced it.** The invitation
   said so, and it was not so.
+- **A password went round single sign-on.** Somebody who was invited with a password, and later
+  signed in through the provider, could go on with the password after they were removed from a
+  group or from the provider, and kept a role from a group for up to 30 days.
 - **Two administrators who removed each other at the same moment left nobody to administer the
   organisation**, and nothing in Plimsoll could bring it back. Now one of them is refused.
 - **The API keys of somebody who is deactivated went on working, and no page said so.** They

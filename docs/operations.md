@@ -357,9 +357,20 @@ once.
 
 **After 12 hours the provider is asked again** who somebody is, as soon as any group has a role,
 the administrators' group too. Under *Single sign-on* you can choose from 1 hour to 14 days. It
-counts for sessions that are open as well, and not for a sign-in with a password. At most
+counts for sessions that are open as well. At most
 providers it is one click, and leads back to the page where somebody was. Without a group that
 has a role it is 14 days.
+
+**Whoever has signed in through the provider no longer comes in with a password**, if they were
+invited with one before. The page sends them to the provider, which says whether they still may
+and which groups they are in. While the provider is away they cannot sign in.
+
+**Keep one administrator who does not need the provider**, for the day it breaks: invite an
+address under *People* that never signs in through it, and keep its password safe. They can turn
+single sign-on off, and passwords work again for whoever had one. Without such an account there is
+[the server's way in](#passwords). An administrator whose role was chosen under *People* keeps
+their password too when they come through the provider, but only while no group gives
+administration: with one, coming through the provider ends what was chosen by hand.
 
 For a script, `/api/v1/organization-groups` and `/api/v1/projects/{id}/groups` do the same.
 

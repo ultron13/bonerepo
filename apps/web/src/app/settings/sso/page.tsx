@@ -229,7 +229,8 @@ function SignIns() {
         />
         <p className="mt-1 text-xs text-muted">
           Whoever left a group keeps its role for this long at most. It counts for whoever is signed
-          in now as well, and not for a sign-in with a password.
+          in now as well. Somebody with a password who never came through the provider is not
+          asked.
         </p>
       </div>
       {save.isError ? <p className="text-sm text-fail">{save.error.message}</p> : null}

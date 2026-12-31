@@ -108,3 +108,15 @@ async def set_new_projects(session: AsyncSession, access: str) -> None:
         ),
         {"access": access},
     )
+
+
+async def slug(session: AsyncSession) -> str:
+    """Of the organisation that the session is for."""
+    return str(
+        await session.scalar(
+            sa.text(
+                "SELECT slug FROM organizations "
+                "WHERE id = current_setting('app.current_org_id')::uuid"
+            )
+        )
+    )

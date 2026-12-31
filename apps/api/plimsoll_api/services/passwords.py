@@ -51,10 +51,10 @@ async def choose(session: AsyncSession, user_id: uuid.UUID, *, current: str, new
     """One's own. Every session there is ends with it: whoever changes a password because
     somebody else knows it means that one to be out."""
     held = await repo.credentials(session, user_id)
-    if held is None or held.password_hash is None:
+    if held is None or held.password_hash is None or held.provider_only:
         raise PlimsollError(
             ErrorCode.CONFLICT,
-            "You have no password here: you sign in through your identity provider.",
+            "You sign in through your identity provider. Change your password there.",
         )
     if not await verify_password_async(held.password_hash, current):
         raise PasswordNotRight

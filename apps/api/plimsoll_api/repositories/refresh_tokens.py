@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.repositories import organizations
+from plimsoll_api.repositories.users import PROVIDER_ONLY
 
 
 async def insert_family(
@@ -60,13 +61,13 @@ async def find_family(session: AsyncSession, family_id: uuid.UUID) -> sa.Row[Any
 
 
 async def confirmed_until(session: AsyncSession, family_id: uuid.UUID) -> sa.Row[Any]:
-    """Until when the provider's word for this session is good, or null for one that began
-    with a password. Somebody without a password can only have come from there. And where to
-    get it again, if there still is a provider."""
+    """Until when the provider's word for this session is good, or null for somebody whose
+    password is enough. One that began with a password counts as well, for whom the provider is
+    the only way in by now. And where to get its word again, if there still is a provider."""
     return (
         await session.execute(
             sa.text(
-                "SELECT CASE WHEN f.by_sign_on OR u.password_hash IS NULL "
+                "SELECT CASE WHEN f.by_sign_on OR u.password_hash IS NULL OR " + PROVIDER_ONLY + " "  # noqa: S608
                 "  THEN f.created_at + make_interval(hours => :hours) END AS until, "
                 "  (SELECT o.slug FROM organizations o JOIN identity_providers i "
                 "     ON i.organization_id = o.id AND i.enabled "
