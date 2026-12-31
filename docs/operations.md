@@ -259,7 +259,10 @@ A refusal is an event too, so an attack can be seen while it happens.
 `actorId` is the person who acted and `apiKeyId` the key. Both are empty for a refused
 sign-in, because nobody knows who that was: `entity` is the account it was tried on, and
 `address` where it came from. An address is only as true as your proxy: see
-`PLIMSOLL_TRUST_PROXY_HEADERS`. The audit log has the same, and
+`PLIMSOLL_TRUST_PROXY_HEADERS`. It is left out when the person's address has an account in
+more than one organisation here and the sign-in named none: each is told that its account was
+tried, and not where somebody else's person is. The API's own log has it, for whoever runs the
+deployment. The audit log has the same as the event, and
 `GET /api/v1/audit-logs?apiKeyId=` is all that one key did.
 
 A wrong password for an account that does not exist, and an API key that is none, belong

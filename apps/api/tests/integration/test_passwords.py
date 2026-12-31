@@ -22,8 +22,14 @@ pytestmark = pytest.mark.integration
 MINE = "a password of my own"
 
 
-def _login(client: httpx.Client, email: str, password: str, new: str | None = None) -> Any:
-    body = {"email": email, "password": password, "newPassword": new}
+def _login(
+    client: httpx.Client,
+    email: str,
+    password: str,
+    new: str | None = None,
+    into: str | None = None,
+) -> Any:
+    body = {"email": email, "password": password, "newPassword": new, "organization": into}
     return client.post("/api/v1/auth/login", json=body)
 
 
@@ -341,27 +347,39 @@ async def test_an_account_elsewhere_does_not_open_one_to_more_guesses(
     assert _login(browser, email, MINE).status_code == 429
 
 
-async def test_a_wrong_password_is_in_the_trail_of_each(
+async def test_a_wrong_password_is_in_the_trail_of_each_and_not_from_where(
     admin_client: httpx.Client,
     twice: tuple[str, uuid.UUID, dict[str, object]],
     browser: httpx.Client,
 ) -> None:
+    """The other's own person may have mistyped, and any organisation can invite any address."""
     email, org, invited = twice
-    _login(browser, email, "not it at all")
 
-    async def refusals() -> int:
+    async def theirs() -> list[str | None]:
         async with session_for_org(org, EVERYTHING) as session:
-            said = "SELECT count(*) FROM audit_logs WHERE action = 'auth.sign_in_refused'"
-            return int(await session.scalar(sa.text(said)) or 0)
+            said = "SELECT ip_address FROM audit_logs WHERE action = 'auth.sign_in_refused'"
+            return [None if ip is None else str(ip) for ip in await session.scalars(sa.text(said))]
 
-    # Written after the answer, so that it takes no longer for an address that exists.
-    for _ in range(50):
-        if await refusals() and "auth.sign_in_refused" in _actions(
-            admin_client, str(invited["id"])
-        ):
-            return
-        await asyncio.sleep(0.1)
-    raise AssertionError("one of the two was not told")
+    def ours() -> list[str | None]:
+        found = _read(admin_client, "/api/v1/audit-logs?action=auth.sign_in_refused&limit=50")
+        return [it["ipAddress"] for it in found["items"] if it["entityId"] == str(invited["id"])]
+
+    async def until(there: int, here: int) -> None:
+        # Written after the answer, so that it takes no longer for an address that exists.
+        for _ in range(50):
+            if (len(await theirs()), len(ours())) == (there, here):
+                return
+            await asyncio.sleep(0.1)
+        raise AssertionError((await theirs(), ours()))
+
+    _login(browser, email, "not it at all")
+    await until(1, 1)
+    assert await theirs() == ours() == [None]
+
+    # Whoever says where to does not try the other, which hears nothing of it.
+    assert _login(browser, email, "not it either", into=await _slug(org)).status_code == 401
+    await until(2, 1)
+    assert len([ip for ip in await theirs() if ip]) == 1
 
 
 def test_whoever_was_here_before_keeps_the_password_they_have(browser: httpx.Client) -> None:

@@ -84,7 +84,9 @@ async def login(
         )
     except Throttled:
         AUTH_FAILURES.labels(reason="throttled").inc()
-        security_events.later(security_events.sign_in_throttled(body.email, address))
+        security_events.later(
+            security_events.sign_in_throttled(body.email, address, body.organization)
+        )
         raise
     except WhichOrganisation as exc:
         # Only the ones that this password opens.
@@ -106,7 +108,9 @@ async def login(
         AUTH_FAILURES.labels(reason="password").inc()
         await record_failure(body.email, address, exc.tried)
         security_events.later(
-            security_events.sign_in_refused(body.email, address, "auth.sign_in_refused")
+            security_events.sign_in_refused(
+                body.email, address, "auth.sign_in_refused", body.organization
+            )
         )
         if exc.some_closed:
             raise Throttled from exc

@@ -22,6 +22,10 @@ version may change an interface.
 
 ### Security
 
+- **One organisation could see where another's people sign in from.** A wrong password is written
+  into the audit log of each organisation that has the address, since 0.1.15, with the network
+  address it came from. Any organisation can invite any address. It says only that its own account
+  was tried now, when the address is in more than one. The API's own log has the rest.
 - **An account in a second organisation took the limit off password guessing.** Eight wrong
   passwords close an account for a quarter of an hour, and a right one clears the count. Since
   0.1.15 an address can be in two organisations, and signing in to one cleared it for the other as
