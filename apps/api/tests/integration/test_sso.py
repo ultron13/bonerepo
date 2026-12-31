@@ -22,8 +22,6 @@ import sqlalchemy as sa
 from fastapi import Request
 
 from plimsoll_api.config import get_settings
-from plimsoll_api.db.reach import NOTHING
-from plimsoll_api.db.session import session_for_org
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.routers.oidc import start
 from plimsoll_contracts.errors import ErrorCode
@@ -450,9 +448,8 @@ async def test_beginning_is_limited_for_each_address(monkeypatch: pytest.MonkeyP
 
     async def begin(address: str) -> ErrorCode:
         scope = {"type": "http", "headers": [], "client": (address, 1)}
-        async with session_for_org(None, NOTHING) as session:
-            with pytest.raises(PlimsollError) as answer:
-                await start("nobody-is-called-this", Request(scope), session)
+        with pytest.raises(PlimsollError) as answer:
+            await start("nobody-is-called-this", Request(scope))
         return answer.value.code
 
     here, elsewhere = f"test-{uuid.uuid4()}", f"test-{uuid.uuid4()}"

@@ -7,15 +7,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, Response
 
 from plimsoll_api.config import get_settings
-from plimsoll_api.db.reach import EVERYTHING
-from plimsoll_api.db.session import session_for_org
 from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
-from plimsoll_api.repositories import groups, users_admin
+from plimsoll_api.repositories import groups, organizations, users_admin
 from plimsoll_api.repositories import identity_providers as repo
 from plimsoll_api.security import oidc
 from plimsoll_api.security.oidc import OidcError
 from plimsoll_api.security.permissions import Permission, requires
+from plimsoll_api.security.reach import session_for
 from plimsoll_api.security.secrets import get_key_provider
 from plimsoll_api.services import audit
 from plimsoll_api.services.groups import keep_an_administrator
@@ -29,15 +28,6 @@ router = APIRouter(
     tags=["identity"],
     dependencies=[Depends(requires(Permission.ADMIN_SYSTEM))],
 )
-
-
-async def _slug_for(org_id: Any) -> str:
-    async with session_for_org(org_id, EVERYTHING) as session:
-        import sqlalchemy as sa
-
-        return str(
-            (await session.execute(sa.text("SELECT slug FROM organizations LIMIT 1"))).scalar_one()
-        )
 
 
 def _response(row: Any, slug: str) -> IdentityProvider:
@@ -55,14 +45,14 @@ def _response(row: Any, slug: str) -> IdentityProvider:
 
 
 @router.put("", response_model=IdentityProvider)
-async def configure(
-    body: IdentityProviderInput, principal: CurrentPrincipal, session: TenantSession
-) -> IdentityProvider:
+async def configure(body: IdentityProviderInput, principal: CurrentPrincipal) -> IdentityProvider:
     """Reachability is proven before the configuration is stored.
 
     A provider saved without checking is one whose first failure happens to
     somebody trying to sign in, with nothing to tell them why. Discovery is
     also what confirms the issuer speaks for itself.
+
+    Asked before there is a session: it may take its time, and a connection would wait too.
     """
     settings = get_settings()
     if body.issuer.startswith("http://") and not settings.oidc_allow_insecure_issuer:
@@ -78,42 +68,43 @@ async def configure(
     except OidcError as exc:
         raise PlimsollError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
 
-    await users_admin.one_at_a_time(session)
-    ciphertext, key_ref = get_key_provider().encrypt(body.client_secret.encode())
-    before = await repo.get_for_org(session)
-    admin_group = body.admin_group or None
-    await repo.upsert(
-        session,
-        org_id=principal.organization_id,
-        issuer=body.issuer,
-        client_id=body.client_id,
-        ciphertext=ciphertext,
-        key_ref=key_ref,
-        groups_claim=body.groups_claim,
-        admin_group=admin_group,
-        allowed_domains=body.allowed_domains,
-        created_by=principal.user_id,
-    )
-    await groups.set_admin_group(
-        session, principal.organization_id, before.admin_group if before else None, admin_group
-    )
-    await repo.name_admin_group(session)
-    # The roles stay, and count again for each person when they sign in with this one.
-    same_names = before is None or before.groups_claim == body.groups_claim
-    await groups.forget_who(session, unless_from=body.issuer if same_names else None)
-    await keep_an_administrator(session, principal)
-    row = await repo.get_for_org(session)
-    assert row is not None  # Written a moment ago, in this transaction.
-    await audit.record(
-        session,
-        principal=principal,
-        action="identity_provider.configured",
-        entity_type="identity_provider",
-        entity_id=row.id,
-        # The issuer and the client id, never the secret.
-        metadata={"issuer": body.issuer, "clientId": body.client_id},
-    )
-    return _response(row, await _slug_for(principal.organization_id))
+    async with session_for(principal) as session:
+        await users_admin.one_at_a_time(session)
+        ciphertext, key_ref = get_key_provider().encrypt(body.client_secret.encode())
+        before = await repo.get_for_org(session)
+        admin_group = body.admin_group or None
+        await repo.upsert(
+            session,
+            org_id=principal.organization_id,
+            issuer=body.issuer,
+            client_id=body.client_id,
+            ciphertext=ciphertext,
+            key_ref=key_ref,
+            groups_claim=body.groups_claim,
+            admin_group=admin_group,
+            allowed_domains=body.allowed_domains,
+            created_by=principal.user_id,
+        )
+        await groups.set_admin_group(
+            session, principal.organization_id, before.admin_group if before else None, admin_group
+        )
+        await repo.name_admin_group(session)
+        # The roles stay, and count again for each person when they sign in with this one.
+        same_names = before is None or before.groups_claim == body.groups_claim
+        await groups.forget_who(session, unless_from=body.issuer if same_names else None)
+        await keep_an_administrator(session, principal)
+        row = await repo.get_for_org(session)
+        assert row is not None  # Written a moment ago, in this transaction.
+        await audit.record(
+            session,
+            principal=principal,
+            action="identity_provider.configured",
+            entity_type="identity_provider",
+            entity_id=row.id,
+            # The issuer and the client id, never the secret.
+            metadata={"issuer": body.issuer, "clientId": body.client_id},
+        )
+        return _response(row, await organizations.slug(session))
 
 
 @router.get("", response_model=IdentityProvider)
@@ -125,7 +116,7 @@ async def current(principal: CurrentPrincipal, session: TenantSession) -> Identi
         raise PlimsollError(
             ErrorCode.NOT_FOUND, "No identity provider is configured for this organisation."
         )
-    return _response(row, await _slug_for(principal.organization_id))
+    return _response(row, await organizations.slug(session))
 
 
 @router.get("/turning-off", response_model=TurningOff)

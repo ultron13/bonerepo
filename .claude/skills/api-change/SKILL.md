@@ -26,6 +26,7 @@ Layers, each with one job:
 
 ## Traps
 
+- **Never wait for somebody else's server with a session open**: a provider, a Git server, a name server. There are 15 connections for every organisation together, and `TenantSession` holds one until the handler returns. Read, let go, ask, and open another with `session_for(principal)`. What was read may have changed meanwhile. `test_waiting_for_others.py` has the case.
 - **A number for the whole organisation** is counted inside `whole_organization(session)`. A closed project's runs are hidden from the person who asks and still use up the ceiling.
 - A secret is opened for a project: `credentials.variables(session, project_id)`, `repo.usable(session, id, project_id)`. Never look one up by its id alone; `apps/api/tests/integration/test_project_secrets.py` asks from the wrong project.
 - `project_members` and `group_roles` know only their organisation, because `projects` asks them. Whatever reads or writes them asks `projects.require` first.

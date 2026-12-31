@@ -246,6 +246,8 @@ export interface paths {
          *     A provider saved without checking is one whose first failure happens to
          *     somebody trying to sign in, with nothing to tell them why. Discovery is
          *     also what confirms the issuer speaks for itself.
+         *
+         *     Asked before there is a session: it may take its time, and a connection would wait too.
          */
         put: operations["configure_api_v1_identity_provider_put"];
         post?: never;
