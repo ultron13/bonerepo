@@ -14,12 +14,23 @@ version may change an interface.
 - **If you wrote the network rules or `PLIMSOLL_INTERNAL_API_URL` yourself:** generators now reach
   the API at port 8001. Port 8000 still answers them, so nothing breaks before you change it.
 
+### Changed
+
+- **A script that signs in with a password** can get `409` with `details.organizations`, for
+  somebody who has the same address and the same password in two organisations. It then sends
+  `organization`, with the slug of one.
+
 ### Security
 
 - **A plan could guess passwords without being slowed down.** Behind a proxy the API believes what
   a request says about its address, and generators reached the API without the proxy. They now
   have a port of their own, 8001, which answers nothing but their own channel, and the network
   opens no other to them.
+- **One organisation could keep the people of another out.** An address had one account on a whole
+  installation, and whoever invited it first had it. Its owner could then be invited nowhere else,
+  nor sign in through their own provider. An address belongs to each organisation on its own now.
+  At sign-in the password decides whose account it is. If it is the same in two, the page asks
+  which.
 - **Beginning a single sign-on is limited** to 120 a minute from one address, and the provider's
   description of itself is kept for five minutes. A stranger could begin so many that the
   provider stops answering, and then nobody signs in.

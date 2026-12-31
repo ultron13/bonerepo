@@ -2229,6 +2229,8 @@ export interface components {
             password: string;
             /** Newpassword */
             newPassword?: string | null;
+            /** Organization */
+            organization?: string | null;
         };
         /** MeResponse */
         MeResponse: {

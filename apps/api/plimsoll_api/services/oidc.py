@@ -123,7 +123,7 @@ async def _create(session: AsyncSession, org_id: uuid.UUID, identity: Identity) 
             by_hand=False,
         )
     except IntegrityError as exc:
-        # In another organisation, or made by a second sign-in at this very moment.
+        # Made by a second sign-in at this very moment.
         raise OidcError(
             "No account could be made for this address. Try once more, and then ask "
             "your administrator."

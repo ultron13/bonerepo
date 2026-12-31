@@ -93,6 +93,7 @@ GET /api/v1/runs?limit=50&cursor=eyJydW4iOi...
 ```http
 POST /auth/login           # with newPassword as well, if the password is one that somebody was given
                            # 403 with details.signInWith: through the provider of that organisation, and not like this
+                           # 409 with details.organizations: the password is somebody's in each of them. Send the slug of one as organization
 POST /auth/password        # {"currentPassword", "newPassword"}: ends every other session
 POST /auth/logout
 POST /auth/refresh         # 401 with details.signInAgain: the provider of that organisation has to be asked again

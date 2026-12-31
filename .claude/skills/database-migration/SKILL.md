@@ -22,7 +22,7 @@ Migrations live in `apps/api/plimsoll_api/migrations/versions/`, numbered. Creat
 - `plimsoll_app` is the API and the worker. It owns nothing, so policies always apply.
 - `plimsoll_auth` cannot sign in. It owns the few `SECURITY DEFINER` functions that must look across organisations (`auth_*`, `maintenance_*`).
 
-A new cross-tenant function: a grant to `plimsoll_auth` and a `cross_organisation` policy on each table it touches, as in 0015 (never `BYPASSRLS`, never `USING (true)`: the owner is a member of that role); set `search_path`, revoke from `PUBLIC`, return the fewest columns possible, and say in a comment why one organisation is not enough.
+A new cross-tenant function: CREATE on the schema for `plimsoll_auth` only around `ALTER FUNCTION ... OWNER TO`, a grant to it and a `cross_organisation` policy on each table it touches, as in 0015 (never `BYPASSRLS`, never `USING (true)`: the owner is a member of that role); set `search_path`, revoke from `PUBLIC`, return the fewest columns possible, and say in a comment why one organisation is not enough.
 
 ## Rules
 

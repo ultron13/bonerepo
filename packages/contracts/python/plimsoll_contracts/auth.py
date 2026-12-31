@@ -12,6 +12,9 @@ class LoginRequest(BaseModel):
     # Only with a temporary password, which is refused without it: PASSWORD_CHANGE_REQUIRED.
     new_password: str | None = Field(default=None, max_length=1024, alias="newPassword")
 
+    # The slug, for somebody whose address and password are the same in two. CONFLICT lists them.
+    organization: str | None = Field(default=None, max_length=255)
+
     model_config = ConfigDict(populate_by_name=True)
 
 

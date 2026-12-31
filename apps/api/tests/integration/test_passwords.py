@@ -1,7 +1,8 @@
 """Choosing a password, changing it, and what happens when it is forgotten."""
 
+import asyncio
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -201,6 +202,11 @@ async def alone() -> Any:
     _drop_org(org)
 
 
+async def _slug(org: uuid.UUID) -> str:
+    async with session_for_org(org, EVERYTHING) as session:
+        return str(await session.scalar(sa.text("SELECT slug FROM organizations")))
+
+
 async def _email(org: uuid.UUID, user_id: uuid.UUID) -> str:
     async with session_for_org(org, EVERYTHING) as session:
         return str(
@@ -244,6 +250,99 @@ async def test_the_server_replaces_a_forgotten_one(
     assert next(it for it in listed if it["id"] == invited["id"])["orgRole"] == "VIEWER"
     with pytest.raises(SystemExit, match="Nobody here"):
         await new_password("nobody@example.com", administrator=False)
+
+
+@pytest.fixture
+async def twice(
+    admin_client: httpx.Client,
+) -> AsyncIterator[tuple[str, uuid.UUID, dict[str, object]]]:
+    """An address that one organisation invited, and another one's administrator has."""
+    org, admin = _make_org_with_one_admin()
+    email = await _email(org, admin)
+    try:
+        yield email, org, _invite(admin_client, email=email)
+    finally:
+        _drop_org(org)
+
+
+def _whose(browser: httpx.Client, answer: httpx.Response) -> str:
+    assert answer.status_code == 200, answer.text
+    token = answer.json()["accessToken"]
+    me = _read(browser, "/api/v1/auth/me", Authorization=f"Bearer {token}")
+    return str(me["organizationId"])
+
+
+async def test_an_address_that_others_invited_too_opens_ones_own_account(
+    twice: tuple[str, uuid.UUID, dict[str, object]], browser: httpx.Client
+) -> None:
+    """The first who invited an address had it, and could keep somebody out of their own
+    organisation."""
+    email, org, invited = twice
+    given = str(invited["temporaryPassword"])
+    theirs = await new_password(email, administrator=False, organisation=await _slug(org))
+    assert _whose(browser, _login(browser, email, theirs, MINE)) == str(org)
+    # And the other account is there, for whoever has its password.
+    assert _code(_login(browser, email, given)) == (403, "PASSWORD_CHANGE_REQUIRED")
+    assert _whose(browser, _login(browser, email, given, "another one of mine")) != str(org)
+    assert _whose(browser, _login(browser, email, MINE)) == str(org)
+
+
+async def test_the_same_password_in_two_is_a_question(
+    twice: tuple[str, uuid.UUID, dict[str, object]], browser: httpx.Client
+) -> None:
+    email, org, invited = twice
+    slug = await _slug(org)
+    with pytest.raises(SystemExit, match=f"more than one.*{slug}"):
+        await new_password(email, administrator=False)
+    with pytest.raises(SystemExit, match=r"Nobody here has the address .* in nowhere"):
+        await new_password(email, administrator=False, organisation="nowhere")
+    theirs = await new_password(email, administrator=False, organisation=slug)
+    _login(browser, email, theirs, MINE).raise_for_status()
+    _login(browser, email, str(invited["temporaryPassword"]), MINE).raise_for_status()
+
+    asked = _login(browser, email, MINE)
+    assert _code(asked) == (409, "CONFLICT")
+    assert "plimsoll_refresh" not in httpx.Cookies(asked.cookies)
+    among = [it["slug"] for it in asked.json()["error"]["details"]["organizations"]]
+    assert sorted(among) == sorted([slug, "demo"])
+    # Nobody is told who does not know it, and naming one opens nothing by itself.
+    assert _code(_login(browser, email, "not it at all")) == (401, "UNAUTHENTICATED")
+
+    def into(one: str, password: str = MINE) -> httpx.Response:
+        body = {"email": email, "password": password, "organization": one}
+        return browser.post("/api/v1/auth/login", json=body)
+
+    assert _whose(browser, into(slug)) == str(org)
+    assert _whose(browser, into("demo")) != str(org)
+    assert _code(into("nowhere")) == (401, "UNAUTHENTICATED")
+    assert _code(into(slug, "not it at all")) == (401, "UNAUTHENTICATED")
+
+    # A password that is changed in one leaves the other as it is.
+    await _run(org, "UPDATE users SET status = 'SUSPENDED'")
+    assert _whose(browser, _login(browser, email, MINE)) != str(org)
+
+
+async def test_a_wrong_password_is_in_the_trail_of_each(
+    admin_client: httpx.Client,
+    twice: tuple[str, uuid.UUID, dict[str, object]],
+    browser: httpx.Client,
+) -> None:
+    email, org, invited = twice
+    _login(browser, email, "not it at all")
+
+    async def refusals() -> int:
+        async with session_for_org(org, EVERYTHING) as session:
+            said = "SELECT count(*) FROM audit_logs WHERE action = 'auth.sign_in_refused'"
+            return int(await session.scalar(sa.text(said)) or 0)
+
+    # Written after the answer, so that it takes no longer for an address that exists.
+    for _ in range(50):
+        if await refusals() and "auth.sign_in_refused" in _actions(
+            admin_client, str(invited["id"])
+        ):
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError("one of the two was not told")
 
 
 def test_whoever_was_here_before_keeps_the_password_they_have(browser: httpx.Client) -> None:

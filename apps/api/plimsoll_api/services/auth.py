@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import secrets
+from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.config import get_settings
@@ -38,8 +40,49 @@ class ProviderDecides(Exception):
         self.slug = slug
 
 
+class WhichOrganisation(Exception):
+    """This address and this password are somebody's in more than one."""
+
+    def __init__(self, among: list[sa.Row[Any]]) -> None:
+        super().__init__("You have an account in more than one organisation. Choose which.")
+        self.among = [
+            {"slug": row.organization_slug, "name": row.organization_name} for row in among
+        ]
+
+
+async def _account(
+    session: AsyncSession, email: str, password: str, organization: str | None
+) -> sa.Row[Any]:
+    """Whose password it is, of all who have the address.
+
+    Another organisation may have invited it, and that is no reason to keep somebody out of
+    their own. So the password says which of them it is, and nobody is told that there are
+    others who does not know theirs too.
+    """
+    accounts = [
+        row
+        for row in await user_repo.accounts_of(session, email)
+        if row.password_hash is not None
+        and row.status == "ACTIVE"
+        and organization in (None, row.organization_slug)
+    ]
+    if not accounts:
+        await verify_password_async(_DUMMY_HASH, password)
+    theirs = [row for row in accounts if await verify_password_async(row.password_hash, password)]
+    if not theirs:
+        raise AuthenticationFailed("Email or password is incorrect.")
+    if len(theirs) > 1:
+        raise WhichOrganisation(theirs)
+    return theirs[0]
+
+
 async def authenticate(
-    session: AsyncSession, email: str, password: str, address: str, new_password: str | None = None
+    session: AsyncSession,
+    email: str,
+    password: str,
+    address: str,
+    new_password: str | None = None,
+    organization: str | None = None,
 ) -> tuple[str, str, int]:
     """Returns (access_token, refresh_token, access_ttl_seconds).
 
@@ -50,14 +93,7 @@ async def authenticate(
 
     A temporary password is taken only together with the one that replaces it.
     """
-    row = await user_repo.lookup_for_login(session, email)
-    if row is None or row.password_hash is None or row.status != "ACTIVE":
-        await verify_password_async(_DUMMY_HASH, password)
-        raise AuthenticationFailed("Email or password is incorrect.")
-
-    if not await verify_password_async(row.password_hash, password):
-        raise AuthenticationFailed("Email or password is incorrect.")
-
+    row = await _account(session, email, password, organization)
     await bind_session_to_org(session, row.organization_id)
 
     held = await user_repo.credentials(session, row.id)

@@ -22,6 +22,59 @@ function SignIn({ onDone }: { onDone: () => void }) {
   const [given, setGiven] = useState(false);
   // The organisation whose provider lets this person in, and not a password.
   const [there, setThere] = useState<string | null>(null);
+  // Those that this address and password open, when they are more than one.
+  const [among, setAmong] = useState<{ slug: string; name: string }[]>([]);
+  const [organisation, setOrganisation] = useState<string>();
+
+  const enter = async (chosen?: string) => {
+    setOrganisation(chosen);
+    setBusy(true);
+    setError(null);
+    setThere(null);
+    try {
+      await signIn(email, password, undefined, chosen);
+      onDone();
+    } catch (cause) {
+      setAmong([]);
+      const details = cause instanceof ApiError ? cause.details : undefined;
+      if (cause instanceof ApiError && cause.code === "PASSWORD_CHANGE_REQUIRED")
+        return setGiven(true);
+      if (Array.isArray(details?.organizations)) return setAmong(details.organizations);
+      setThere(typeof details?.signInWith === "string" ? details.signInWith : null);
+      setError(cause instanceof Error ? cause.message : "Sign-in failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (among.length > 0 && !given) {
+    return (
+      <div className="mx-auto mt-24 max-w-sm space-y-4">
+        <h1 className="text-xl font-semibold text-slate-100">Which organisation?</h1>
+        <p className="text-sm text-muted">You have an account with this password in each of them.</p>
+        <ul className="space-y-2">
+          {among.map(({ slug: one, name }) => (
+            <li key={one}>
+              <button
+                className="w-full break-words rounded-sm border border-line px-3 py-2 text-left text-sm text-slate-200 hover:border-accent disabled:opacity-50"
+                disabled={busy}
+                onClick={() => enter(one)}
+              >
+                {name} <span className="font-mono text-xs text-muted">{one}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          className="block w-full text-xs text-muted hover:text-slate-300"
+          onClick={() => setAmong([])}
+        >
+          Back
+        </button>
+      </div>
+    );
+  }
 
   if (given) {
     return (
@@ -33,7 +86,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
         <NewPassword
           submit="Save and sign in"
           onChosen={async (chosen) => {
-            await signIn(email, password, chosen);
+            await signIn(email, password, chosen, organisation);
             onDone();
           }}
         />
@@ -90,21 +143,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
       className="mx-auto mt-24 max-w-sm space-y-4"
       onSubmit={async (event) => {
         event.preventDefault();
-        setBusy(true);
-        setError(null);
-        setThere(null);
-        try {
-          await signIn(email, password);
-          onDone();
-        } catch (cause) {
-          if (cause instanceof ApiError && cause.code === "PASSWORD_CHANGE_REQUIRED")
-            return setGiven(true);
-          const provider = cause instanceof ApiError ? cause.details?.signInWith : null;
-          setThere(typeof provider === "string" ? provider : null);
-          setError(cause instanceof Error ? cause.message : "Sign-in failed.");
-        } finally {
-          setBusy(false);
-        }
+        await enter();
       }}
     >
       <h1 className="text-xl font-semibold text-slate-100">Plimsoll</h1>

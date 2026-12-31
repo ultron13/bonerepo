@@ -164,8 +164,7 @@ def test_the_slug_check_sees_organisations_it_cannot_read(created: list[str]) ->
 def test_an_invitation_does_not_say_who_is_in_another_organisation(
     created: list[str], admin_client: httpx.Client
 ) -> None:
-    """An address has one account on an installation. That this one is taken has to be said;
-    where, does not, and it used to say something untrue."""
+    """Nor is it a reason to refuse. Only that somebody has the address here is."""
     body = _create().json()
     created.append(body["id"])
     with httpx.Client(base_url=API_URL, timeout=30) as client:
@@ -178,7 +177,9 @@ def test_an_invitation_does_not_say_who_is_in_another_organisation(
             client.post("/api/v1/users", json={"email": email, "name": "X", "orgRole": "VIEWER"})
             for email in (elsewhere, body["adminEmail"])
         ]
-    assert [answer.status_code for answer in answers] == [409, 409]
-    said = [answer.json()["error"]["message"] for answer in answers]
-    assert said[0] == said[1]
-    assert "organisation" not in said[0]
+    assert [answer.status_code for answer in answers] == [201, 409]
+    # Answered as for any address that nobody has.
+    unknown = {"email": f"new-{uuid.uuid4().hex[:8]}@example.com", "orgRole": "VIEWER"}
+    usual = admin_client.post("/api/v1/users", json={**unknown, "name": "X"}).json()
+    assert set(answers[0].json()) == set(usual)
+    assert "in this organisation" in answers[1].json()["error"]["message"]

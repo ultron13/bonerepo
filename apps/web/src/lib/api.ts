@@ -254,16 +254,17 @@ export const api = {
 
 /**
  * `newPassword` only for a password that somebody else made: without it the answer to that one
- * is PASSWORD_CHANGE_REQUIRED.
+ * is PASSWORD_CHANGE_REQUIRED. `organization` when the same password is somebody's in two.
  */
 export async function signIn(
   email: string,
   password: string,
   newPassword?: string,
+  organization?: string,
 ): Promise<void> {
   const body = await request<{ accessToken: string }>(
     "/api/v1/auth/login",
-    { method: "POST", body: JSON.stringify({ email, password, newPassword }) },
+    { method: "POST", body: JSON.stringify({ email, password, newPassword, organization }) },
     true,
   );
   accessToken = body.accessToken;
