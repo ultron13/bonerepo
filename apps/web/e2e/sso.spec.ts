@@ -102,6 +102,15 @@ test("an administrator turns on single sign-on and somebody signs in with it", a
       "plimsoll-admins",
     );
 
+    // Another client ID is a question for whoever types it, before it is saved.
+    const client = page.getByRole("textbox", { name: "Client ID" });
+    const warning = page.getByText("everybody is known by their email address once more");
+    await expect(warning).toHaveCount(0);
+    await client.fill("another");
+    await expect(warning).toBeVisible();
+    await client.fill(`browser-${suffix}`);
+    await expect(warning).toHaveCount(0);
+
     // Somebody of that group makes a project, and gives it to a group of their own by
     // picking it from the list of theirs.
     await page

@@ -24,6 +24,14 @@ version may change an interface.
   description of itself is kept for five minutes. A stranger could begin so many that the
   provider stops answering, and then nobody signs in.
 
+- **After a change of the client ID, an address stayed enough to be known by.** Everybody is
+  matched by their address once more then, until they sign in. At a provider that gives the same
+  id in every application that never ended, so somebody new with an old address came into the old
+  account. It ends with the first sign-in now. The page says what a new client ID does before it
+  is saved, and the audit log has everybody who was known anew
+  ([single sign-on](docs/operations.md#single-sign-on)). **Look under *People* for whoever has
+  left and is still active**, if you ever changed it.
+
 ### Fixed
 
 - **A backup could fill the disk, and stop the database with it.** It needed the space of every

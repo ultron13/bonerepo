@@ -63,6 +63,8 @@ class SignedIn:
     changed: dict[str, Any]
     # Their address before and now, when the provider gave them another.
     moved: tuple[str, str] | None = None
+    # The provider's id for them before, when they were known by their address once more.
+    known_before: str | None = None
 
 
 class AnotherPerson(OidcError):
@@ -131,12 +133,12 @@ async def _create(session: AsyncSession, org_id: uuid.UUID, identity: Identity) 
 
 async def _by_address(
     session: AsyncSession, identity: Identity, provider: Any
-) -> sa.Row[Any] | None:
+) -> tuple[sa.Row[Any] | None, str | None]:
     """Whoever has this address, and whom the provider has not named yet: invited, or here
-    from before it was asked for."""
+    from before it was asked for. And the id they had in another application, if it was one."""
     found = await repo.find_user_by_email(session, identity.email)
     if found is None:
-        return None
+        return None, None
     known = await user_identities.of(session, found.id, provider.issuer)
     if known is not None:
         # At some providers everybody has another id for each application.
@@ -145,7 +147,7 @@ async def _by_address(
         await user_identities.forget(session, found.id, provider.issuer)
     if found.status != "ACTIVE":
         raise OidcError(NOT_ACTIVE)
-    return found
+    return found, None if known is None else str(known.subject)
 
 
 async def sign_in(
@@ -165,9 +167,9 @@ async def sign_in(
 
     await users_admin.one_at_a_time(session)
     existing = await user_identities.person(session, provider.issuer, identity.subject)
-    moved = None
+    moved = known_before = None
     if existing is None:
-        existing = await _by_address(session, identity, provider)
+        existing, known_before = await _by_address(session, identity, provider)
         user_id = existing.id if existing else await _create(session, org_id, identity)
         if not await user_identities.know(
             session,
@@ -182,13 +184,14 @@ async def sign_in(
         raise OidcError(NOT_ACTIVE)
     else:
         user_id = existing.id
+        await user_identities.came_by(session, user_id, provider.issuer, provider.client_id)
         if existing.email != identity.email.lower() and await users_admin.set_email(
             session, user_id, identity.email
         ):
             moved = (existing.email, identity.email.lower())
 
     if identity.groups is None:
-        return SignedIn(user_id, {}, moved)
+        return SignedIn(user_id, {}, moved, known_before)
 
     before = await _held(session, user_id)
     await groups.confirm(
@@ -207,4 +210,5 @@ async def sign_in(
         # They were the last. The sign-in still succeeds, with the role they had: refusing
         # it would lock out the one person able to correct the group.
         await users_admin.set_role(session, user_id, ADMIN)
-    return SignedIn(user_id, _difference(before, await _held(session, user_id)), moved)
+    changed = _difference(before, await _held(session, user_id))
+    return SignedIn(user_id, changed, moved, known_before)

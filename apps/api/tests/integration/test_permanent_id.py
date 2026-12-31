@@ -62,6 +62,27 @@ def test_an_address_that_somebody_new_has_does_not_open_the_old_account(
     assert gone.status_code == 401 and "not active" in gone.text
 
 
+def test_who_is_known_by_their_address_once_more_is_written_down(
+    people: People,  # noqa: F811
+    configured: dict[str, str],  # noqa: F811
+) -> None:
+    """After a new client id nobody is asked. So there has to be something to look at."""
+    email = Somebody(configured["startUrl"], "ada").email
+    assert _comes(configured["startUrl"], email, f"old-{email}").status_code == 302
+    account = _user(people, email)["id"]
+
+    now = people.admin.get("/api/v1/identity-provider").json()
+    asked = {key: now[key] for key in ("issuer", "groupsClaim", "adminGroup", "allowedDomains")}
+    another = {**asked, "clientId": "another", "clientSecret": "a-client-secret"}
+    people.admin.put("/api/v1/identity-provider", json=another).raise_for_status()
+    for _ in range(2):
+        assert _comes(configured["startUrl"], email, f"new-{email}").status_code == 302
+
+    trail = people.admin.get("/api/v1/audit-logs", params={"action": "auth.sso_known_anew"})
+    said = [it["metadata"] for it in trail.json()["items"] if it["entityId"] == account]
+    assert said == [{"before": f"old-{email}", "after": f"new-{email}"}]
+
+
 def test_an_account_that_was_made_anew_at_the_provider(
     people: People,  # noqa: F811
     configured: dict[str, str],  # noqa: F811
@@ -140,6 +161,12 @@ async def test_another_application_and_a_moment_shared() -> None:
             await comes("s-of-two")
         # Entra ID gives everybody another id for each application. That is not a stranger.
         assert await comes("s-of-two", OtherApplication) == account
+        assert await comes("s-of-two", OtherApplication) == account
+        # Others give the same id in all of them. Whoever has come by the new one is known in
+        # it, and their address opens nothing for somebody else any more.
+        assert await comes("s-of-two", Known) == account
+        with pytest.raises(oidc.AnotherPerson):
+            await comes("somebody-new", Known)
         assert await comes("s-of-two", OtherApplication) == account
         with pytest.raises(oidc.AnotherPerson):
             await comes("s", OtherApplication)

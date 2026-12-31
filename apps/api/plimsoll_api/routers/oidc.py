@@ -245,6 +245,18 @@ async def callback(
                 metadata={"before": signed_in.moved[0], "after": signed_in.moved[1]},
                 address=client_address(request),
             )
+        if signed_in.known_before:
+            # By their address alone. Whoever reads this can still ask whether it was them.
+            await audit.record_for_user(
+                session,
+                org_id=org_id,
+                user_id=user_id,
+                action="auth.sso_known_anew",
+                entity_type="user",
+                entity_id=user_id,
+                metadata={"before": signed_in.known_before, "after": identity.subject},
+                address=client_address(request),
+            )
         if signed_in.changed:
             await audit.record_for_user(
                 session,
