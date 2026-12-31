@@ -89,4 +89,5 @@ def judge(run: dict[str, Any]) -> Outcome:
         return Outcome(Exit.PASSED, "The run completed. It has no limits, so nothing could fail.")
     if result == "WARNING":
         return Outcome(Exit.PASSED, "Passed, with warnings.", rules)
-    return Outcome(Exit.PASSED, f"All {len(rules)} limits kept.", rules)
+    note = f" {said}" if said else ""
+    return Outcome(Exit.PASSED, f"All {len(rules)} limits kept.{note}", rules)

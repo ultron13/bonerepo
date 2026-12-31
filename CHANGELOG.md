@@ -5,6 +5,16 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Fixed
+
+- **A few requests could decide for thousands.** Limits are held against what came after the
+  ramp-up. With a ramp-up nearly as long as its test that was a handful, and a slow run passed.
+  With fewer than a hundred requests there, and less than half of the run's, the whole run is
+  judged now, and the verdict says so. A test like that may fail that passed before: give it more
+  time after the ramp-up.
+
 ## 0.1.15 (2026-12-31)
 
 **Upgrade if several organisations share your installation, or people whom you do not trust write
