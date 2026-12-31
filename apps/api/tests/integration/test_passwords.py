@@ -13,6 +13,7 @@ from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.new_password import new_password
 from tests.integration.conftest import ADMIN, API_URL, sign_in
+from tests.integration.test_auth_throttle import _clean_counters  # noqa: F401 - after every test
 from tests.integration.test_users_api import _drop_org, _invite, _make_org_with_one_admin
 
 pytestmark = pytest.mark.integration
