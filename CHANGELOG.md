@@ -22,6 +22,10 @@ version may change an interface.
 
 ### Security
 
+- **An account in a second organisation took the limit off password guessing.** Eight wrong
+  passwords close an account for a quarter of an hour, and a right one clears the count. Since
+  0.1.15 an address can be in two organisations, and signing in to one cleared it for the other as
+  well. Each account has a count of its own now. The limit for the source of the guesses held.
 - **One organisation's sign-in provider could stop Plimsoll for everybody.** Beginning a single
   sign-on kept a database connection while the provider was asked, and there are 15 for all
   organisations. When a provider did not answer, enough people who tried to sign in used them

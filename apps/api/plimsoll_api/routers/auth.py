@@ -14,10 +14,10 @@ from plimsoll_api.observability import AUTH_FAILURES
 from plimsoll_api.repositories import identity_providers
 from plimsoll_api.repositories import users as user_repo
 from plimsoll_api.security.throttle import (
+    Throttled,
     client_address,
+    closed_accounts,
     record_failure,
-    record_success,
-    refuse_if_throttled,
 )
 from plimsoll_api.security.tokens import issue_access_token
 from plimsoll_api.services import audit, own_groups, passwords, security_events
@@ -72,12 +72,7 @@ async def login(
     # Before the password is checked, so a throttled request does not take as
     # long as a real one and become a way to learn which accounts exist.
     try:
-        await refuse_if_throttled(body.email, address)
-    except PlimsollError:
-        AUTH_FAILURES.labels(reason="throttled").inc()
-        security_events.later(security_events.sign_in_throttled(body.email, address))
-        raise
-    try:
+        closed = await closed_accounts(body.email, address)
         access, refresh, ttl = await authenticate(
             session,
             body.email,
@@ -85,34 +80,37 @@ async def login(
             address,
             new_password=body.new_password,
             organization=body.organization,
+            closed=closed,
         )
+    except Throttled:
+        AUTH_FAILURES.labels(reason="throttled").inc()
+        security_events.later(security_events.sign_in_throttled(body.email, address))
+        raise
     except WhichOrganisation as exc:
-        await record_success(body.email)
         # Only the ones that this password opens.
         raise PlimsollError(
             ErrorCode.CONFLICT, str(exc), details={"organizations": exc.among}
         ) from exc
     except ProviderDecides as exc:
         AUTH_FAILURES.labels(reason="provider").inc()
-        await record_success(body.email)
         # Only whoever knows the password is told, so this says nothing of who uses what.
         raise PlimsollError(
             ErrorCode.PERMISSION_DENIED, str(exc), details={"signInWith": exc.slug}
         ) from exc
     except PasswordIsTemporary as exc:
-        await record_success(body.email)
         raise PlimsollError(
             ErrorCode.PASSWORD_CHANGE_REQUIRED,
             "This password was made for you. Choose your own to sign in.",
         ) from exc
     except AuthenticationFailed as exc:
         AUTH_FAILURES.labels(reason="password").inc()
-        await record_failure(body.email, address)
+        await record_failure(body.email, address, exc.tried)
         security_events.later(
             security_events.sign_in_refused(body.email, address, "auth.sign_in_refused")
         )
+        if exc.some_closed:
+            raise Throttled from exc
         raise PlimsollError(ErrorCode.UNAUTHENTICATED, str(exc)) from exc
-    await record_success(body.email)
     _set_refresh_cookie(response, refresh)
     return TokenResponse(access_token=access, expires_in=ttl)
 
@@ -133,13 +131,14 @@ async def change_password(
         raise PlimsollError(ErrorCode.NOT_FOUND, "The account no longer exists.")
     address = client_address(request)
     # A page that somebody left open is not a place to try passwords at leisure.
-    await refuse_if_throttled(profile.email, address)
+    if str(principal.user_id) in await closed_accounts(profile.email, address):
+        raise Throttled
     try:
         await passwords.choose(
             session, principal.user_id, current=body.current_password, new=body.new_password
         )
     except passwords.PasswordNotRight as exc:
-        await record_failure(profile.email, address)
+        await record_failure(profile.email, address, [principal.user_id])
         # Not a 401, which says that the session is over.
         raise PlimsollError(
             ErrorCode.VALIDATION_FAILED, "The current password is not right."
