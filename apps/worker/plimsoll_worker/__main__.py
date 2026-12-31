@@ -166,7 +166,7 @@ SWEEP_SECONDS = 60
 JUDGING_ATTEMPTS = 5
 JUDGED_AT_ONCE = 2
 NETWORK = os.environ.get("PLIMSOLL_GENERATOR_NETWORK", "plimsoll_default")
-INTERNAL_API_URL = os.environ.get("PLIMSOLL_INTERNAL_API_URL", "http://api:8000")
+INTERNAL_API_URL = os.environ.get("PLIMSOLL_INTERNAL_API_URL", "http://api:8001")
 
 logger = logging.getLogger("plimsoll.worker")
 

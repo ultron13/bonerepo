@@ -33,7 +33,8 @@ spec:
           # A new pod's rules take a moment to arrive.
           time.sleep(5)
           for host, port, expected in [
-              ("plim-api.plimsoll.svc", 80, True),
+              ("plim-api.plimsoll.svc", 8001, True),
+              ("plim-api.plimsoll.svc", 80, False),
               ("objectstore.backing.svc", 8333, True),
               # The same pod: what runs the store, which no generator has to do with.
               ("objectstore.backing.svc", 9333, False),
@@ -44,7 +45,7 @@ spec:
               ("kubernetes.default.svc", 443, False),
           ]:
               actual = reaches(host, port)
-              print("ok   " if actual is expected else "WRONG", host, "reachable" if actual else "blocked")
+              print("ok   " if actual is expected else "WRONG", host, port, "reachable" if actual else "blocked")
               if actual is not expected:
                   wrong.append(host)
           sys.exit(bool(wrong))

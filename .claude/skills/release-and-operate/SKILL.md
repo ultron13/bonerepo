@@ -11,6 +11,7 @@ description: "Work on Docker images, compose, GitHub Actions, the Helm chart, re
 - An image that CI steps run in needs `ps`, or a cancelled build cannot stop what it started.
 - Images run as a non-root user, start the program directly, and hold no build tools or secrets.
 - The chart creates no secrets and no database. The worker uses the API's image with another command. `infrastructure/kubernetes/README.md` says what is proven and what is not; keep it true.
+- Generators reach the API at port 8001, which answers their own channel and nothing else (`GeneratorDoor`). Never open 8000 to them: what the proxy says about an address is believed there.
 - A new thing every generator must reach is opened in the chart's NetworkPolicy, in the Docker guard's `control`, each on its own port, and added to `infrastructure/kubernetes/test/isolation.yaml`, along with what must stay blocked.
 - The migration job alone holds the owner's database URL.
 - Workers may be more than one since a run has one writer at a time. Up to 0.1.3 they may not: results were lost.

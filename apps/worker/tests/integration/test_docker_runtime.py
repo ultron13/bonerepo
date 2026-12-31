@@ -163,7 +163,7 @@ async def test_two_runs_reach_their_own_targets_and_nothing_else() -> None:
         for handles, host in ((first, "demo-target"), (second, "script-fixture")):
             run_id = uuid.uuid4()
             egress = Egress(
-                hosts=[host], networks=[], control=[("api", 8000), ("objectstore", 8333)]
+                hosts=[host], networks=[], control=[("api", 8001), ("objectstore", 8333)]
             )
             await runtime.limit_egress(run_id, handles, egress)
             # Again, as every tick does.
@@ -175,7 +175,9 @@ async def test_two_runs_reach_their_own_targets_and_nothing_else() -> None:
         assert _reaches(fixture, "script-fixture", 80)
         assert not _reaches(fixture, "demo-target", 8080)
         for container in (shop, fixture):
-            assert _reaches(container, "api", 8000)
+            assert _reaches(container, "api", 8001)
+            # Where people sign in.
+            assert not _reaches(container, "api", 8000)
             assert _reaches(container, "objectstore", 8333)
             # The same machine, and what runs the store and not what it is for.
             assert not _reaches(container, "objectstore", 9333)

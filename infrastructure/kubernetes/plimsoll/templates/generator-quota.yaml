@@ -31,14 +31,15 @@ spec:
   policyTypes: ["Ingress", "Egress"]
   ingress: []
   egress:
-    # The API, and nothing else in its namespace.
+    # The port of the API that is for generators, and nothing else in its namespace. By the
+    # other one a plan could try to sign in, and say that it is anywhere.
     - to:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} }
           podSelector:
             matchLabels: { app.kubernetes.io/name: plimsoll, app.kubernetes.io/component: api }
       ports:
-        - { protocol: TCP, port: 8000 }
+        - { protocol: TCP, port: 8001 }
     # The cluster's resolver. Not port 53 anywhere: that is a way out.
     - to:
         - namespaceSelector:

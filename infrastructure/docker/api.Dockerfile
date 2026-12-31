@@ -48,8 +48,6 @@ ENV HOME=/home/plimsoll UV_NO_SYNC=1 UV_FROZEN=1 PATH=/srv/.venv/bin:$PATH \
 ARG GIT_SHA=unknown
 ENV PLIMSOLL_GIT_SHA=$GIT_SHA
 USER 10001
-EXPOSE 8000
-# Shutdown waits for requests, but not for ever: a socket held open by a
-# generator would otherwise run into the kill that follows.
-CMD ["uvicorn", "plimsoll_api.main:app", "--host", "0.0.0.0", "--port", "8000", \
-     "--timeout-graceful-shutdown", "20", "--no-server-header"]
+# The second is for generators, and answers nothing else.
+EXPOSE 8000 8001
+CMD ["python", "-m", "plimsoll_api.serve"]

@@ -8,6 +8,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.websockets import WebSocketClose
 
 from plimsoll_api.logging import request_id_var
 
@@ -66,6 +67,38 @@ class BodyLimitMiddleware:
             return message
 
         await self._app(scope, limited, send)
+
+
+# Where generators come in, and the one thing that is behind it.
+GENERATOR_PORT = 8001
+GENERATOR_PATH = "/api/v1/agent/"
+
+
+class GeneratorDoor:
+    """Nothing but the generators' own channel, for what arrives at their port.
+
+    The network opens no other port to them. Without that, a plan could try passwords as
+    often as it liked: the API believes the proxy about where a request comes from, and
+    cannot tell a generator that says the same.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Of the socket it arrived at, and so not something that a caller can say.
+        _, port = scope.get("server") or (None, None)
+        if (
+            scope["type"] in ("http", "websocket")
+            and port == GENERATOR_PORT
+            and not scope["path"].startswith(GENERATOR_PATH)
+        ):
+            if scope["type"] == "websocket":
+                await WebSocketClose()(scope, receive, send)
+            else:
+                await Response(status_code=404)(scope, receive, send)
+            return
+        await self._app(scope, receive, send)
 
 
 def security_headers_middleware(

@@ -154,7 +154,8 @@ services:
       # repository has to be public https or ssh.
       PLIMSOLL_GIT_ALLOWED_HOSTS: script-fixture
       PLIMSOLL_RESULT_EXPORT_ALLOW_PRIVATE_ADDRESSES: "true"
-      PLIMSOLL_INTERNAL_API_URL: http://api:8000
+      # The port that is for generators. No other is open to them.
+      PLIMSOLL_INTERNAL_API_URL: http://api:8001
       PLIMSOLL_GENERATOR_NETWORK: plimsoll_generators
     # Metrics and liveness. The worker serves nothing else, which is precisely
     # why it needs this: without it nothing outside can tell a working worker
