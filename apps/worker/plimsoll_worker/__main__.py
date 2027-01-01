@@ -1111,8 +1111,58 @@ async def _with_lease(
             logger.warning("releasing %s failed: %r", key, error)
 
 
-async def _reconcile_forever(
+class _Held:
+    """What this worker has in hand.
+
+    It outlives the loop. One that lost its broker begins again, and work that it had begun
+    goes on meanwhile: whoever does not know of that begins the same run a second time.
+    """
+
+    def __init__(self) -> None:
+        # Of this process and of no other, and not the name that it reads the stream by:
+        # that one is the machine's, and two on one machine have the same.
+        self.holder = f"{socket.gethostname()}-{uuid.uuid4()}"
+        self.tracked: dict[uuid.UUID, _Tracked] = {}
+        self.working: dict[uuid.UUID, asyncio.Task[None]] = {}
+        self.slots = asyncio.Semaphore(CONCURRENT_RUNS)
+
+    async def finish(self, within: float) -> None:
+        """A tick is never abandoned half-done if there is time to finish it. Nothing is
+        left going afterwards."""
+        busy = [task for task in self.working.values() if not task.done()]
+        try:
+            if busy:
+                await asyncio.wait(busy, timeout=within)
+        finally:
+            for task in busy:
+                task.cancel()
+            await asyncio.gather(*busy, return_exceptions=True)
+        logger.info(
+            "reconciler stopped; %d run(s) left unacknowledged for the next worker",
+            len(self.tracked),
+        )
+
+
+async def _reconcile(
     bus: RedisStreamBus, orchestrator: Orchestrator, consumer: str, stopping: asyncio.Event
+) -> None:
+    held = _Held()
+    try:
+        await _survive_the_broker(
+            "reconciler",
+            stopping,
+            lambda: _reconcile_forever(bus, orchestrator, consumer, stopping, held),
+        )
+    finally:
+        await held.finish(SHUTDOWN_GRACE_SECONDS - 5)
+
+
+async def _reconcile_forever(
+    bus: RedisStreamBus,
+    orchestrator: Orchestrator,
+    consumer: str,
+    stopping: asyncio.Event,
+    held: _Held,
 ) -> None:
     """One run's message is acknowledged only when that run is finished with.
 
@@ -1120,18 +1170,18 @@ async def _reconcile_forever(
     to whoever is alive -- which is the whole reason the decision is computed
     from the database rather than remembered.
     """
-    tracked: dict[uuid.UUID, _Tracked] = {}
-    working: dict[uuid.UUID, asyncio.Task[None]] = {}
-    slots = asyncio.Semaphore(CONCURRENT_RUNS)
+    # Here and not once at the start: a broker can come back with nothing in it.
+    await bus.ensure_group(RUNS_EXECUTION, WORKER_GROUP)
+    tracked, working = held.tracked, held.working
     next_sweep = 0.0
 
     async def advance(run_id: uuid.UUID, entry: _Tracked) -> None:
-        async with slots:
+        async with held.slots:
             try:
                 finished = await _with_lease(
                     bus,
                     run_id,
-                    consumer,
+                    held.holder,
                     lambda: orchestrator.reconcile(run_id, entry.org_id),
                 )
             except LeaseLost as lost:
@@ -1150,52 +1200,41 @@ async def _reconcile_forever(
                     await bus.acknowledge(RUNS_EXECUTION, WORKER_GROUP, delivery)
                 tracked.pop(run_id, None)
 
-    try:
-        while not stopping.is_set():
-            deliveries = await bus.read(
-                RUNS_EXECUTION, WORKER_GROUP, consumer, count=10, block_ms=1000
-            )
-            deliveries += await bus.reclaim_stale(
-                RUNS_EXECUTION, WORKER_GROUP, consumer, idle=RECLAIM_AFTER
-            )
-            for delivery in deliveries:
-                run_id = uuid.UUID(delivery.payload["runId"])
-                org_id = uuid.UUID(delivery.payload["organizationId"])
-                entry = tracked.setdefault(run_id, _Tracked(org_id, []))
-                if all(known.id != delivery.id for known in entry.deliveries):
-                    entry.deliveries.append(delivery)
+    while not stopping.is_set():
+        deliveries = await bus.read(RUNS_EXECUTION, WORKER_GROUP, consumer, count=10, block_ms=1000)
+        deliveries += await bus.reclaim_stale(
+            RUNS_EXECUTION, WORKER_GROUP, consumer, idle=RECLAIM_AFTER
+        )
+        for delivery in deliveries:
+            run_id = uuid.UUID(delivery.payload["runId"])
+            org_id = uuid.UUID(delivery.payload["organizationId"])
+            entry = tracked.setdefault(run_id, _Tracked(org_id, []))
+            if all(known.id != delivery.id for known in entry.deliveries):
+                entry.deliveries.append(delivery)
 
-            now = asyncio.get_running_loop().time()
-            if now >= next_sweep:
-                next_sweep = now + SWEEP_SECONDS
-                async with session_for_org(None, NOTHING) as session:
-                    unfinished = await repo.unfinished(session)
-                for row in unfinished:
-                    if row.run_id not in tracked:
-                        logger.info("run %s was not on the queue; picking it up", row.run_id)
-                        tracked[row.run_id] = _Tracked(row.organization_id, [])
+        now = asyncio.get_running_loop().time()
+        if now >= next_sweep:
+            next_sweep = now + SWEEP_SECONDS
+            async with session_for_org(None, NOTHING) as session:
+                unfinished = await repo.unfinished(session)
+            for row in unfinished:
+                if row.run_id not in tracked:
+                    logger.info("run %s was not on the queue; picking it up", row.run_id)
+                    tracked[row.run_id] = _Tracked(row.organization_id, [])
 
-            for run_id, entry in list(tracked.items()):
-                current = working.get(run_id)
-                if current is None or current.done():
-                    working[run_id] = asyncio.create_task(advance(run_id, entry))
-            for run_id in [key for key, task in working.items() if task.done()]:
-                del working[run_id]
+        for run_id, entry in list(tracked.items()):
+            current = working.get(run_id)
+            if current is None or current.done():
+                working[run_id] = asyncio.create_task(advance(run_id, entry))
+        for run_id in [key for key, task in working.items() if task.done()]:
+            del working[run_id]
 
-            # Recorded after the pass, not before: the number an alert is built
-            # on has to mean "work completed", not "work attempted".
-            mark_tick()
+        # Recorded after the pass, not before: the number an alert is built
+        # on has to mean "work completed", not "work attempted".
+        mark_tick()
 
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stopping.wait(), timeout=TICK_SECONDS)
-    finally:
-        # A tick is never abandoned half-done if there is time to finish it.
-        if working:
-            await asyncio.wait(working.values(), timeout=SHUTDOWN_GRACE_SECONDS - 5)
-
-    logger.info(
-        "reconciler stopped; %d run(s) left unacknowledged for the next worker", len(tracked)
-    )
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), timeout=TICK_SECONDS)
 
 
 async def _serve_probes(
@@ -1207,6 +1246,7 @@ async def _serve_probes(
     worth of reconciliation. A probe is acknowledged once answered; an
     unanswered one is better retried than lost.
     """
+    await bus.ensure_group(POOL_PROBES, WORKER_GROUP)
     while not stopping.is_set():
         deliveries = await bus.read(
             POOL_PROBES, WORKER_GROUP, consumer, count=5, block_ms=PROBE_BLOCK_MS
@@ -1366,6 +1406,7 @@ async def _ingest_metrics(bus: RedisStreamBus, consumer: str, stopping: asyncio.
     run that generated load and lost a window is degraded reporting, not a
     failed test.
     """
+    await bus.ensure_group(METRICS_INGESTION, METRICS_GROUP)
     next_reclaim = next_look = 0.0
     while not stopping.is_set():
         if (now := asyncio.get_running_loop().time()) >= next_look:
@@ -1504,9 +1545,6 @@ async def main() -> None:
     # extra step and a deployment needs no manual one.
     ensure_bucket()
     bus = get_bus()
-    await bus.ensure_group(RUNS_EXECUTION, WORKER_GROUP)
-    await bus.ensure_group(POOL_PROBES, WORKER_GROUP)
-    await bus.ensure_group(METRICS_INGESTION, METRICS_GROUP)
     orchestrator = Orchestrator()
     consumer = f"worker-{socket.gethostname()}"
     # SIGTERM is how an orchestrator asks a process to stop, and how a
@@ -1528,11 +1566,7 @@ async def main() -> None:
     # stopped -- verified by stopping Redis, which killed it and left it dead
     # after Redis came back.
     work = asyncio.gather(
-        _survive_the_broker(
-            "reconciler",
-            stopping,
-            lambda: _reconcile_forever(bus, orchestrator, consumer, stopping),
-        ),
+        _reconcile(bus, orchestrator, consumer, stopping),
         _survive_the_broker("maintenance", stopping, lambda: _maintain(orchestrator, stopping)),
         _survive_the_broker(
             "probes", stopping, lambda: _serve_probes(bus, orchestrator, consumer, stopping)
