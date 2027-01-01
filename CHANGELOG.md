@@ -5,14 +5,29 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.18 (2027-01-01)
+
+**Recommended.** Mostly for installations in a cloud, and for those where somebody can be in
+several organisations. The database does not change.
+
+### Before you upgrade
+
+- **A target policy that names one of the newly blocked addresses** is refused the next time it
+  is saved: `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, `fd20:ce::254`,
+  `fd00:c1::a9fe:a9fe`, and a blocked one behind `64:ff9b::/96`. A wider range is not refused.
+- **A sign-in with a password takes a little longer**, about a tenth of a second where it was
+  measured.
+- **`scripts/restore.sh` ends with 3**, and no longer with 1, when it has changed nothing. Look at
+  this if a script of yours calls it. For backups of 0.1.17 or before, the room they need is
+  estimated; `SKIP_ROOM=1` goes on all the same.
+- Use the generator image of this version. An older one goes on working, and the network limits
+  that the worker sets close the new addresses for it too.
 
 ### Fixed
 
 - **A worker could still make a generator after it had let go of its run.** Docker was asked and
   nobody waited for the answer. The next worker met the name, and failed the run with "The
   generators could not be created." The first waits now, and the second goes on with what it finds.
-
 - **A restore did not look whether there was room for it.** It had replaced the database by the
   time the disk was full, and needed the size of all files once more than it had to. It looks
   first now, and changes nothing when there is too little. Files that are there already are not
