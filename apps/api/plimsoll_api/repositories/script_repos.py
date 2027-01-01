@@ -8,12 +8,13 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 _SELECT = (
-    "SELECT id, project_id, name, engine, repo_url, default_ref, plan_path, credential_id, "
-    "       verdict_credential_id, verdict_error, verdict_sent_at, status, created_at, updated_at "
+    "SELECT id, organization_id, project_id, name, engine, repo_url, default_ref, plan_path, "
+    "       credential_id, verdict_credential_id, verdict_error, verdict_sent_at, status, "
+    "       created_at, updated_at "
 )
 _RETURNING = (
-    "RETURNING id, project_id, name, engine, repo_url, default_ref, plan_path, credential_id, "
-    "          verdict_credential_id, verdict_error, verdict_sent_at, status, "
+    "RETURNING id, organization_id, project_id, name, engine, repo_url, default_ref, plan_path, "
+    "          credential_id, verdict_credential_id, verdict_error, verdict_sent_at, status, "
     "          created_at, updated_at"
 )
 

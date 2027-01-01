@@ -18,6 +18,8 @@ import shutil
 import signal
 import socket
 import tempfile
+import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -35,7 +37,9 @@ TIMEOUT_SECONDS = 60
 # No single file git writes may pass this, and a packfile is one file, so it
 # bounds what a repository can put on the control plane's disk.
 MAX_FILE_BYTES = 100 * 1_048_576
-MAX_CONCURRENT_OPERATIONS = 4
+MAX_CONCURRENT_OPERATIONS = 8
+# In the queue, before that time begins: as long as four operations can take.
+WAIT_SECONDS = 4 * TIMEOUT_SECONDS
 DEFAULT_PORTS = {"http": 80, "https": 443, "ssh": 22}
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 # The username a token-only credential is presented under; the convention most
@@ -65,6 +69,8 @@ class GitAccess:
     url: str
     kind: str | None = None
     secret: bytes | None = None
+    # The organisation that it is for. They share the places fairly.
+    owner: uuid.UUID | None = None
     # The keys its SSH server is known by, each as "type key". None yet: whatever it shows
     # is taken this once and given to `remember`, which answers with what is kept.
     host_keys: tuple[str, ...] = ()
@@ -228,14 +234,53 @@ async def _workspace(access: GitAccess) -> AsyncIterator[tuple[dict[str, str], P
         shutil.rmtree(workspace, ignore_errors=True)
 
 
-def _slots() -> asyncio.Semaphore:
-    """One per event loop: cloning is heavy, and the API has other callers."""
+class _Places:
+    """Cloning is heavy, so only so many at once. No organisation takes them all: somebody's
+    Git server that never answers holds a place for a minute each time.
+
+    One may have as many as it would leave free. Alone that is half of them, and there is
+    something left for the next, and for the one after that.
+    """
+
+    def __init__(self, places: int) -> None:
+        self._places = places
+        self._taken: Counter[uuid.UUID | None] = Counter()
+        self._given_back = asyncio.Event()
+
+    def _is_there_one(self, owner: uuid.UUID | None) -> bool:
+        return self._taken[owner] < self._places - self._taken.total()
+
+    @asynccontextmanager
+    async def one(self, owner: uuid.UUID | None) -> AsyncIterator[None]:
+        try:
+            async with asyncio.timeout(WAIT_SECONDS):
+                while not self._is_there_one(owner):
+                    await self._given_back.wait()
+        except TimeoutError as exc:
+            raise GitError(
+                "Too much is being read from Git at the moment. Look for a Git server that "
+                "does not answer, and try again."
+            ) from exc
+        self._taken[owner] += 1
+        try:
+            yield
+        finally:
+            self._taken[owner] -= 1
+            if not self._taken[owner]:
+                del self._taken[owner]
+            # Everybody looks again, and whoever waits after this waits for the next.
+            self._given_back.set()
+            self._given_back = asyncio.Event()
+
+
+def _places() -> _Places:
+    """One per event loop."""
     loop = asyncio.get_running_loop()
-    slots: asyncio.Semaphore | None = getattr(loop, "_plimsoll_git_slots", None)
-    if slots is None:
-        slots = asyncio.Semaphore(MAX_CONCURRENT_OPERATIONS)
-        loop._plimsoll_git_slots = slots  # type: ignore[attr-defined]
-    return slots
+    places: _Places | None = getattr(loop, "_plimsoll_git_places", None)
+    if places is None:
+        places = _Places(MAX_CONCURRENT_OPERATIONS)
+        loop._plimsoll_git_places = places  # type: ignore[attr-defined]
+    return places
 
 
 # What git says, and what we say instead. The remote controls much of git's
@@ -309,12 +354,13 @@ async def _run(
 
 
 @asynccontextmanager
-async def _operation() -> AsyncIterator[None]:
-    try:
-        async with _slots(), asyncio.timeout(TIMEOUT_SECONDS):
-            yield
-    except TimeoutError as exc:
-        raise GitError(f"Git did not finish within {TIMEOUT_SECONDS} seconds.") from exc
+async def _operation(access: GitAccess) -> AsyncIterator[None]:
+    async with _places().one(access.owner):
+        try:
+            async with asyncio.timeout(TIMEOUT_SECONDS):
+                yield
+        except TimeoutError as exc:
+            raise GitError(f"Git did not finish within {TIMEOUT_SECONDS} seconds.") from exc
 
 
 def _pick_ref(advertised: str, ref: str) -> str | None:
@@ -350,7 +396,7 @@ async def resolve_ref(access: GitAccess, ref: str) -> RefResolution:
 
     if not candidate or candidate.startswith("-"):
         raise GitError(f"Ref {ref!r} is not a valid name.")
-    async with _operation(), _workspace(access) as (environment, workspace):
+    async with _operation(access), _workspace(access) as (environment, workspace):
         pin = await _connect(access, environment, workspace)
         output = await _run(
             [
@@ -394,7 +440,7 @@ async def fetch_plan(access: GitAccess, sha: str, plan_path: str) -> AsyncIterat
     patterns = _sparse_patterns(plan_path)
     async with _workspace(access) as (environment, workspace):
         checkout = workspace / "checkout"
-        async with _operation():
+        async with _operation(access):
             pin = await _connect(access, environment, workspace)
             await _run(
                 [

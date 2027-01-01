@@ -140,7 +140,7 @@ async def access_for(session: AsyncSession, row: Any) -> GitAccess:
     reaches a DTO.
     """
     if row.credential_id is None:
-        return GitAccess(url=row.repo_url)
+        return GitAccess(url=row.repo_url, owner=row.organization_id)
 
     material = await credentials_repo.usable(session, row.credential_id, row.project_id)
     if material is None:
@@ -162,6 +162,7 @@ async def access_for(session: AsyncSession, row: Any) -> GitAccess:
 
     return GitAccess(
         url=row.repo_url,
+        owner=row.organization_id,
         kind=material.kind,
         secret=credentials.reveal(material),
         host_keys=tuple(material.host_keys or ()),
