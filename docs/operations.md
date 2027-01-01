@@ -41,6 +41,12 @@ The script refuses a database that already holds runs unless `FORCE=1` is set.
 A restore aimed at the wrong environment is the expensive mistake here, and it
 is always made in a hurry.
 
+**Room for it.** It looks first, and changes nothing when there is too little: for the
+database, as much again for its journal (up to a gigabyte), and the files that are not in the
+store yet. What is there now and gets replaced counts as free. The size of the database is in
+the backup since 0.1.18; for an older one it is estimated from the dump. `SKIP_ROOM=1` goes on
+all the same. Files that are there already stay, so a second try is shorter.
+
 ### Files that an earlier restore left out
 
 Up to 0.1.8 a restore brought the database back and no files. The backup has them. This puts

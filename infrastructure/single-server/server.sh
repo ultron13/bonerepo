@@ -253,7 +253,12 @@ $(du -shc "${kept[@]}" | tail -1 | cut -f1) in all, in $DIR/backups. One or two 
     # Nobody may write to what is being replaced.
     compose stop proxy worker
     (cd "$ROOT" && COMPOSE="docker compose --env-file $SETTINGS -f $HERE/docker-compose.yml" \
-      ./scripts/restore.sh "$from")
+      ./scripts/restore.sh "$from") || {
+      # Half of it is no state to let anybody in to. Nothing at all is as it was before.
+      [ $? -eq 3 ] || stop "the restore broke off. Nobody can sign in until one succeeds."
+      up
+      stop "nothing was restored, and it runs as it did."
+    }
     # And it may be of an older version.
     up
     ;;

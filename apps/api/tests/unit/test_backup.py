@@ -1,4 +1,4 @@
-"""The scripts that back up, with everything they ask replaced by what a test says.
+"""The scripts that back up and restore, with everything they ask replaced by what a test says.
 
 They are what an upgrade relies on, and `make server-test` runs them for real."""
 
@@ -21,6 +21,7 @@ from plimsoll_api import storage
 
 ROOT = Path(__file__).parents[4]
 STREAM = ROOT / "scripts/stream-objects.py"
+RESTORE = ROOT / "scripts/restore-objects.py"
 
 
 class Store:
@@ -28,6 +29,7 @@ class Store:
         self.files = files
         self.cleared: set[str] = set()
         self.broken: set[str] = set()
+        self.uploaded: list[str] = []
 
     def list_prefix(self, prefix: str) -> list[dict[str, Any]]:
         when = datetime(2026, 12, 31, tzinfo=UTC)
@@ -43,6 +45,10 @@ class Store:
         if key in self.cleared | self.broken:
             raise OSError("no such file")
         target.write_bytes(self.files[key])
+
+    def upload_file(self, source: Path, key: str) -> None:
+        self.files[key] = source.read_bytes()
+        self.uploaded.append(key)
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, store: Store, *arguments: str) -> bytes:
@@ -83,6 +89,50 @@ def test_one_that_cannot_be_read_is_not_kept_quiet(monkeypatch: pytest.MonkeyPat
 def test_a_key_does_not_leave_the_directory(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
     with pytest.raises(SystemExit, match="leaves the directory"):
         _run(monkeypatch, Store({key: b"x"}))
+
+
+def _put(monkeypatch: pytest.MonkeyPatch, store: Store, given: bytes, *arguments: str) -> str:
+    said = io.StringIO()
+    monkeypatch.setattr(storage, "ensure_bucket", lambda: None)
+    monkeypatch.setattr(storage, "list_prefix", store.list_prefix)
+    monkeypatch.setattr(storage, "upload_file", store.upload_file)
+    monkeypatch.setattr(sys, "argv", ["-c", *arguments])
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(given), encoding="utf-8"))
+    monkeypatch.setattr(sys, "stdout", said)
+    runpy.run_path(str(RESTORE))
+    return said.getvalue().strip()
+
+
+def _tar(files: dict[str, bytes]) -> bytes:
+    into = io.BytesIO()
+    with tarfile.open(fileobj=into, mode="w") as making:
+        folder = tarfile.TarInfo("./runs")
+        folder.type = tarfile.DIRTYPE
+        making.addfile(folder)
+        for name, content in files.items():
+            entry = tarfile.TarInfo(name)
+            entry.size = len(content)
+            making.addfile(entry, io.BytesIO(content))
+    return into.getvalue()
+
+
+def test_every_file_goes_back_and_none_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file never changes, so what is there needs no room and no time."""
+    files = {"runs/1/a.jtl": b"x" * 3_000_000, "runs/1/empty": b"", "bundles/é.zip": b"zip"}
+    store = Store({"runs/1/a.jtl": files["runs/1/a.jtl"], "bundles/é.zip": b"cut"[:2]})
+    listed = "".join(f"{len(content)} ./{name}\n" for name, content in files.items()).encode()
+    assert _put(monkeypatch, store, listed, "missing") == "3"
+    given = _tar({f"./{name}": content for name, content in files.items()})
+    # As many as the backup has, which is what restore.sh compares.
+    assert _put(monkeypatch, store, given) == "3 object(s)"
+    assert store.files == files
+    assert sorted(store.uploaded) == ["bundles/é.zip", "runs/1/empty"]
+
+
+@pytest.mark.parametrize("name", ["../outside", "/etc/passwd"])
+def test_nothing_else_is_taken_from_an_archive(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    with pytest.raises(SystemExit, match="not a file of a backup"):
+        _put(monkeypatch, Store({}), _tar({name: b"x"}))
 
 
 # In place of `docker compose ...`, and saying what the test tells it.
@@ -142,6 +192,117 @@ def test_a_store_that_breaks_off_is_a_failure(tmp_path: Path) -> None:
     done, into = _backup(tmp_path, STREAM_FAILS="yes")
     assert done.returncode != 0
     assert not (into / "MANIFEST").exists()
+
+
+# The same for a restore. What changes something is written down.
+RESTORING = """#!/usr/bin/env bash
+case "$*" in
+  *test_runs*) echo "$RUNS" ;;
+  *postgres*df*) printf 'Filesystem 1K Used Available\\n/dev/a 99999999 1 %s 1%% /\\n' "$FREE" ;;
+  *objectstore*df*)
+    [ -n "$STORE" ] || exit 1
+    printf 'Filesystem 1K Used Available\\n%s 99999999 1 %s 1%% /\\n' "$STORE" "$STORE_FREE" ;;
+  *pg_database_size*) echo "$HELD" ;;
+  *" missing") cat >/dev/null; [ -n "$MISSING" ] || exit 1; echo "$MISSING" ;;
+  *python*) cat >/dev/null; echo files >> "$LOG"; echo '1 object(s)' ;;
+  *DROP*) echo dropped >> "$LOG" ;;
+  *) cat >/dev/null ;;
+esac
+"""
+MB = 1024
+
+
+def _restore(tmp_path: Path, **said: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Of a database of 100 MB and files of 50 MB, which a test makes smaller or larger."""
+    compose, log, source = tmp_path / "compose", tmp_path / "log", tmp_path / "backup"
+    compose.write_text(RESTORING)
+    compose.chmod(0o700)
+    log.touch()
+    (source / "objects/runs/1").mkdir(parents=True)
+    with (source / "objects/runs/1/a.jtl").open("wb") as large:
+        large.truncate(50 * 2**20)
+    (source / "plimsoll.dump").write_bytes(b"x" * 2**20)
+    (source / "MANIFEST").write_text(said.pop("MANIFEST", f"database_bytes={100 * 2**20}\n"))
+    asked = {
+        "RUNS": "0",
+        "FREE": str(300 * MB),
+        "HELD": "0",
+        "STORE": "/dev/a",
+        "STORE_FREE": str(300 * MB),
+        "MISSING": str(50 * 2**20),
+    } | said
+    bash = shutil.which("bash")
+    assert bash is not None
+    done = subprocess.run(  # noqa: S603
+        [bash, str(ROOT / "scripts/restore.sh"), str(source)],
+        env={"PATH": os.environ["PATH"], "COMPOSE": str(compose), "LOG": str(log)} | asked,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done, log.read_text().split()
+
+
+@pytest.mark.parametrize(
+    ("said", "goes"),
+    [
+        ({}, True),
+        # The database, as much again for its journal, and the files, on one disk.
+        ({"FREE": str(251 * MB)}, True),
+        ({"FREE": str(249 * MB)}, False),
+        # What is there and goes makes room, and a file that is there needs none.
+        ({"FREE": str(160 * MB), "HELD": str(100 * 2**20)}, True),
+        ({"FREE": str(210 * MB), "MISSING": "0"}, True),
+        # The application does not say, so all are counted.
+        ({"FREE": str(210 * MB), "MISSING": ""}, False),
+        # Two disks, each for itself.
+        ({"FREE": str(210 * MB), "STORE": "/dev/b", "STORE_FREE": str(60 * MB)}, True),
+        ({"FREE": str(210 * MB), "STORE": "/dev/b", "STORE_FREE": str(40 * MB)}, False),
+        # A store in a cloud.
+        ({"FREE": str(210 * MB), "STORE": ""}, True),
+        # An older backup does not say how large its database was. This one's dump has 1 MB.
+        ({"FREE": str(60 * MB), "MANIFEST": "roles=roles.sql\n"}, True),
+        ({"FREE": str(55 * MB), "MANIFEST": "roles=roles.sql\n"}, False),
+        ({"FREE": "0", "SKIP_ROOM": "1"}, True),
+        ({"RUNS": "4"}, False),
+    ],
+)
+def test_a_restore_looks_before_it_changes_anything(
+    tmp_path: Path, said: dict[str, str], goes: bool
+) -> None:
+    """The database was replaced by then, and the disk full."""
+    done, changed = _restore(tmp_path, **said)
+    assert changed == (["dropped", "files"] if goes else []), done.stderr
+    assert done.returncode == (0 if goes else 3), done.stderr
+
+
+@pytest.mark.parametrize(("ended", "starts"), [(0, True), (3, True), (1, False)])
+def test_a_server_starts_again_unless_a_restore_broke_off(
+    tmp_path: Path, ended: int, starts: bool
+) -> None:
+    tree = tmp_path / "tree"
+    shutil.copytree(ROOT / "infrastructure/single-server", tree / "infrastructure/single-server")
+    (tree / "scripts").mkdir()
+    (tree / "scripts/restore.sh").write_text(f"#!/usr/bin/env bash\nexit {ended}\n")
+    (tree / "scripts/restore.sh").chmod(0o700)
+    script = tree / "infrastructure/single-server/server.sh"
+    # Docker is not here. What asks for it says so instead.
+    replaced = 'case "${1:-}" in\n'
+    stand_ins = 'compose() { echo "$*"; }\nup() { echo started; }\n'
+    script.write_text(script.read_text().replace(replaced, stand_ins + replaced, 1))
+    kept = tmp_path / "server"
+    (kept / "backup").mkdir(parents=True)
+    (kept / "settings.env").write_text("PLIMSOLL_SERVER_VERSION=0.0.1\n")
+    done = subprocess.run(  # noqa: S603
+        [str(script), "restore", str(kept / "backup")],
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "PLIMSOLL_SERVER_DIR": str(kept)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "stop proxy worker" in done.stdout, done.stderr
+    assert ("started" in done.stdout) is starts, done.stdout + done.stderr
+    assert (done.returncode == 0) is (ended == 0)
 
 
 @pytest.mark.parametrize("room", [True, False])

@@ -63,6 +63,7 @@ roles=roles.sql
 database=plimsoll.dump
 objects=objects/
 bucket=$BUCKET
+database_bytes=$database
 note=Redis is deliberately absent; the reconciler rebuilds from the database.
 MANIFEST
 
