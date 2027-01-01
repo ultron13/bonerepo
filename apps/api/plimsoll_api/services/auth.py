@@ -23,6 +23,9 @@ from plimsoll_contracts.errors import ErrorCode
 # does not exist costs the same as a genuine mismatch, so response time does
 # not reveal which addresses are registered.
 _DUMMY_HASH = hash_password(secrets.token_urlsafe(32))
+# Held against a password each time, whatever there is. An address in two organisations took
+# twice as long as others, and that told a stranger so.
+CHECKS = 2
 
 
 class AuthenticationFailed(Exception):
@@ -84,9 +87,9 @@ async def _account(
     tried = [row for row in accounts if str(row.id) not in closed]
     if not tried and (accounts or NOBODY in closed):
         raise Throttled
-    if not accounts:
-        await verify_password_async(_DUMMY_HASH, password)
     theirs = [row for row in tried if await verify_password_async(row.password_hash, password)]
+    for _ in range(CHECKS - len(tried)):
+        await verify_password_async(_DUMMY_HASH, password)
     if not theirs:
         raise AuthenticationFailed(
             [row.id for row in tried], some_closed=len(tried) < len(accounts)
