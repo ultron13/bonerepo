@@ -264,6 +264,11 @@ FULL = (
     "high rate has large results. Share it among more generators, take listeners that save "
     "to files out of the plan, or ask an operator for a higher PLIMSOLL_GENERATOR_DISK_LIMIT."
 )
+NO_ROOM = (
+    "Stopped: the disk of the machine that this generator runs on is nearly full, and results "
+    "that do not fit are lost without a word. Make room there. Old images, other containers and "
+    "backups are what usually takes it."
+)
 CROWDED = (
     "Stopped: more users were under way at once than the test allows. They arrive faster than "
     "the target finishes with them. Either it is too slow for this rate, or the test needs a "
@@ -427,6 +432,8 @@ async def run_agent() -> int:
             return await _conclude(link, AgentState.FAILED, CROWDED)
         if outcome is Outcome.FULL:
             return await _conclude(link, AgentState.FAILED, FULL)
+        if outcome is Outcome.NO_ROOM:
+            return await _conclude(link, AgentState.FAILED, NO_ROOM)
         if outcome not in (Outcome.COMPLETED, Outcome.UNANSWERED):
             return await _conclude(
                 link, AgentState.FAILED, "JMeter exited with an error; see jmeter.log."

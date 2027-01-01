@@ -5,6 +5,15 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Fixed
+
+- **A run could pass on part of its results when the disk of a generator's machine was full.** JMeter
+  says nothing when a result does not fit, and goes on. What it could write was judged as if it
+  were all. A generator stops now while there are still 64 MB, and the run fails and says why. It
+  takes the generator image of this version.
+
 ## 0.1.18 (2027-01-01)
 
 **Recommended.** Mostly for installations in a cloud, and for those where somebody can be in
