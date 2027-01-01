@@ -194,7 +194,7 @@ for VISIBILITY in public private; do
     rm -rf "/srv/git/$VISIBILITY"
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
-    git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
+    git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing module aaa/main v1 \
         data/partitioned data/unique data/sharded arrivals asserting careless paused \
         parent hanging nested
     # Read-only: nothing in Plimsoll pushes to a script repository.
