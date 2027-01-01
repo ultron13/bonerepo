@@ -196,16 +196,21 @@ class KubernetesRuntime:
             },
         }
         try:
-            await api.create_namespaced_network_policy(self._namespace, body)
+            try:
+                await api.create_namespaced_network_policy(self._namespace, body)
+            except ApiException as exc:
+                if exc.status != 409:
+                    raise
+                await api.replace_namespaced_network_policy(
+                    policy_name(run_id), self._namespace, body
+                )
         except ApiException as exc:
-            if exc.status == 403:
-                raise LimitsNotApplied(
-                    "The worker may not create network policies. Upgrade the chart with the "
-                    "images: its Role has to allow it."
-                ) from exc
-            if exc.status != 409:
+            if exc.status != 403:
                 raise
-            await api.replace_namespaced_network_policy(policy_name(run_id), self._namespace, body)
+            raise LimitsNotApplied(
+                "The worker may not create or change network policies. Upgrade the chart with "
+                "the images: its Role has to allow both."
+            ) from exc
         self._applied[run_id] = blocks
 
     def _nowhere(self, egress: Egress) -> str:

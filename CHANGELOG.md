@@ -12,6 +12,9 @@ version may change an interface.
 - **A run whose Docker or cluster did not answer never ended.** It stayed where it was, without a
   reason, and counted against the limits until somebody cancelled it. It fails now and says where
   to look. The same held for a pool for Kubernetes on an installation that has only Docker.
+- **A run whose network limits were refused stayed `STARTING` for good.** With every generator
+  ready there was no limit on how long. It fails after five minutes now and says that it sent
+  nothing, or at once when the worker may not change network policies.
 
 ## 0.1.16 (2027-01-01)
 

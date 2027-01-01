@@ -624,6 +624,8 @@ rules. Do not remove one: the rules stay, and stop following a target that moves
   fails after ten minutes and says so. One that was under way still gets its verdict. Its
   generators are told to end through the API; the worker tries to remove them for an hour. The
   same happens with a pool for Kubernetes on an installation that has only Docker.
+- **The limits on where a run may connect are refused.** The run is not started. It fails after
+  five minutes, and the worker's log has the answer that it got.
 
 ## Schedules
 

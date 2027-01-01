@@ -85,6 +85,7 @@ from plimsoll_worker.maintenance import (
 from plimsoll_worker.metrics import MergedWindow, claim_runs, merge_batch, unseen, windows_in, write
 from plimsoll_worker.notifications import notify_due
 from plimsoll_worker.reconciler import (
+    STARTING_LIMIT,
     Decision,
     GeneratorRow,
     RunView,
@@ -92,6 +93,7 @@ from plimsoll_worker.reconciler import (
     failure_reason,
     is_silent,
     lost_fraction,
+    stuck_for,
 )
 from plimsoll_worker.runtime.base import (
     Egress,
@@ -306,6 +308,13 @@ class Orchestrator:
                 await self._limit_egress(run, org_id, generators)
             except LimitsNotApplied as exc:
                 return await self._fail(run, org_id, str(exc))
+            except Exception:
+                # Tried once more when the time is up, and not failed before that: a
+                # worker that was away for long finds its run ready, and can start it.
+                if not stuck_for(view, STARTING_LIMIT):
+                    raise
+                logger.exception("the limits of run %s were never put in place", run.id)
+                return await self._fail(run, org_id, NO_LIMITS)
             await self._command(run.id, org_id, RunStatus.RUNNING, Command.START)
         elif decision is Decision.MARK_LOST:
             await self._mark_lost(run.id, org_id, view)
@@ -975,6 +984,10 @@ class Orchestrator:
         return gone
 
 
+NO_LIMITS = (
+    "The limits on where this run may connect could not be put in place, so it was not started "
+    "and sent nothing. The worker's log says what Docker or the cluster answered."
+)
 OUT_OF_REACH = (
     "The worker could not reach what its generator pool runs on. Check that Docker or the "
     "cluster answers, and that the pool names the one this installation has."

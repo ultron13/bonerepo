@@ -324,3 +324,23 @@ async def test_a_run_with_nowhere_to_go_is_not_started(monkeypatch: pytest.Monke
     )
     with pytest.raises(LimitsNotApplied, match=r"shop.svc is at 10.96.0.9.*generators.egress"):
         await runtime.limit_egress(RUN, [], Egress(hosts=["shop.svc"], networks=[], control=[]))
+
+
+@pytest.mark.parametrize("refused", ["create", "replace"])
+async def test_a_role_that_allows_too_little_is_said_at_once(
+    monkeypatch: pytest.MonkeyPatch, refused: str
+) -> None:
+    policies = FakePolicies()
+
+    async def no(*_: Any) -> None:
+        raise ApiException(status=403)
+
+    monkeypatch.setattr(policies, f"{refused}_namespaced_network_policy", no)
+    policies.kept[kubernetes.policy_name(RUN)] = {}
+    runtime = KubernetesRuntime(
+        namespace="g", api=FakeApi(), policies=policies, permitted=ANYWHERE_PUBLIC
+    )
+    with pytest.raises(LimitsNotApplied, match="Upgrade the chart"):
+        await runtime.limit_egress(
+            RUN, [], Egress(hosts=[], networks=["203.0.113.7/32"], control=[])
+        )
