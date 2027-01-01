@@ -5,6 +5,14 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Fixed
+
+- **A worker could still make a generator after it had let go of its run.** Docker was asked and
+  nobody waited for the answer. The next worker met the name, and failed the run with "The
+  generators could not be created." The first waits now, and the second goes on with what it finds.
+
 ## 0.1.17 (2027-01-01)
 
 **Upgrade.** A run could stay unfinished for good when what it needed did not answer, and a

@@ -19,11 +19,13 @@ import socket
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, cast
 
 import docker
-from docker.errors import DockerException, ImageNotFound, NotFound
+from docker.errors import APIError, DockerException, ImageNotFound, NotFound
 from docker.types import LogConfig
 
 from plimsoll_api.config import get_settings
@@ -56,16 +58,43 @@ GUARD_SECONDS = 60
 DISK_LABEL = "plimsoll.disk"
 
 
+def _name(spec: GeneratorSpec) -> str:
+    return f"plimsoll-gen-{spec.run_id}-{spec.ordinal}"
+
+
+async def _to_its_end[T](call: Callable[[], T]) -> T:
+    """In a thread, which nobody can stop. Whoever is told to stop waits for it: a worker
+    that has let go of a run must not go on making its generators."""
+    under_way = asyncio.ensure_future(asyncio.to_thread(call))
+    try:
+        return await asyncio.shield(under_way)
+    except asyncio.CancelledError:
+        if not under_way.done():
+            await asyncio.wait({under_way})
+        raise
+
+
 class DockerRuntime:
     def __init__(self) -> None:
         self._client = docker.from_env()
         self._guarded: set[uuid.UUID] = set()
 
     def _create(self, spec: GeneratorSpec) -> str:
+        try:
+            return self._begin(spec)
+        except DockerException as exc:
+            # Made and not started, it would hold the name, and look like one that runs.
+            # When the name was taken it is somebody else's, and stays.
+            if not (isinstance(exc, APIError) and exc.status_code == 409):
+                with contextlib.suppress(DockerException):
+                    self._client.containers.get(_name(spec)).remove(force=True)
+            raise
+
+    def _begin(self, spec: GeneratorSpec) -> str:
         container = self._client.containers.run(
             spec.image,
             detach=True,
-            name=f"plimsoll-gen-{spec.run_id}-{spec.ordinal}",
+            name=_name(spec),
             network=spec.network,
             environment=spec.environment,
             # The run and the ordinal both, so a container can be traced back
@@ -111,7 +140,7 @@ class DockerRuntime:
         handles: list[GeneratorHandle] = []
         try:
             for spec in specs:
-                reference = await asyncio.to_thread(self._create, spec)
+                reference = await _to_its_end(partial(self._create, spec))
                 handles.append(GeneratorHandle(ordinal=spec.ordinal, external_ref=reference))
         except Exception:
             await self.teardown(handles)

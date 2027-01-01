@@ -476,6 +476,10 @@ class Orchestrator:
         try:
             handles = await (await self._runtime_for(run, org_id)).provision(specs)
         except Exception:
+            # What is there now was made by a worker that had this run before, and whose
+            # call took longer than its hold. It is taken over, and the next tick goes on.
+            if await self._made_meanwhile(run, org_id, view) - adopted:
+                raise
             # provision is all-or-nothing, so there is nothing to reap here --
             # only a run to fail, loudly rather than by stalling in ALLOCATING.
             await self._fail(run, org_id, "The generators could not be created.")
@@ -487,6 +491,14 @@ class Orchestrator:
             await repo.transition(
                 session, run.id, expected=[RunStatus.ALLOCATING], to=RunStatus.STARTING
             )
+
+    async def _made_meanwhile(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> set[int]:
+        try:
+            return await self._adopt_orphans(run, org_id, view)
+        except Exception:
+            # Nobody can say, and the run ends with the reason that there was.
+            logger.exception("could not look at what run %s has", run.id)
+            return set()
 
     async def _adopt_orphans(self, run: sa.Row[Any], org_id: uuid.UUID, view: RunView) -> set[int]:
         """Record containers this run already has that no row describes.
