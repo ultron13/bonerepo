@@ -1,6 +1,6 @@
 [project]
 name = "plimsoll-contracts"
-version = "0.1.17"
+version = "0.1.18"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.7",
