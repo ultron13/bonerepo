@@ -5,7 +5,22 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.17 (2027-01-01)
+
+**Upgrade.** A run could stay unfinished for good when what it needed did not answer, and a
+disabled part of a plan could run without having been checked. The database does not change.
+
+### Before you upgrade
+
+- **A plan with a Module Controller may be refused that ran before.** What such a controller runs
+  is checked now although it is disabled. Validate those tests first, and permit what the part
+  needs.
+- **Cancel runs that are stuck**, if you no longer want them. One that waits for its network
+  limits is tried once more: it starts if they can be put in place now, and fails if not.
+- **After a worker is killed and started again**, its runs wait for up to 30 seconds. Before, they
+  went on at once. Generators are not affected.
+- Use the generator image of this version. An older one goes on working, without the fix for very
+  long error texts. The check before a run covers disabled parts either way.
 
 ### Fixed
 
@@ -23,7 +38,6 @@ version may change an interface.
   of more than 128 KiB was too much to read. The load went on uncounted, a test that was to stop
   on errors did not, and the run failed at its end. Such a text is read now. Should results not be
   readable for another reason, the load stops at once. This needs the new generator image.
-
 - **One organisation's slow Git server held up everybody's checks and starts.** Four operations at
   a time were shared by all. There are eight now: one organisation alone still gets four, and
   there is room for the next. Waiting ends after four minutes and says why.
