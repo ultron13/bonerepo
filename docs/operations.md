@@ -620,6 +620,10 @@ rules. Do not remove one: the rules stay, and stop following a target that moves
   acknowledged. Repeats are recognised and counted once.
 - **The control plane is away for more than a minute.** Generators stop their own
   load, because nobody could tell them to.
+- **Docker or the cluster does not answer the worker.** A run that cannot get its generators
+  fails after ten minutes and says so. One that was under way still gets its verdict. Its
+  generators are told to end through the API; the worker tries to remove them for an hour. The
+  same happens with a pool for Kubernetes on an installation that has only Docker.
 
 ## Schedules
 

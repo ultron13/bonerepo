@@ -5,6 +5,14 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Unreleased
+
+### Fixed
+
+- **A run whose Docker or cluster did not answer never ended.** It stayed where it was, without a
+  reason, and counted against the limits until somebody cancelled it. It fails now and says where
+  to look. The same held for a pool for Kubernetes on an installation that has only Docker.
+
 ## 0.1.16 (2027-01-01)
 
 **Upgrade.** A test could pass that had not had its load, or on its last few requests. And if
