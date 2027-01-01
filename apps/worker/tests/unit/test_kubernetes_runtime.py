@@ -27,6 +27,24 @@ class FakePolicies:
         self.kept: dict[str, dict[str, Any]] = {}
         self.writes = 0
 
+    async def read_namespaced_network_policy(self, name: str, _: str) -> Any:
+        if name not in self.kept:
+            raise ApiException(status=404)
+        return SimpleNamespace(
+            metadata=SimpleNamespace(resource_version=str(self.writes)),
+            spec=SimpleNamespace(
+                egress=[
+                    SimpleNamespace(
+                        to=[
+                            SimpleNamespace(ip_block=SimpleNamespace(cidr=item["ipBlock"]["cidr"]))
+                            for item in rule["to"]
+                        ]
+                    )
+                    for rule in self.kept[name].get("spec", {}).get("egress", [])
+                ]
+            ),
+        )
+
     async def create_namespaced_network_policy(self, _: str, body: dict[str, Any]) -> None:
         if body["metadata"]["name"] in self.kept:
             raise ApiException(status=409)
@@ -36,6 +54,8 @@ class FakePolicies:
     async def replace_namespaced_network_policy(
         self, name: str, _: str, body: dict[str, Any]
     ) -> None:
+        if body["metadata"]["resourceVersion"] != str(self.writes):
+            raise ApiException(status=409)
         self.writes += 1
         self.kept[name] = body
 
@@ -319,6 +339,55 @@ async def test_each_run_has_limits_of_its_own_that_follow_its_target(
     assert list(policies.kept) == [kubernetes.policy_name(other)]
 
 
+async def test_two_workers_keep_what_either_let_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    """They look after a run in turn. Each knew only what it had seen, and wrote the whole
+    policy: an address that the generators still used was closed again."""
+    where = {"203.0.113.1"}
+    monkeypatch.setattr(kubernetes, "look_up_all", lambda _: set(where))
+    policies = FakePolicies()
+    one, other = (
+        KubernetesRuntime(
+            namespace="g", api=FakeApi(), policies=policies, permitted=ANYWHERE_PUBLIC
+        )
+        for _ in range(2)
+    )
+    shop = Egress(hosts=["shop.test"], networks=["192.0.2.0/24", "203.0.113.1/32"], control=[])
+    everything = ["203.0.113.1/32"]
+    for last, worker in ((2, one), (2, other), (3, other), (4, one)):
+        where.clear()
+        where.add(f"203.0.113.{last}")
+        await worker.limit_egress(RUN, [], shop)
+        everything = sorted({*everything, f"203.0.113.{last}/32"})
+        assert set(everything) <= set(_places(policies, RUN))
+    writes = policies.writes
+    await one.limit_egress(RUN, [], shop)
+    assert policies.writes == writes
+
+
+async def test_a_policy_that_another_worker_changes_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(kubernetes, "look_up_all", lambda _: {"203.0.113.2"})
+    policies, read = FakePolicies(), FakePolicies.read_namespaced_network_policy
+    runtime = KubernetesRuntime(
+        namespace="g", api=FakeApi(), policies=policies, permitted=ANYWHERE_PUBLIC
+    )
+    shop = Egress(hosts=["shop.test"], networks=[], control=[])
+    name = kubernetes.policy_name(RUN)
+    policies.kept[name] = runtime._policy(RUN, [{"cidr": "203.0.113.1/32"}])
+
+    async def and_then_it_changes(name: str, namespace: str) -> Any:
+        found = await read(policies, name, namespace)
+        if not policies.writes:
+            policies.writes += 1
+            policies.kept[name] = runtime._policy(RUN, [{"cidr": "203.0.113.9/32"}])
+        return found
+
+    monkeypatch.setattr(policies, "read_namespaced_network_policy", and_then_it_changes)
+    await runtime.limit_egress(RUN, [], shop)
+    assert {"203.0.113.2/32", "203.0.113.9/32"} <= set(_places(policies, RUN))
+
+
 async def test_a_run_with_nowhere_to_go_is_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(kubernetes, "look_up_all", lambda hosts: {"10.96.0.9"})
     monkeypatch.setattr(kubernetes, "look_up", lambda host: {"10.96.0.9"})
@@ -329,7 +398,7 @@ async def test_a_run_with_nowhere_to_go_is_not_started(monkeypatch: pytest.Monke
         await runtime.limit_egress(RUN, [], Egress(hosts=["shop.svc"], networks=[], control=[]))
 
 
-@pytest.mark.parametrize("refused", ["create", "replace"])
+@pytest.mark.parametrize("refused", ["create", "read", "replace"])
 async def test_a_role_that_allows_too_little_is_said_at_once(
     monkeypatch: pytest.MonkeyPatch, refused: str
 ) -> None:

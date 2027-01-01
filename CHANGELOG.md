@@ -5,6 +5,15 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Fixed
+
+- **With two workers, an address that a run had been let through to could be closed again.** When a
+  target's name moved to other addresses during a run, each worker wrote the network limits from
+  what it had seen itself. The chart has two workers unless told otherwise. They add to what is
+  there now. On Docker, a worker that takes a run over leaves its network guard alone.
+
 ## 0.1.18 (2027-01-01)
 
 **Recommended.** Mostly for installations in a cloud, and for those where somebody can be in
