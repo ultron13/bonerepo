@@ -30,6 +30,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 | Worker killed mid-run | Redis lease lapses; another worker picks the run up; it completes |
 | Redis does not answer a renewal | It is asked again. The work stops when the lease lapses or another worker has it, so a run never has two (`_with_lease`) |
 | Redis or the database gone for a moment | The loop begins again and the work that was under way goes on, once: `_Held` outlives the loop, and the lease is held by the process and not by the machine |
+| A worker lets go of a run while it makes its generators | It waits for the call that is under way, since nobody can stop a thread. Whoever has the run next takes over what was made meanwhile, and fails only for its own reasons |
 | API restarted | The agent's `Link` reconnects and resends unacknowledged frames; `seq` and `metric_receipts` stop double counting |
 | Control plane gone longer than `CONTROL_LOST_SECONDS` | The agent stops its own load: nobody can tell it to |
 | The target fails most requests, for long enough | The worker stops the load, keeps the results, and the verdict is FAIL (`safety.py`) |

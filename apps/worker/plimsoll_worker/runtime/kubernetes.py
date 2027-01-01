@@ -344,7 +344,8 @@ class KubernetesRuntime:
         found = []
         for pod in listing.items:
             ordinal = (pod.metadata.labels or {}).get(ORDINAL_LABEL)
-            if ordinal is None:
+            # One that is being deleted is on its way out, and is nobody's generator.
+            if ordinal is None or getattr(pod.metadata, "deletion_timestamp", None):
                 continue
             found.append(GeneratorHandle(ordinal=int(ordinal), external_ref=pod.metadata.name))
         return sorted(found, key=lambda handle: handle.ordinal)
