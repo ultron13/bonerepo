@@ -5,6 +5,19 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Before you upgrade
+
+- **`scripts/restore.sh` refuses a backup without a `MANIFEST`**, or one whose dump cannot be read to
+  its end, and ends with 3. `SKIP_WHOLE=1` restores what there is.
+
+### Fixed
+
+- **Restoring half a backup deleted the database that worked.** One that was interrupted, or a copy
+  that broke off, was found out after that. It is looked at first now. A backup says how large
+  its dump is and how many files it has, so that missing files are noticed too.
+
 ## 0.1.18 (2027-01-01)
 
 **Recommended.** Mostly for installations in a cloud, and for those where somebody can be in

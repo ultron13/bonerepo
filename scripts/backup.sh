@@ -57,6 +57,8 @@ $COMPOSE exec -T postgres pg_dump -U postgres -d plimsoll -Fc > "$DESTINATION/pl
 # belongs: a copy in the container first took the same space twice more.
 $COMPOSE exec -T api python -c "$STREAM" </dev/null | tar -C "$DESTINATION/objects" -xf -
 
+# What a copy of this has to have as well. Written last, so what has one was finished.
+count="$(find "$DESTINATION/objects" -type f | wc -l | tr -d '[:space:]')"
 cat > "$DESTINATION/MANIFEST" <<MANIFEST
 taken_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 roles=roles.sql
@@ -64,6 +66,8 @@ database=plimsoll.dump
 objects=objects/
 bucket=$BUCKET
 database_bytes=$database
+dump_bytes=$(wc -c < "$DESTINATION/plimsoll.dump" | tr -d '[:space:]')
+files=$count
 note=Redis is deliberately absent; the reconciler rebuilds from the database.
 MANIFEST
 
