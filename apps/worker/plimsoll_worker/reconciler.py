@@ -97,7 +97,7 @@ def lost_fraction(view: RunView) -> float:
     return lost / planned
 
 
-def _stuck_for(view: RunView, limit: timedelta) -> bool:
+def stuck_for(view: RunView, limit: timedelta) -> bool:
     return view.since is not None and view.now - view.since > limit
 
 
@@ -125,7 +125,7 @@ def decide(view: RunView) -> Decision:
         return Decision.PROVISION
 
     if view.status == RunStatus.ALLOCATING:
-        if _stuck_for(view, ALLOCATING_LIMIT):
+        if stuck_for(view, ALLOCATING_LIMIT):
             return Decision.FAIL
         # A run that reached ALLOCATING and still has an ordinal without a
         # container was abandoned part-way through provisioning. Nothing else
@@ -167,7 +167,7 @@ def decide(view: RunView) -> Decision:
 
     # The load is over and what it measured is in; a generator that will not
     # leave does not get to keep the run open.
-    if view.status == RunStatus.STOPPING and _stuck_for(view, STOPPING_LIMIT):
+    if view.status == RunStatus.STOPPING and stuck_for(view, STOPPING_LIMIT):
         return Decision.FINISH
 
     # Ready or beyond. A generator that is already RUNNING got its start from
@@ -182,7 +182,7 @@ def decide(view: RunView) -> Decision:
 
     # Includes a generator that never said anything at all: it has no
     # heartbeat to go quiet, so silence alone would never catch it.
-    if view.status == RunStatus.STARTING and _stuck_for(view, STARTING_LIMIT):
+    if view.status == RunStatus.STARTING and stuck_for(view, STARTING_LIMIT):
         return Decision.FAIL
 
     return Decision.WAIT

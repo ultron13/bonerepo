@@ -60,6 +60,7 @@ Its own history shows a pattern. Search for more of the same:
 - **A test that passes for the wrong reason**, or skips on the very failure it was written for. For the tests guarding areas 1 to 4, break the code in your clone and confirm that the right test fails. Restore it afterwards.
 - **A refusal that only reached a log line**, such as a store rejecting a rule while everything looked healthy.
 - **"Verified" meaning only that a file was valid**, not that the behaviour worked.
+- **A step that has to work before the end can be written**, or before a deadline is looked at: removing what ran, asking a cluster, sending a message.
 - **Something that grows without a limit.**
 
 Items marked "closed" in `docs/enterprise-readiness.md` are worth attacking again.
