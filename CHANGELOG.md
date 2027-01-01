@@ -20,6 +20,14 @@ version may change an interface.
   Two workers on one machine could do the same to each other.
 - **A worker did nothing more when Redis came back empty**, until it was restarted.
 
+### Security
+
+- **A part of a plan could run without having been checked.** A Module Controller runs a part that
+  is disabled where it stands, and the checks left out whatever is disabled: its targets, its
+  scripts and its programs. They read it now. A plan may be refused that ran before: permit what
+  the part needs, or take the controller out. The network limits of a run held all the same,
+  except on a cluster that does not apply network policies.
+
 ## 0.1.16 (2027-01-01)
 
 **Upgrade.** A test could pass that had not had its load, or on its last few requests. And if

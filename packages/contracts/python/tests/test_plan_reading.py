@@ -88,6 +88,73 @@ def test_disabled_elements_and_what_is_under_them_do_not_run() -> None:
     assert _hosts(text) == ["demo-target"]
 
 
+def _module(*path: str) -> str:
+    names = "".join(f'<stringProp name="{n}">{part}</stringProp>' for n, part in enumerate(path))
+    return (
+        '<ModuleController testclass="ModuleController" testname="Module">'
+        f'<collectionProp name="ModuleController.node_path">{names}</collectionProp>'
+        "</ModuleController><hashTree/>"
+    )
+
+
+def _off(name: str, inside: str, kind: str = "GenericController", enabled: str = "false") -> str:
+    return (
+        f'<{kind} testclass="{kind}" testname="{name}" enabled="{enabled}"/>'
+        f"<hashTree>{inside}</hashTree>"
+    )
+
+
+SIGN_IN = ("Test Plan", "Plan", "Users", "Sign in")
+AWAY_FROM_HERE = http("victim.example")
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        _off("Sign in", AWAY_FROM_HERE),
+        _off("Old", _off("Sign in", AWAY_FROM_HERE)),
+        # On, in something that is off.
+        _off("Old", _off("Sign in", AWAY_FROM_HERE, enabled="true"), "ThreadGroup"),
+        # One that is itself a thread group, or a request.
+        _off("Sign in", AWAY_FROM_HERE, "ThreadGroup"),
+        http("victim.example", enabled="false").replace('"Request"', '"Sign in"'),
+    ],
+)
+def test_what_a_module_controller_runs_is_read_although_it_is_off(part: str) -> None:
+    """JMeter switches it on. It ran without its targets having been looked at."""
+    found = parse_plan(plan(http() + _module(*SIGN_IN), part))
+    assert "victim.example" in {target.host for target in found.targets}
+    assert found.workload_problems == []
+    assert found.thread_groups == ["Users"]
+
+
+def test_a_program_that_a_module_controller_would_start_is_refused() -> None:
+    part = _off("Sign in", _elements("SystemSampler"))
+    assert parse_plan(plan(http(), part)).refused == []
+    [refused] = parse_plan(plan(http() + _module(*SIGN_IN), part)).refused
+    assert refused.testclass == "SystemSampler"
+
+
+def test_what_no_module_controller_runs_stays_out_of_it() -> None:
+    part = _off("Old", AWAY_FROM_HERE) + _off(
+        "Sign in", http("login.example") + http("old.example", enabled="false")
+    )
+    assert _hosts(plan(http() + _module(*SIGN_IN), part)) == ["demo-target", "login.example"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["", '<collectionProp name="ModuleController.node_path"/>'],
+)
+def test_one_that_does_not_say_what_it_runs_may_run_anything(path: str) -> None:
+    module = (
+        '<ModuleController testclass="ModuleController" testname="Module">'
+        f"{path}</ModuleController><hashTree/>"
+    )
+    text = plan(http() + module, _off("Old", AWAY_FROM_HERE))
+    assert _hosts(text) == ["demo-target", "victim.example"]
+
+
 def test_every_set_of_defaults_is_checked() -> None:
     defaults = "".join(
         '<ConfigTestElement testclass="ConfigTestElement">'

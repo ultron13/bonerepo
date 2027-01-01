@@ -144,6 +144,44 @@ def _enabled(tree: Element) -> Iterator[Element]:
                 yield child
 
 
+def _pointed_at(root: Element) -> set[str] | None:
+    """The names of what the plan's Module Controllers run. None when one does not say it
+    in a way that can be read, and it may be anything then."""
+    names: set[str] = set()
+    for controller in root.iter():
+        if class_of(controller) != "ModuleController":
+            continue
+        paths = [prop for prop in controller if prop.get("name") == "ModuleController.node_path"]
+        if not paths or any(len(path) == 0 or len(path[-1]) for path in paths):
+            return None
+        names.update((path[-1].text or "").strip() for path in paths)
+    return names
+
+
+def _brought_in(root: Element) -> Iterator[Element]:
+    """What is off where it stands, and that a Module Controller runs all the same.
+
+    JMeter finds it by its name, whatever is off around it, and switches that one on. What
+    is off inside it stays off. Every element of that name is taken here, since which one
+    JMeter takes depends on the whole path.
+    """
+    names = _pointed_at(root)
+    if names is not None and not names:
+        return
+    given = {id(element) for element in _enabled(root)}
+    for tree in root.iter("hashTree"):
+        parts = list(tree)
+        for position, child in enumerate(parts):
+            if child.tag == "hashTree" or not (names is None or name_of(child) in names):
+                continue
+            below = parts[position + 1 : position + 2]
+            inside = _enabled(below[0]) if below and below[0].tag == "hashTree" else ()
+            for element in (child, *inside):
+                if id(element) not in given:
+                    given.add(id(element))
+                    yield element
+
+
 def _begins_a_url(text: str) -> bool:
     return "http://".startswith(text) or "https://".startswith(text)
 
@@ -250,7 +288,10 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     risky: set[RiskyElement] = set()
     refused: set[RiskyElement] = set()
 
-    elements = list(_enabled(root))
+    brought_in = list(_brought_in(root))
+    elsewhere = {id(element) for element in brought_in}
+    # Those first, so that of two defaults the one that is on is shown.
+    elements = brought_in + list(_enabled(root))
     # Which defaults apply to a sampler is a matter of scope. The port shown is
     # the last one's; the hosts are all checked, whichever apply.
     defaults: dict[str, str] = {}
@@ -264,7 +305,10 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
         for prop in DEFINING_PROPS & props.keys():
             names.update(part.strip() for part in re.split("[;,]", props[prop]) if part.strip())
 
-        if testclass.endswith("ThreadGroup"):
+        if testclass.endswith("ThreadGroup") and id(element) in elsewhere:
+            # What is in it runs, and it starts no users of its own.
+            pass
+        elif testclass.endswith("ThreadGroup"):
             thread_groups.add(name_of(element))
             if testclass not in {"SetupThreadGroup", "PostThreadGroup"}:
                 texts = " ".join(part.text or "" for part in element.iter())
