@@ -64,6 +64,28 @@ sed -i '/<\/ThreadGroup>/r /tmp/visitors.xml
 git commit --quiet -am "New users at a rate"
 git checkout --quiet main
 
+# The journey is off where it stands, and a Module Controller runs it all the same.
+git checkout --quiet -b module
+cat > /tmp/module.xml <<'XML'
+        <ModuleController guiclass="ModuleControllerGui" testclass="ModuleController" testname="The journey" enabled="true">
+          <collectionProp name="ModuleController.node_path">
+            <stringProp name="0">Test Plan</stringProp>
+            <stringProp name="1">Checkout</stringProp>
+            <stringProp name="2">Shoppers</stringProp>
+            <stringProp name="3">Checkout journey</stringProp>
+          </collectionProp>
+        </ModuleController>
+        <hashTree/>
+XML
+awk '
+    /<TransactionController / { sub(/enabled="true"/, "enabled=\"false\"") }
+    /<ConstantTimer / { while ((getline line < "/tmp/module.xml") > 0) print line }
+    { print }
+' perf/checkout.jmx > /tmp/checkout.jmx
+mv /tmp/checkout.jmx perf/checkout.jmx
+git commit --quiet -am "Run a journey that is off, from a Module Controller"
+git checkout --quiet main
+
 # An assertion that does not hold, on a request that carries what must not be shown.
 git checkout --quiet -b asserting
 cat > /tmp/assertion.xml <<'XML'
@@ -172,7 +194,7 @@ for VISIBILITY in public private; do
     rm -rf "/srv/git/$VISIBILITY"
     mkdir -p "/srv/git/$VISIBILITY"
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
-    git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing aaa/main v1 \
+    git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing module aaa/main v1 \
         data/partitioned data/unique data/sharded arrivals asserting careless paused \
         parent hanging nested
     # Read-only: nothing in Plimsoll pushes to a script repository.

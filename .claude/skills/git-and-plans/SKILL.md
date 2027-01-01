@@ -21,6 +21,7 @@ description: "Change how Plimsoll reads script repositories, resolves Git refs, 
 ## Plans
 
 - **JMeter goes by the tag; `testclass` is only a note.** Ask `class_of` in `plimsoll_contracts/tree.py`, never the attribute. `not_as_saved` there refuses what JMeter would load and never write, so nobody has to follow its loader. Loosen it only with a plan that JMeter itself saved, and run all `.jmx` files of JMeter's source through it: all 101 of 5.6.3 pass.
+- Disabled is not the same as does not run: a Module Controller switches on the element that it names, whatever is off around it (`_brought_in`). What is off inside that one stays off. The fixture's branch `module` is run by JMeter itself.
 - Handle: disabled elements and their children, variables from user-defined variables, CSV files and extractors, `${__P(name,default)}`, a full URL in the path field, HTTP defaults, and proxies.
 - `WORKLOAD_WIRED` fails a plan whose thread group ignores the workload, because it would run its own user count while the report claims the requested one.
 - A test with `arrivals` needs a plan that `takes_schedule`: an Open Model Thread Group that reads `${__P(schedule)}`. A test without them must not have one. Each mismatch would run, and send something else.
