@@ -198,11 +198,16 @@ async def transition(
     ended: bool = False,
     summary: dict[str, Any] | None = None,
 ) -> sa.Row[Any] | None:
-    """None means the run was not in `expected` -- someone else moved it."""
+    """None means the run was not in `expected` -- someone else moved it.
+
+    One that is asked to be what it is keeps the time at which it became that. A limit on a
+    status counts from there, and trying again must not put it off for ever.
+    """
     return (
         await session.execute(
             sa.text(
-                "UPDATE test_runs SET status = :to, status_changed_at = now()"  # noqa: S608
+                "UPDATE test_runs SET status = CAST(:to AS varchar), status_changed_at = "  # noqa: S608
+                "CASE WHEN status = CAST(:to AS varchar) THEN status_changed_at ELSE now() END"
                 + (", started_at = COALESCE(started_at, now())" if started else "")
                 + (", ended_at = now()" if ended else "")
                 + (

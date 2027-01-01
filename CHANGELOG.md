@@ -5,6 +5,14 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Fixed
+
+- **A run whose generators could not be made never ended.** 0.1.17 was to end it after ten minutes,
+  and did not: each new try began them again. It was seen with a pool for Kubernetes on an
+  installation that has only Docker.
+
 ## 0.1.18 (2027-01-01)
 
 **Recommended.** Mostly for installations in a cloud, and for those where somebody can be in
