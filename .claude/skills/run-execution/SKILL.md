@@ -12,7 +12,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 - **No virtual users in the API process.**
 - **Limits before load.** `limit_egress` returns before START is sent, or the run fails and says why. It is asked again on every tick, and adds addresses without taking any away.
 - **Generators never restart.** A lost one is lost capacity: the run fails or is marked degraded, never quietly topped up.
-- **Every run ends.** Each non-terminal state needs a deadline. Ask what happens if this message never arrives.
+- **Every run ends.** Each non-terminal state needs a deadline. Ask what happens if this message never arrives. Nothing that can fail for ever may stand before writing the end: `_reap` answers whether the generators are gone, and never raises for a runtime that is away.
 - **A generator's status only moves forwards.** It runs before the worker has recorded its container, and says READY once. A write that takes that back strands the run in STARTING.
 - **Status and verdict are written together.** A pipeline that polls must never see COMPLETED without a verdict.
 - **A verdict waits for its measurements.** A run is judged when what its generators say they measured is stored, or after `MISSING_LIMIT_SECONDS` as incomplete, which a pipeline reads as inconclusive.

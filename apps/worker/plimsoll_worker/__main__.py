@@ -162,6 +162,10 @@ LEASE_SECONDS = 30
 # How often to ask the database what is unfinished, rather than trust that
 # every run's message arrived.
 SWEEP_SECONDS = 60
+# Generators of a run that is over, and that could not be removed: how often to try again,
+# and when to leave it. They were told to end, and do so by themselves.
+REMOVE_AGAIN_SECONDS = 30
+REMOVE_FOR = timedelta(hours=1)
 # Judging is tried again on the next tick. After this many failures the run is
 # closed with a verdict that says so, instead of never closing.
 JUDGING_ATTEMPTS = 5
@@ -212,6 +216,8 @@ class Orchestrator:
         self._figures_after: dict[uuid.UUID, float] = {}
         # And the disks of its generators.
         self._disk_after: dict[uuid.UUID, float] = {}
+        # When the generators of a run that is over are next asked to go.
+        self._remove_after: dict[uuid.UUID, float] = {}
         # The API and the object store, as a generator knows them.
         self._control: list[tuple[str, int]] = []
 
@@ -291,8 +297,7 @@ class Orchestrator:
             # A run can be ended without the worker's help -- a cancel over
             # HTTP does exactly that. Whoever ends it, the containers are this
             # process's to remove, so the last tick reaps before letting go.
-            await self._reap(run, org_id)
-            return True
+            return await self._clear(run, org_id)
         if decision is Decision.PROVISION:
             await self._provision(run, org_id, view)
         elif decision is Decision.START:
@@ -300,8 +305,7 @@ class Orchestrator:
             try:
                 await self._limit_egress(run, org_id, generators)
             except LimitsNotApplied as exc:
-                await self._fail(run, org_id, str(exc))
-                return True
+                return await self._fail(run, org_id, str(exc))
             await self._command(run.id, org_id, RunStatus.RUNNING, Command.START)
         elif decision is Decision.MARK_LOST:
             await self._mark_lost(run.id, org_id, view)
@@ -319,8 +323,7 @@ class Orchestrator:
             return await self._complete(run, org_id, view)
         elif decision is Decision.FAIL:
             details = [row.detail for row in generators if row.detail]
-            await self._fail(run, org_id, failure_reason(view, details))
-            return True
+            return await self._fail(run, org_id, failure_reason(view, details))
         elif decision is Decision.FINISH:
             return await self._complete(run, org_id, view)
         elif decision is Decision.WAIT and run.status == RunStatus.RUNNING:
@@ -648,12 +651,15 @@ class Orchestrator:
         ok, detail = await self.runtime(runtime).check(image)
         return bool(ok), str(detail)
 
-    async def _reap(self, run: sa.Row[Any], org_id: uuid.UUID) -> list[GeneratorHandle]:
-        """Remove every container the run created.
+    async def _reap(self, run: sa.Row[Any], org_id: uuid.UUID) -> tuple[int, bool]:
+        """Remove every container the run created: how many, and whether they are gone.
 
         Idempotent, which is what lets it run on every terminal path without
         anyone having to work out whether it already ran: a container that is
         already gone is the outcome this wanted.
+
+        Never a reason not to end the run. Where they ran may be out of reach, or not
+        exist here at all, and only a run that has ended tells its generators to stop.
         """
         self._chart_after.pop(run.id, None)
         self._figures_after.pop(run.id, None)
@@ -665,8 +671,26 @@ class Orchestrator:
             for row in rows
             if row.external_ref
         ]
-        await (await self._runtime_for(run, org_id)).teardown(handles)
-        return handles
+        try:
+            await (await self._runtime_for(run, org_id)).teardown(handles)
+        except Exception:
+            logger.exception("the generators of run %s could not be removed", run.id)
+            return len(handles), False
+        return len(handles), True
+
+    async def _clear(self, run: sa.Row[Any], org_id: uuid.UUID) -> bool:
+        """Remove what a run that is over left. Returns whether to let go of it."""
+        now = asyncio.get_running_loop().time()
+        if now < self._remove_after.get(run.id, 0):
+            return False
+        _, gone = await self._reap(run, org_id)
+        if not gone and datetime.now(UTC) - run.status_changed_at < REMOVE_FOR:
+            self._remove_after[run.id] = now + REMOVE_AGAIN_SECONDS
+            return False
+        if not gone:
+            logger.error("run %s is over and its generators may still be there", run.id)
+        self._remove_after.pop(run.id, None)
+        return True
 
     async def _judge(
         self, run: sa.Row[Any], org_id: uuid.UUID, *, degraded: bool, missing_samples: int
@@ -821,14 +845,14 @@ class Orchestrator:
         Returns whether it is over: a verdict that could not be reached is
         tried again on the next tick, because everything it needs is stored.
         """
-        handles = await self._reap(run, org_id)
+        made, gone = await self._reap(run, org_id)
         missing = await self._still_missing(run, org_id)
         if missing is None:
             return False
         degraded = bool(run.degraded) or lost_fraction(view) > 0
         unanswered = less_load = False
         summary: dict[str, Any] = {
-            "generators": len(handles),
+            "generators": made,
             "outcome": str(RunStatus.COMPLETED),
         }
         # Counted before it is tried, and not in this process: one that is killed for its
@@ -916,7 +940,7 @@ class Orchestrator:
         if moved is None:
             # Cancelled in the meantime. That ending stands, and has already
             # been announced by whoever decided it.
-            return True
+            return gone
         ended = {
             "PASS": "passed",
             "WARNING": "warning",
@@ -925,10 +949,13 @@ class Orchestrator:
         if less_load or (outcome != "INCONCLUSIVE" and (degraded or missing > 0)):
             ended = "incomplete"
         RUNS_ENDED.labels(outcome=ended).inc()
-        return True
+        return gone
 
-    async def _fail(self, run: sa.Row[Any], org_id: uuid.UUID, reason: str) -> None:
-        handles = await self._reap(run, org_id)
+    async def _fail(self, run: sa.Row[Any], org_id: uuid.UUID, reason: str) -> bool:
+        """End the run and say why. Returns whether nothing of it is left to remove."""
+        made, gone = await self._reap(run, org_id)
+        if not gone:
+            reason = f"{reason} {OUT_OF_REACH}"
         async with session_for_org(org_id, EVERYTHING) as session:
             moved = await repo.conclude(
                 session,
@@ -936,7 +963,7 @@ class Orchestrator:
                 expected=LIVE_RUN_STATUSES,
                 to=RunStatus.FAILED,
                 summary={
-                    "generators": len(handles),
+                    "generators": made,
                     "outcome": str(RunStatus.FAILED),
                     "reason": reason,
                 },
@@ -945,8 +972,13 @@ class Orchestrator:
                 await announce_run(session, org_id=org_id, run_id=run.id, event=RUN_FAILED)
         if moved is not None:
             RUNS_ENDED.labels(outcome="could_not_run").inc()
+        return gone
 
 
+OUT_OF_REACH = (
+    "The worker could not reach what its generator pool runs on. Check that Docker or the "
+    "cluster answers, and that the pool names the one this installation has."
+)
 WROTE_TOO_MUCH = (
     "A generator wrote more to its disk than it may and was ended. Look for what in the plan "
     "saves files, or ask an operator for a higher PLIMSOLL_GENERATOR_DISK_LIMIT."

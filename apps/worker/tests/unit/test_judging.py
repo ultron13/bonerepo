@@ -77,7 +77,7 @@ async def test_five_attempts_and_no_more(
             return value
 
         monkeypatch.setattr(orchestrator, "_judge", judge)
-        monkeypatch.setattr(orchestrator, "_reap", lambda *_: answer([]))
+        monkeypatch.setattr(orchestrator, "_reap", lambda *_: answer((1, True)))
         monkeypatch.setattr(orchestrator, "_still_missing", lambda *_: answer(0))
         view: Any = SimpleNamespace(generators=[SimpleNamespace(assigned_users=1, status="DONE")])
         try:
