@@ -15,6 +15,10 @@ version may change an interface.
 - **A run whose network limits were refused stayed `STARTING` for good.** With every generator
   ready there was no limit on how long. It fails after five minutes now and says that it sent
   nothing, or at once when the worker may not change network policies.
+- **A moment without Redis or the database could fail a run that was being prepared.** The worker
+  began it a second time beside itself, and it ended with "The generators could not be created."
+  Two workers on one machine could do the same to each other.
+- **A worker did nothing more when Redis came back empty**, until it was restarted.
 
 ## 0.1.16 (2027-01-01)
 
