@@ -100,6 +100,11 @@ neighbours
 refused env CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443
 # Its certificate was lost with the rest.
 "$SERVER" compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$WORK/root.crt"
+# One that has no room for it says so, changes nothing, and lets people in again.
+cp -r "$WORK/backup" "$WORK/huge"
+sed -i 's/^database_bytes=.*/database_bytes=999999999999999/' "$WORK/huge/MANIFEST"
+refused "$SERVER" restore "$WORK/huge"
+[ "$("$SERVER" compose ps proxy --format '{{.State}}')" = running ]
 "$SERVER" restore "$WORK/backup"
 CA="$WORK/root.crt" uv run python infrastructure/single-server/journey.py look https://localhost:8443
 

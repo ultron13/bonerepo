@@ -13,6 +13,12 @@ version may change an interface.
   nobody waited for the answer. The next worker met the name, and failed the run with "The
   generators could not be created." The first waits now, and the second goes on with what it finds.
 
+- **A restore did not look whether there was room for it.** It had replaced the database by the
+  time the disk was full, and needed the size of all files once more than it had to. It looks
+  first now, and changes nothing when there is too little. Files that are there already are not
+  sent again. On one server, Plimsoll starts again when nothing was restored; before, it stayed
+  stopped.
+
 ### Security
 
 - **Some addresses at which a cloud answers its own machines were not blocked.** Those of Alibaba

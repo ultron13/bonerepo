@@ -45,6 +45,7 @@ Plimsoll must run on whichever cloud its owner uses that day. So: plain PostgreS
 
 - A script beside an installation runs against the version before, during an upgrade. Send in what it needs (`scripts/stream-objects.py`), and call nothing that is new in the image.
 - `make backup` saves roles, database and objects. `make restore-drill` proves they restore, with row-level security intact. The credential key is **not** in the backup, and stored secrets are unreadable without it.
+- Both ask for room before they write. `restore.sh` ends with 3 when it has changed nothing, and `server.sh` lets people in again only then. `scripts/stream-objects.py` and `scripts/restore-objects.py` are sent into the container, which can be of an older version.
 - Rotate the credential key with `scripts/rotate-credential-key.py`: add the old key to the retired list, re-encrypt, then remove it. Any other order loses data.
 
 ## During an incident
