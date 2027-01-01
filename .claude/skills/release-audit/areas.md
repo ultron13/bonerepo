@@ -61,6 +61,7 @@ Its own history shows a pattern. Search for more of the same:
 - **A refusal that only reached a log line**, such as a store rejecting a rule while everything looked healthy.
 - **"Verified" meaning only that a file was valid**, not that the behaviour worked.
 - **A step that has to work before the end can be written**, or before a deadline is looked at: removing what ran, asking a cluster, sending a message.
+- **Waiting for somebody else's server while holding what everybody shares**: a database connection, a place in a queue, a worker's slot.
 - **Something that grows without a limit.**
 
 Items marked "closed" in `docs/enterprise-readiness.md` are worth attacking again.

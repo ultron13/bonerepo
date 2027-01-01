@@ -24,6 +24,10 @@ version may change an interface.
   on errors did not, and the run failed at its end. Such a text is read now. Should results not be
   readable for another reason, the load stops at once. This needs the new generator image.
 
+- **One organisation's slow Git server held up everybody's checks and starts.** Four operations at
+  a time were shared by all. There are eight now: one organisation alone still gets four, and
+  there is room for the next. Waiting ends after four minutes and says why.
+
 ### Security
 
 - **A part of a plan could run without having been checked.** A Module Controller runs a part that
