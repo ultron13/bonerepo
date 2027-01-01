@@ -5,7 +5,22 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Unreleased
+## 0.1.16 (2027-01-01)
+
+**Upgrade.** A test could pass that had not had its load, or on its last few requests. And if
+several organisations share your installation, one could take it away from the others. The database
+does not change.
+
+### Before you upgrade
+
+- **A pipeline may stop passing, and be right to.** A test that was over early, lost its users, or
+  had nearly nothing after its ramp-up passed before. Now it fails, or is `INCONCLUSIVE` with exit
+  code 4, and says why.
+- **A plan that ends by itself needs a duration to match.** One of five minutes that is done after
+  two is inconclusive.
+- **Look again at a baseline** that such a run became.
+- Generators of a version before can stay. One of this version says itself how long its load
+  lasted; for an older one its last word stands for that, which comes a little later.
 
 ### Fixed
 
