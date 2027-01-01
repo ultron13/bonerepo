@@ -4,7 +4,7 @@ import pytest
 from jmeter_plans import http, plan, user_defined
 
 from plimsoll_contracts.jmx import parse_plan
-from plimsoll_contracts.targets import judge, matches_allowlist
+from plimsoll_contracts.targets import judge, matches_allowlist, never_in
 
 
 @pytest.mark.parametrize(
@@ -35,6 +35,14 @@ def test_a_host_must_be_a_host(host: str) -> None:
         ("0x7f.1", ["0x7f.1", ".1"]),
         ("[::1]", ["::1"]),
         ("app.localhost", [".localhost"]),
+        ("100.100.100.200", ["100.64.0.0/10", "100.100.100.200"]),
+        ("168.63.129.16", ["168.63.0.0/16"]),
+        ("192.0.0.192", ["192.0.0.0/24"]),
+        ("fd20:ce::254", ["fd20:ce::/32"]),
+        ("fd00:c1::a9fe:a9fe", ["fd00:c1::/32"]),
+        # 169.254.169.254 and 100.100.100.200, as seen from a network without IPv4.
+        ("64:ff9b::a9fe:a9fe", ["64:ff9b::/96"]),
+        ("64:ff9b::6464:64c8", ["64:ff9b::/96"]),
     ],
 )
 def test_inward_addresses_are_never_permitted(host: str, rules: list[str]) -> None:
@@ -46,6 +54,16 @@ def test_ordinary_rules_still_work() -> None:
     assert matches_allowlist("API.Example.com.", [".example.com"])
     assert matches_allowlist("10.1.2.3", ["10.0.0.0/8"])
     assert matches_allowlist("[2001:db8::1]", ["2001:db8::/32"])
+    # Beside one that is closed, and the rest of the world behind NAT64.
+    assert matches_allowlist("100.100.100.201", ["100.64.0.0/10"])
+    assert matches_allowlist("64:ff9b::203.0.113.7", ["64:ff9b::/96"])
+
+
+def test_a_network_says_what_stays_closed_in_it() -> None:
+    assert never_in("100.64.0.0/10") == ["100.100.100.200/32"]
+    assert never_in("10.0.0.0/8") == []
+    assert never_in("168.63.129.16/32") == ["168.63.129.16/32"]
+    assert "64:ff9b::a9fe:0/112" in never_in("64:ff9b::/96")
 
 
 def test_a_value_in_the_plan_beats_the_stored_one() -> None:

@@ -37,6 +37,14 @@ def test_everything_is_refused_but_what_is_listed() -> None:
     assert "2001:db8::7" in rules({"203.0.113.7", "2001:db8::7"}, [], set(), set(), version=6)
 
 
+def test_a_clouds_own_address_stays_closed_in_a_network_that_is_open() -> None:
+    table = rules(set(), ["100.64.0.0/10"], {"168.63.129.16"}, set(), version=4).splitlines()
+    closed = table.index("-A OUTPUT -d 100.100.100.200/32 -j REJECT")
+    assert closed < table.index("-A OUTPUT -d 100.64.0.0/10 -j ACCEPT")
+    # Azure's host is where its machines look names up, and that they still may.
+    assert "-A OUTPUT -d 168.63.129.16 -p udp --dport 53 -j ACCEPT" in table
+
+
 def test_a_name_pointed_at_the_machine_itself_is_nowhere(monkeypatch: pytest.MonkeyPatch) -> None:
     answers = [(0, 0, 0, "", (a, 0)) for a in ("127.0.0.1", "169.254.169.254", "203.0.113.7")]
     monkeypatch.setattr("socket.getaddrinfo", lambda *_: answers)

@@ -34,7 +34,19 @@ def test_matching_is_case_insensitive() -> None:
 
 
 @pytest.mark.parametrize(
-    "entry", ["127.0.0.1", "localhost", "169.254.169.254", "169.254.0.0/16", "::1", "0.0.0.0/0"]
+    "entry",
+    [
+        "127.0.0.1",
+        "localhost",
+        "169.254.169.254",
+        "169.254.0.0/16",
+        "::1",
+        "0.0.0.0/0",
+        "100.100.100.200",
+        "168.63.129.16/32",
+        "fd20:ce::254",
+        "64:ff9b::a9fe:a9fe/128",
+    ],
 )
 def test_a_dangerous_entry_is_refused(entry: str) -> None:
     with pytest.raises(PlimsollError):
@@ -49,3 +61,5 @@ def test_a_malformed_entry_is_refused(entry: str) -> None:
 
 def test_a_reasonable_allowlist_is_accepted() -> None:
     validate_entries(ALLOWLIST)
+    # Each has one address of a cloud in it, and is an ordinary network.
+    validate_entries(["100.64.0.0/10", "168.63.0.0/16", "64:ff9b::/96"])

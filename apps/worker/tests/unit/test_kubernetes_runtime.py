@@ -269,6 +269,9 @@ ANYWHERE_PUBLIC = [{"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8", "169.254.0.0/1
         ("2001:db8::1", []),
         # Wider than one of the holes, so the hole stays.
         ("169.0.0.0/8", [{"cidr": "169.0.0.0/8", "except": ["169.254.0.0/16"]}]),
+        # A hole that the operator did not think of.
+        ("100.64.0.0/10", [{"cidr": "100.64.0.0/10", "except": ["100.100.100.200/32"]}]),
+        ("168.63.129.16/32", []),
     ],
 )
 def test_a_run_gets_no_more_than_the_operator_lets_any(

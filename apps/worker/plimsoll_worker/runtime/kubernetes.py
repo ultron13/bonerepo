@@ -29,6 +29,7 @@ from typing import Any
 from kubernetes_asyncio import client, config
 from kubernetes_asyncio.client.exceptions import ApiException
 
+from plimsoll_contracts.targets import never_in
 from plimsoll_worker.addresses import look_up, look_up_all
 from plimsoll_worker.runtime.base import (
     Egress,
@@ -87,6 +88,9 @@ def within(network: str, permitted: list[dict[str, Any]]) -> list[dict[str, Any]
         # Two networks that overlap are one inside the other.
         inner = wanted if wanted.prefixlen >= allowed.prefixlen else allowed
         holes = [ipaddress.ip_network(hole, strict=False) for hole in entry.get("except") or []]
+        for closed in map(ipaddress.ip_network, never_in(str(inner))):
+            if not any(h.version == closed.version and h.supernet_of(closed) for h in holes):  # type: ignore[arg-type]
+                holes.append(closed)
         if any(hole.supernet_of(inner) for hole in holes if hole.version == inner.version):  # type: ignore[arg-type]
             continue
         block: dict[str, Any] = {"cidr": str(inner)}
