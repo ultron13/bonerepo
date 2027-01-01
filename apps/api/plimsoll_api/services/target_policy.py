@@ -25,9 +25,11 @@ from plimsoll_contracts.targets import (
     BLOCKED_NAMES,
     BLOCKED_NETWORKS,
     is_address,
+    is_blocked,
     is_cidr,
     is_plain_hostname,
     matches_allowlist,
+    never_in,
 )
 
 __all__ = ["current_policy", "matches_allowlist", "replace", "validate_entries"]
@@ -53,6 +55,12 @@ def validate_entries(entries: list[str]) -> None:
                 _refuse(entry, "it permits too much of the address space to be a policy.")
             if any(network.overlaps(blocked) for blocked in BLOCKED_NETWORKS):
                 _refuse(entry, "it overlaps loopback or link-local addresses.")
+            # A range that only has one in it is an ordinary network, and that one stays closed.
+            if any(
+                ipaddress.ip_network(closed).prefixlen <= network.prefixlen
+                for closed in never_in(candidate)
+            ):
+                _refuse(entry, "a cloud's own addresses are never reachable from a generator.")
             continue
 
         if "/" in candidate:
@@ -64,9 +72,8 @@ def validate_entries(entries: list[str]) -> None:
         if bare in BLOCKED_NAMES:
             _refuse(entry, "loopback and metadata hosts are never reachable from a generator.")
         if is_address(bare):
-            address = ipaddress.ip_address(bare)
-            if any(address in blocked for blocked in BLOCKED_NETWORKS):
-                _refuse(entry, "loopback and link-local addresses are never permitted.")
+            if is_blocked(bare):
+                _refuse(entry, "loopback, link-local and metadata addresses are never permitted.")
             continue
         if not is_plain_hostname(bare):
             _refuse(entry, "it is neither a hostname, a domain suffix, nor a CIDR.")

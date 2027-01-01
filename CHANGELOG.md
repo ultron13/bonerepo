@@ -13,6 +13,13 @@ version may change an interface.
   nobody waited for the answer. The next worker met the name, and failed the run with "The
   generators could not be created." The first waits now, and the second goes on with what it finds.
 
+### Security
+
+- **Some addresses at which a cloud answers its own machines were not blocked.** Those of Alibaba
+  Cloud, of Azure's host, of Google Cloud and Oracle Cloud over IPv6, and `169.254.169.254` through
+  NAT64. It took a permitted range or name that leads there. They are closed now whatever the
+  policy says, and the rest of such a range stays open. Webhooks and Git do not go there either.
+
 ## 0.1.17 (2027-01-01)
 
 **Upgrade.** A run could stay unfinished for good when what it needed did not answer, and a

@@ -32,6 +32,26 @@ BLOCKED_NETWORKS = [
     # The AWS metadata service over IPv6.
     ipaddress.ip_network("fd00:ec2::/32"),
 ]
+# Where a cloud's own machines ask who they are, and some of them for their credentials. Each
+# is one address in a range that is somebody's ordinary network, so a policy may have the
+# range, and never this address.
+CLOUD_ADDRESSES = [
+    ipaddress.ip_network("100.100.100.200/32"),  # Alibaba Cloud
+    ipaddress.ip_network("168.63.129.16/32"),  # Azure's host
+    ipaddress.ip_network("192.0.0.192/32"),  # Oracle Cloud, the classic one
+    ipaddress.ip_network("fd20:ce::254/128"),  # Google Cloud
+    ipaddress.ip_network("fd00:c1::a9fe:a9fe/128"),  # Oracle Cloud
+]
+
+
+def _behind_nat64(network: ipaddress.IPv4Network) -> ipaddress.IPv6Network:
+    """The same places as a network without IPv4 reaches them (RFC 6052)."""
+    first = int(ipaddress.IPv6Address("64:ff9b::")) + int(network.network_address)
+    return ipaddress.IPv6Network((first, 96 + network.prefixlen))
+
+
+NEVER = [*BLOCKED_NETWORKS, *CLOUD_ADDRESSES]
+NEVER += [_behind_nat64(network) for network in NEVER if network.version == 4]
 BLOCKED_NAMES = {"localhost", "metadata.google.internal", "metadata"}
 
 
@@ -64,9 +84,17 @@ def is_blocked(host: str) -> bool:
     suffix rule such as ".internal" must not reach one by covering it."""
     if host in BLOCKED_NAMES or host.endswith(".localhost"):
         return True
-    return is_address(host) and any(
-        ipaddress.ip_address(host) in network for network in BLOCKED_NETWORKS
-    )
+    return is_address(host) and any(ipaddress.ip_address(host) in network for network in NEVER)
+
+
+def never_in(network: str) -> list[str]:
+    """What stays closed of a network that a policy permits. All of it, if it is inside."""
+    permitted = ipaddress.ip_network(network, strict=False)
+    return [
+        str(blocked)
+        for blocked in NEVER
+        if blocked.version == permitted.version and blocked.overlaps(permitted)
+    ]
 
 
 def matches_allowlist(host: str, entries: list[str]) -> bool:

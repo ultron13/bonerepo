@@ -27,6 +27,8 @@ import socket
 import time
 from urllib.parse import urlparse, urlunparse
 
+from plimsoll_contracts.targets import is_blocked
+
 SIGNATURE_HEADER = "x-plimsoll-signature"
 TIMESTAMP_HEADER = "x-plimsoll-timestamp"
 DELIVERY_HEADER = "x-plimsoll-delivery"
@@ -98,14 +100,19 @@ def resolved_targets(
                     "process itself or a link-local address. That is refused whatever "
                     "the configuration."
                 )
-            continue
-        if not _is_reachable_publicly(address):
+        elif not _is_reachable_publicly(address):
             # Named plainly: an operator pointing a webhook at something
             # internal by mistake should be told what was wrong, and somebody
             # doing it deliberately learns nothing they did not already know.
             raise WebhookRefused(
                 f"The host {parsed.hostname} resolves to {candidate}, which is inside "
                 f"this deployment's own network. {what} may only reach a public address."
+            )
+        if is_blocked(str(address)):
+            # Azure's host has a public address, and so has anything behind NAT64.
+            raise WebhookRefused(
+                f"The host {parsed.hostname} resolves to {candidate}, where a cloud answers "
+                "its own machines. That is refused whatever the configuration."
             )
     return addresses
 

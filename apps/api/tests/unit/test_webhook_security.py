@@ -58,6 +58,17 @@ def test_a_host_resolving_inside_the_network_is_refused(resolves: Any, address: 
         webhooks.resolved_targets("https://looks-fine.example.com/hooks")
 
 
+@pytest.mark.parametrize("address", ["168.63.129.16", "64:ff9b::a9fe:a9fe"])
+@pytest.mark.parametrize("allow_private", [True, False])
+def test_a_cloud_is_not_asked_who_this_machine_is(
+    resolves: Any, address: str, allow_private: bool
+) -> None:
+    """Both look like public addresses."""
+    resolves(address)
+    with pytest.raises(WebhookRefused, match="a cloud answers"):
+        webhooks.resolved_targets("https://siem.example.com/x", allow_private=allow_private)
+
+
 @pytest.mark.parametrize(
     ("first", "second", "private"),
     [

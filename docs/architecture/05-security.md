@@ -49,7 +49,10 @@ flowchart TB
 - Checked twice — at run creation and on the agent — so a DNS record repointed
   between admission and execution does not slip through.
 - Loopback, link-local, and cloud metadata endpoints (`169.254.169.254`) are
-  blocked from generator containers regardless of allowlist.
+  blocked from generator containers regardless of allowlist. So are the addresses
+  that Alibaba Cloud, Azure, Google Cloud, and Oracle Cloud use besides that one,
+  and all of them as a network without IPv4 reaches them (`64:ff9b::/96`). A
+  permitted range that has one in it is open but for that address.
 - **The network enforces it, for each run by itself** and before it starts
   ([ADR-0010](../adr/0010-the-network-decides-where-a-run-connects.md)). The two
   checks above say no early and in words. This is what holds when they are wrong.

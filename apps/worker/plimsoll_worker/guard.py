@@ -20,6 +20,7 @@ import sys
 import time
 from pathlib import Path
 
+from plimsoll_contracts.targets import never_in
 from plimsoll_worker.addresses import look_up, look_up_all
 
 READY = "guarding"
@@ -71,6 +72,9 @@ def rules(
     for address, port in sorted(control):
         if mine({address}):
             lines.append(f"-A OUTPUT -d {address} -p tcp --dport {port} -j ACCEPT")
+    # Before the networks they are in. What is named above is this installation's own.
+    never = {closed for network in mine(set(networks)) for closed in never_in(network)}
+    lines += [f"-A OUTPUT -d {closed} -j REJECT" for closed in sorted(never)]
     lines += [f"-A OUTPUT -d {target} -j ACCEPT" for target in mine(addresses | set(networks))]
     # Refused at once and not left to time out: a plan that goes where it may not
     # should say so, and not look like a slow target.
