@@ -314,6 +314,14 @@ async def _generate(
             transactions,
         )
     )
+
+    def unread(reading: asyncio.Task[None]) -> None:
+        # Nobody is counting any more, and nothing would notice a target that fails.
+        if not reading.cancelled() and reading.exception() is not None:
+            logger.error("the results cannot be read; ending the load")
+            link.stop.set()
+
+    folding.add_done_callback(unread)
     watching = asyncio.create_task(_watch(link, folder, watch, finished))
     begun = time.monotonic()
     try:
@@ -408,7 +416,9 @@ async def run_agent() -> int:
             # rather than left out of a verdict that looks whole.
             await upload_artifacts(link, OUTPUT, scrubber)
             return await _conclude(
-                link, AgentState.FAILED, "Its results could not be read to the end."
+                link,
+                AgentState.FAILED,
+                "Its results could not be read, and it stopped sending load.",
             )
         if registered.get("check"):
             await asyncio.to_thread(_report_check, scrubber)

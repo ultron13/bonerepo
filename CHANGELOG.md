@@ -19,6 +19,10 @@ version may change an interface.
   began it a second time beside itself, and it ended with "The generators could not be created."
   Two workers on one machine could do the same to each other.
 - **A worker did nothing more when Redis came back empty**, until it was restarted.
+- **One very long error text ended the live figures of a run.** An assertion that quotes an answer
+  of more than 128 KiB was too much to read. The load went on uncounted, a test that was to stop
+  on errors did not, and the run failed at its end. Such a text is read now. Should results not be
+  readable for another reason, the load stops at once. This needs the new generator image.
 
 ### Security
 

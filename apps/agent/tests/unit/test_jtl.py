@@ -99,3 +99,14 @@ def test_a_thread_is_named_for_its_user() -> None:
         f"1000,5,A,true,{name}\n" for name in ("Shoppers 1-57", "a-b 2-3", "Main", "x-²", "")
     )
     assert [sample.user for sample in JtlReader().feed(head + rows)] == [57, 3, None, None, None]
+
+
+def test_an_assertion_that_quotes_a_whole_answer_is_read() -> None:
+    """Python refuses more than 128 KiB unless told otherwise, and nothing after it was read."""
+    reader = JtlReader()
+    list(reader.feed(HEADER.replace("success", "success,failureMessage")))
+    long = f'1787217508062,5,Buy,200,OK,false,"Expected to contain /{"x" * 1_000_000}/"\n'
+    rows = long + "1787217508070,5,Buy,200,OK,true,\n"
+    # In pieces, as it arrives.
+    pieces = [rows[start : start + 300_000] for start in range(0, len(rows), 300_000)]
+    assert [s.success for piece in pieces for s in reader.feed(piece)] == [False, True]

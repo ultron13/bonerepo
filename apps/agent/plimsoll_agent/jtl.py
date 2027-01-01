@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -14,6 +15,9 @@ from dataclasses import dataclass
 # column that says a row is one, and this text is not translated.
 CONTROLLER_MESSAGE = "Number of samples in transaction"
 REQUIRED = ("timeStamp", "elapsed", "label", "success")
+# An assertion can quote a whole answer. Python refuses more than 128 KiB unless told
+# otherwise, and JMeter has written it by then: it is in memory already.
+csv.field_size_limit(sys.maxsize)
 
 
 @dataclass(frozen=True)
