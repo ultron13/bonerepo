@@ -25,6 +25,9 @@ version may change an interface.
   Cloud, of Azure's host, of Google Cloud and Oracle Cloud over IPv6, and `169.254.169.254` through
   NAT64. It took a permitted range or name that leads there. They are closed now whatever the
   policy says, and the rest of such a range stays open. Webhooks and Git do not go there either.
+- **How long a refused sign-in took told whether the address is in two organisations.** Each now
+  takes as long as that one did, which is a little longer. Somebody in three or more still takes
+  longer than that.
 
 ## 0.1.17 (2027-01-01)
 
