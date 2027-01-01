@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from plimsoll_api.services.presence import Presence
 from plimsoll_contracts.agent import GeneratorHealth
 
 # One pause is not a verdict on eight hours, and a twentieth of the time is what a 95th
@@ -102,11 +103,22 @@ class Load:
     # Until its engine was gone. None when nobody knows.
     lasted: float | None
     users: int = 0
-    # Of the time in which all of them should have been there: how much was looked at, in how
-    # much of it there were fewer, and how few.
-    watched: float = 0
-    short: float = 0
-    fewest: int | None = None
+    presence: Presence = field(default_factory=Presence)
+    # It never said what it measured, though the run had to be ended without it.
+    unfinished: bool = False
+
+
+def _much(seconds: float, watched: float) -> bool:
+    return seconds >= STARVED_SECONDS and seconds >= STARVED_SHARE * watched
+
+
+def _for(loads: Sequence[Load], seconds: Callable[[Load], float]) -> str:
+    return _joined(
+        [
+            f"generator {i.ordinal} for {seconds(i):.0f} of {i.presence.watched:.0f} seconds"
+            for i in loads
+        ]
+    )
 
 
 def less_than_asked(loads: Sequence[Load], duration: float, *, stopped: bool = False) -> str:
@@ -134,18 +146,15 @@ def less_than_asked(loads: Sequence[Load], duration: float, *, stopped: bool = F
             + _joined([f"generator {i.ordinal} after {i.lasted:.0f} seconds" for i in ended])
             + "."
         )
-    fewer = [
-        load
-        for load in loads
-        if load.short >= STARVED_SECONDS and load.short >= STARVED_SHARE * load.watched
-    ]
+    fewer = [load for load in loads if _much(load.presence.short, load.presence.watched)]
     if fewer:
         said.append(
             "There were fewer users than asked: "
             + _joined(
                 [
-                    f"generator {i.ordinal} had {i.fewest:,} of its {i.users:,} at the fewest, "
-                    f"and too few for {i.short:.0f} of {i.watched:.0f} seconds"
+                    f"generator {i.ordinal} had {i.presence.fewest:,} of its {i.users:,} at the "
+                    f"fewest, and too few for {i.presence.short:.0f} of "
+                    f"{i.presence.watched:.0f} seconds"
                     for i in fewer
                 ]
             )
@@ -155,5 +164,27 @@ def less_than_asked(loads: Sequence[Load], duration: float, *, stopped: bool = F
         said.append(
             "Look in the plan for users who stop at an error, data that runs out, or a set "
             "number of loops."
+        )
+    if held := [load for load in loads if _much(load.presence.held, load.presence.watched)]:
+        said.append(
+            f"Nothing came back: {_for(held, lambda load: load.presence.held)}. Every user was "
+            "waiting, far longer than is usual for what they had asked for. A percentile counts "
+            "answers and not time, so the limits do not show it."
+        )
+    if nothing := [
+        load
+        for load in loads
+        if load not in ended and _much(load.presence.nothing, load.presence.watched)
+    ]:
+        said.append(
+            "There are no results of the end: "
+            f"{_for(nothing, lambda load: load.presence.nothing)}. "
+            "Either its load was over, or its results could not be written. Look at its disk."
+        )
+    if unfinished := [load for load in loads if load.unfinished]:
+        said.append(
+            "Nobody knows whether the results are whole: "
+            + _joined([f"generator {load.ordinal}" for load in unfinished])
+            + " never said what it had measured."
         )
     return " ".join(said)

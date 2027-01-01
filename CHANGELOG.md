@@ -5,6 +5,20 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Fixed
+
+- **A run could pass although nothing came back for most of it.** A target that hangs for 45 of 60
+  seconds is in the results as one slow answer for each user, and a percentile does not show
+  that. Such a run is `INCONCLUSIVE` now, and says for how long. So is one whose results end
+  before its load does, as when a generator's disk is full.
+- **A run that ended early could pass when its files could not be stored.** The generator was still
+  sending them when the run was judged, and was left out.
+- **A good run was `INCONCLUSIVE` when it had a set-up group of ten seconds or more, or requests of
+  some twenty.** The one user who prepares was counted as the load, and users who waited for
+  their last answer as gone. It takes the generator image of this version.
+
 ## 0.1.18 (2027-01-01)
 
 **Recommended.** Mostly for installations in a cloud, and for those where somebody can be in

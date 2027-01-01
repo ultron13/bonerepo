@@ -139,6 +139,8 @@ number of users stops asking too, and hides most of it.
 | Fewer requests than you worked out | The service is slower than you assumed. Users wait for it |
 | `INCONCLUSIVE`, the generators were short of processor | Fewer users for each generator, or fewer listeners and scripts in the plan |
 | `INCONCLUSIVE`, the load ended early or there were fewer users | Users stop at an error, a data file ran out, or the loop count is not infinite |
+| `INCONCLUSIVE`, nothing came back for some time | The service hung, and answered later. The chart has the gap. A throughput limit turns it into a `FAIL` |
+| `INCONCLUSIVE`, there are no results of the end | The load was over before its time, or the disk of a generator was full |
 | "Everybody got an answer" is broken | The service stopped answering some or all, and the plan has no response timeout |
 | The test does not start | *Look for problems* lists every reason at once |
 

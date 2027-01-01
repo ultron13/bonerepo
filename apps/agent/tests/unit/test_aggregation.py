@@ -1,5 +1,6 @@
 """Samples in, one sketch per transaction per window out."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from plimsoll_agent.aggregation import Folder
@@ -126,3 +127,32 @@ def test_it_knows_how_many_users_had_come_before_the_load_was_to_end() -> None:
     # The one that came late was to have come in time.
     assert folder.arrived == 40
     assert folder.users == 3
+
+
+def _by(folder: Folder, at: float, took: float, users: int, *, aside: bool = False) -> None:
+    sample = _sample(at, elapsed=int(took * 1000))
+    folder.record(replace(sample, users=users, aside=aside))
+
+
+def test_what_prepares_a_load_is_none_of_it() -> None:
+    """Its time is not the load's, and its one user is not "one of twenty"."""
+    folder = Folder(run_id="r", ordinal=0, duration_seconds=60)
+    _by(folder, 0, 1, 1, aside=True)
+    _by(folder, 15, 1, 20)
+    assert folder.first == BASE.timestamp() + 15
+    assert [item.users for item in folder.drain_all()] == [0, 20]
+
+
+def test_users_are_there_until_their_last_answer() -> None:
+    """They leave one after another as those come, and JMeter counts who is left."""
+    folder = Folder(run_id="r", ordinal=0, duration_seconds=150)
+    _by(folder, 0, 25, 20)
+    _by(folder, 130, 25, 6)
+    _by(folder, 140, 25, 2)
+    assert [item.users for item in folder.drain_all()] == [20, 20, 20]
+    # Who left before, left.
+    folder = Folder(run_id="r", ordinal=0, duration_seconds=150)
+    _by(folder, 0, 1, 20)
+    _by(folder, 100, 1, 3)
+    _by(folder, 140, 12, 3)
+    assert [item.users for item in folder.drain_all()] == [20, 3, 3]

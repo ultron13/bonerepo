@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from plimsoll_api.services.capacity import Load, doubts, less_than_asked, starved
+from plimsoll_api.services.presence import Presence
 from plimsoll_contracts.agent import MOST_STRETCHES, GeneratorHealth, StateReport, Stretch
 
 FIRST = Stretch(began=1_800_000_000, ended=1_800_000_025, cpu=1, held=0.9)
@@ -89,5 +90,29 @@ def test_a_run_that_somebody_stopped_is_not_the_plan_s_doing() -> None:
     ("short", "watched", "fewer"), [(5, 60, False), (10, 60, True), (10, 300, False)]
 )
 def test_users_who_were_not_there(short: float, watched: float, fewer: bool) -> None:
-    said = less_than_asked([Load(2, 300, 100, watched, short, 3)], 300)
+    there = Presence(watched=watched, short=short, fewest=3)
+    said = less_than_asked([Load(2, 300, 100, there)], 300)
     assert ("generator 2 had 3 of its 100 at the fewest" in said) is fewer
+
+
+@pytest.mark.parametrize(
+    ("seconds", "watched", "said"), [(5, 55, False), (10, 55, True), (10, 300, False)]
+)
+def test_time_that_is_in_no_result(seconds: float, watched: float, said: bool) -> None:
+    held = less_than_asked([Load(1, 60, 20, Presence(watched=watched, held=seconds))], 60)
+    assert (f"Nothing came back: generator 1 for {seconds:.0f} of" in held) is said
+    nothing = less_than_asked([Load(1, 60, 20, Presence(watched=watched, nothing=seconds))], 60)
+    assert ("no results of the end: generator 1" in nothing) is said
+    # Neither is for the plan to mend.
+    assert "stop at an error" not in held + nothing
+
+
+def test_an_end_without_results_is_said_once() -> None:
+    said = less_than_asked([Load(0, 20, 20, Presence(watched=55, nothing=40))], 60)
+    assert "ended early: generator 0 after 20 seconds" in said
+    assert "no results" not in said
+
+
+def test_one_that_never_said_what_it_measured() -> None:
+    said = less_than_asked([Load(0, 60), Load(1, 60, unfinished=True)], 60)
+    assert said.endswith("generator 1 never said what it had measured.")
