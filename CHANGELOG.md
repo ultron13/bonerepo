@@ -5,6 +5,14 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Fixed
+
+- **Measurements came back too slowly after a short outage.** What a worker had read and could not
+  write, or had not written when it was killed, was taken back 100 messages a minute. A large run
+  that ended soon after was called incomplete. All of it is taken back at once now.
+
 ## 0.1.18 (2027-01-01)
 
 **Recommended.** Mostly for installations in a cloud, and for those where somebody can be in

@@ -183,3 +183,43 @@ async def test_nothing_is_left_going_when_it_has_stopped() -> None:
     await asyncio.wait_for(loop, timeout=2)
     assert (steps.now, steps.ended) == (0, 1)
     assert broker.acknowledged == []
+
+
+class Held:
+    """A stream with nothing new on it, and much that a worker had not finished."""
+
+    def __init__(self, held: int) -> None:
+        self.held = held
+        self.stopping = asyncio.Event()
+        self.waits: list[int] = []
+
+    async def ensure_group(self, *_: Any) -> None: ...
+
+    async def backlog(self, *_: Any) -> tuple[float, int]:
+        return 0.0, self.held
+
+    async def read(self, *_: Any, block_ms: int, **__: Any) -> list[Delivery]:
+        self.waits.append(block_ms)
+        await asyncio.sleep(0)
+        if len(self.waits) == 8:
+            self.stopping.set()
+        return []
+
+    async def reclaim_stale(self, *_: Any, count: int, **__: Any) -> list[Delivery]:
+        taken = min(count, self.held)
+        self.held -= taken
+        return [Delivery(stream="metrics", id="1", payload={})] * taken
+
+
+async def test_what_was_left_is_all_taken_back_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    written: list[int] = []
+
+    async def write(_: Any, deliveries: list[Delivery]) -> None:
+        written.append(len(deliveries))
+
+    monkeypatch.setattr(worker, "_write_batch", write)
+    held = Held(1_203)
+    await worker._ingest_metrics(held, "one", held.stopping)  # type: ignore[arg-type]
+    assert written == [500, 500, 203]
+    # Nobody waits for new ones meanwhile, and everybody does after that.
+    assert held.waits == [1, 1, 1] + [worker.METRICS_BLOCK_MS] * 5

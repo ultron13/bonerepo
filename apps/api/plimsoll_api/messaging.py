@@ -87,7 +87,7 @@ class MessageBus(Protocol):
     async def acknowledge(self, stream: str, group: str, delivery: Delivery) -> None: ...
 
     async def reclaim_stale(
-        self, stream: str, group: str, consumer: str, *, idle: timedelta
+        self, stream: str, group: str, consumer: str, *, idle: timedelta, count: int = 100
     ) -> list[Delivery]: ...
 
     async def announce(self, channel: str, payload: dict[str, str]) -> None: ...
@@ -172,16 +172,31 @@ class RedisStreamBus:
         await self._client.xack(stream, group, delivery.id)
 
     async def reclaim_stale(
-        self, stream: str, group: str, consumer: str, *, idle: timedelta
+        self, stream: str, group: str, consumer: str, *, idle: timedelta, count: int = 100
     ) -> list[Delivery]:
-        """Take over messages a dead consumer is still holding."""
-        _, messages, _ = await self._client.xautoclaim(
-            stream, group, consumer, int(idle.total_seconds() * 1000), start_id="0"
-        )
-        return [
-            Delivery(id=message_id, stream=stream, payload=payload)
-            for message_id, payload in messages
-        ]
+        """Take over messages a dead consumer is still holding, `count` of them or a few more.
+
+        Redis looks at so many at a time and says where it got to. Those that somebody is at
+        work on are passed over, and it can come back with none and have more to look at.
+        """
+        taken: list[Delivery] = []
+        cursor = "0-0"
+        while len(taken) < count:
+            cursor, messages, _ = await self._client.xautoclaim(
+                stream,
+                group,
+                consumer,
+                int(idle.total_seconds() * 1000),
+                start_id=cursor,
+                count=count,
+            )
+            taken += [
+                Delivery(id=message_id, stream=stream, payload=payload)
+                for message_id, payload in messages
+            ]
+            if cursor == "0-0":
+                break
+        return taken
 
     async def backlog(self, stream: str, group: str) -> tuple[float, int]:
         """How many seconds behind the group is, and how much it has read and not
