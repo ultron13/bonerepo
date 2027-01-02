@@ -18,7 +18,7 @@ JTL → per-window HDR histogram in the agent → Redis stream → worker merges
 - **Ingest exactly once in effect.** Streams redeliver; `metric_receipts` is what stops a repeat from counting.
 - **Hold the run before writing its windows** (`claim_runs`). Two workers read one stream, and locking a row does not help while there is no row.
 - **A batch is many runs.** Only the message that cannot be written may be dropped, and `plimsoll_metric_messages_dropped_total` counts it.
-- **Results prove they are whole.** Each generator ends with how many it measured; the worker compares that with what is stored, and says "incomplete" rather than pass. A new way to lose a measurement must still show up there.
+- **Results prove they are whole.** Each generator ends with how many it measured; the worker compares that with what is stored, and says "incomplete" rather than pass. A new way to lose a measurement must still show up there. Both counts come from the file that JMeter wrote, so one that never got into it shows in neither: that is why `apps/agent/plimsoll_agent/execution.py` stops before the disk is full.
 - **Labels are anybody's text.** They pass through `clip_label` before they are a key or a column.
 - **Rates share one span**, from the first request to the end of the last. Rounded to windows, short runs read a third too low; over its own span, a rare request looks frequent.
 - **A finished run is read from what it kept** (`results`, `stretches`, `comparison` in its summary), never recomputed.

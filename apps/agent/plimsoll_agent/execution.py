@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import shutil
 import signal
 import time
 from collections.abc import Callable
@@ -37,6 +38,12 @@ CROWD_SECONDS = 1.0
 # generator can be written to, or on Docker is meant to be.
 DISK_SECONDS = 5.0
 WRITTEN_TO = Path("/tmp")  # noqa: S108
+# The disk is the machine's, and others write to it. JMeter says nothing when a result does
+# not fit, and goes on: what is missing then is missing from every count. So it ends while
+# there is room for what is written until the next look, and for what comes after.
+LEAST_FREE = 64 * 1_048_576
+# With this at the very end, the last results may not have fitted.
+NO_ROOM = 1_048_576
 # Threads of the engine that are nobody's: its collectors, compilers and listeners.
 OWN_THREADS = 100
 # What JMeter calls the ones that fetch a page's pictures beside a user.
@@ -51,6 +58,10 @@ def on_disk(directory: Path) -> int:
             with contextlib.suppress(OSError):
                 found += os.lstat(os.path.join(parent, name)).st_blocks * 512
     return found
+
+
+def free_for(directory: Path) -> int:
+    return shutil.disk_usage(directory).free
 
 
 def threads(group: int) -> int:
@@ -152,7 +163,7 @@ async def execute(
         asyncio.to_thread(_tell, writing, executor.private_input(context))
     )
 
-    ended_by_us = crowded = unanswered = full = False
+    ended_by_us = crowded = unanswered = full = no_room = False
     halt = asyncio.Event()
 
     def tell(received: signal.Signals) -> None:
@@ -172,12 +183,13 @@ async def execute(
                 crowded = True
                 halt.set()
 
-    async def hold_the_disk(most: int) -> None:
-        nonlocal full
+    async def hold_the_disk(most: int | None) -> None:
+        nonlocal full, no_room
         while not halt.is_set():
             await asyncio.sleep(DISK_SECONDS)
-            if await asyncio.to_thread(on_disk, WRITTEN_TO) > most:
-                full = True
+            full = most is not None and await asyncio.to_thread(on_disk, WRITTEN_TO) > most
+            no_room = await asyncio.to_thread(free_for, context.output_directory) < LEAST_FREE
+            if full or no_room:
                 halt.set()
 
     async def pass_on() -> None:
@@ -198,11 +210,13 @@ async def execute(
         await asyncio.sleep(KILL_AFTER_SECONDS)
         tell(signal.SIGKILL)
 
-    watchers = [asyncio.create_task(wind_down()), asyncio.create_task(pass_on())]
+    watchers = [
+        asyncio.create_task(wind_down()),
+        asyncio.create_task(pass_on()),
+        asyncio.create_task(hold_the_disk(context.most_on_disk)),
+    ]
     if context.arrivals:
         watchers.append(asyncio.create_task(hold_the_ceiling()))
-    if context.most_on_disk is not None:
-        watchers.append(asyncio.create_task(hold_the_disk(context.most_on_disk)))
     try:
         await process.wait()
     finally:
@@ -213,6 +227,8 @@ async def execute(
 
     if full:
         return Outcome.FULL
+    if no_room or await asyncio.to_thread(free_for, context.output_directory) < NO_ROOM:
+        return Outcome.NO_ROOM
     if crowded:
         return Outcome.CROWDED
     if unanswered:

@@ -9,6 +9,10 @@ version may change an interface.
 
 ### Fixed
 
+- **A run could pass on part of its results when the disk of a generator's machine was full.** JMeter
+  says nothing when a result does not fit, and goes on. What it could write was judged as if it
+  were all. A generator stops now while there are still 64 MB, and the run fails and says why. It
+  takes the generator image of this version.
 - **A run whose generators could not be made never ended.** 0.1.17 was to end it after ten minutes,
   and did not: each new try began them again. It was seen with a pool for Kubernetes on an
   installation that has only Docker.
