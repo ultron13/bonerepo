@@ -5,6 +5,13 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Fixed
+
+- **A slow receiver keeps nobody else waiting.** Messages to Slack, Teams and mail, and results on commits, were sent one after the other for every organisation, and results to InfluxDB in rounds that lasted as long as the slowest. Each is now sent on its own, and no destination for results gets more than two of the eight places.
+- **The hourly clearing goes on when one part of it fails.** With the file storage out of reach, old measurements were not cleared either.
+
 ## 0.1.19 (2027-01-02)
 
 **Upgrade.** A run could pass although the target had hung for most of it, and restoring half a

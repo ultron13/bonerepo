@@ -118,6 +118,19 @@ async def advance(
     )
 
 
+async def put_back(
+    session: AsyncSession, destination_id: uuid.UUID, run_id: uuid.UUID, *, due_in: float
+) -> None:
+    """It was claimed, and not worked on. Nothing else of it changes."""
+    await session.execute(
+        sa.text(
+            "UPDATE result_exports SET due_at = now() + make_interval(secs => :due_in) "
+            "WHERE destination_id = :destination AND run_id = :run"
+        ),
+        {"destination": destination_id, "run": run_id, "due_in": due_in},
+    )
+
+
 async def reports_only_controllers(session: AsyncSession, run_id: uuid.UUID) -> bool:
     """Whether groups are all this run has measured, so far."""
     return bool(

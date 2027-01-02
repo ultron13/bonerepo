@@ -8,8 +8,12 @@ Apprise makes of it has to be that kind and no other.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import apprise
@@ -27,6 +31,9 @@ KINDS = {
     ChannelKind.EMAIL: (NotifyEmail,),
 }
 NAMES = {ChannelKind.SLACK: "Slack", ChannelKind.TEAMS: "Teams"}
+# Its own, and as many as the worker tells at once: one that hangs must not keep a thread
+# that something else needs.
+THREADS = ThreadPoolExecutor(20, thread_name_prefix="telling")
 ANSWERED = re.compile(r"error=(\d{3})")
 
 
@@ -85,9 +92,30 @@ def service(kind: ChannelKind, target: str) -> Any:
     return made
 
 
+@contextlib.contextmanager
+def _heard() -> Iterator[list[str]]:
+    """What Apprise logs in this thread. Its own capture hears every thread, and so what
+    was said of somebody else's channel."""
+    lines: list[str] = []
+    here = threading.get_ident()
+
+    class Hearing(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if record.thread == here:
+                lines.append(record.getMessage())
+
+    hearing = Hearing(logging.WARNING)
+    log = logging.getLogger("apprise")
+    log.addHandler(hearing)
+    try:
+        yield lines
+    finally:
+        log.removeHandler(hearing)
+
+
 def _send(kind: ChannelKind, target: str, message: Message) -> None:
     made = service(kind, target)
-    with apprise.LogCapture(level=logging.WARNING) as said:  # type: ignore[no-untyped-call]
+    with _heard() as said:
         arrived = made.notify(
             title=message.title,
             body=message.body,
@@ -96,7 +124,7 @@ def _send(kind: ChannelKind, target: str, message: Message) -> None:
             else apprise.NotifyType.SUCCESS,
             body_format=apprise.NotifyFormat.TEXT,
         )
-        answer = ANSWERED.search(said.getvalue())
+    answer = ANSWERED.search("\n".join(said))
     if arrived:
         return
     if kind is ChannelKind.EMAIL:
@@ -110,4 +138,4 @@ def _send(kind: ChannelKind, target: str, message: Message) -> None:
 
 async def send(kind: ChannelKind, target: str, message: Message) -> None:
     """Off the loop: Apprise waits for the answer."""
-    await asyncio.to_thread(_send, kind, target, message)
+    await asyncio.get_running_loop().run_in_executor(THREADS, _send, kind, target, message)
