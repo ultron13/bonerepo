@@ -108,19 +108,9 @@ async def tenant_session(principal: CurrentPrincipal) -> AsyncIterator[AsyncSess
         yield session
 
 
-async def anonymous_session() -> AsyncIterator[AsyncSession]:
-    """A transaction with no organisation set, so the policies expose nothing.
-
-    Only the pre-authentication lookups reach anything through it.
-    """
-    async with session_for_org(None, NOTHING) as session:
-        yield session
-
-
 # scope="function" ends the dependency -- and so commits its transaction --
 # before the response is sent, rather than after. Without it a client that acts
 # on a response immediately can beat the commit that response implies, which
 # login makes concrete: the refresh cookie names a row the next request reads.
 # Every endpoint takes its session through these aliases for that reason.
 TenantSession = Annotated[AsyncSession, Depends(tenant_session, scope="function")]
-AnonymousSession = Annotated[AsyncSession, Depends(anonymous_session, scope="function")]

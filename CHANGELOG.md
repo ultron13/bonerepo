@@ -5,6 +5,17 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Security
+
+- **Guesses at a password that came all at once were not counted until later.** Of 200 sent together 22
+  were looked at, and not 8. Each waits for those before it now. Many who know the password may
+  still come at once.
+- **A repository could point at places where webhooks may not.** At Azure's own host, and through NAT64
+  or 6to4 at a cloud's credentials or a private network, where the network has such a way. One
+  check is asked for both now.
+
 ## 0.1.19 (2027-01-02)
 
 **Upgrade.** A run could pass although the target had hung for most of it, and restoring half a

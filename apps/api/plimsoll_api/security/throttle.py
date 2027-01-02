@@ -19,9 +19,12 @@ attacker a denial of service wearing a security badge.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
-from collections.abc import Collection
+import uuid
+from collections.abc import AsyncIterator, Collection
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Request
@@ -74,24 +77,84 @@ class Throttled(PlimsollError):
         )
 
 
-async def closed_accounts(identifier: str, address: str) -> frozenset[str]:
-    """The accounts with this address that may not be tried for now, and `NOBODY` when there
-    was none and it was tried as often. Raises when the source may try nothing at all.
+# An attempt that is under way has not been counted yet. Its place is given up when it ends,
+# and a process that died in the middle of one holds it for no longer than this.
+PLACE_SECONDS = 30
+LOOK_AGAIN_SECONDS = 0.1
+# At the end of the line, by Redis' clock and never level with another. By a clock of our own
+# somebody could still come in before one who has been let through.
+TAKE_A_PLACE = """
+local now = redis.call('TIME')
+now = tonumber(now[1]) + tonumber(now[2]) / 1000000
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - tonumber(ARGV[2]))
+local last = redis.call('ZREVRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+if last[2] and tonumber(last[2]) >= now then now = tonumber(last[2]) + 0.000001 end
+redis.call('ZADD', KEYS[1], string.format('%.6f', now), ARGV[1])
+redis.call('EXPIRE', KEYS[1], ARGV[2])
+"""
+
+
+@asynccontextmanager
+async def trying(
+    identifier: str, address: str, *, patience: float = 10
+) -> AsyncIterator[frozenset[str]]:
+    """Around one look at a password. Gives the accounts with this address that may not be
+    tried for now, and `NOBODY` when there was none and it was tried as often. Raises when
+    nothing may be tried.
 
     Before the password is checked. Checking first would make the throttle a
     timing oracle: a refused request that took as long as a real check would
     tell an attacker the account exists.
+
+    A hundred guesses at once would all find that nothing had been counted. So each takes a
+    place, and waits while those before it could use up what is left. What they find out is
+    counted before they give up their places, so record a failure inside of this.
     """
     settings = get_settings()
     client = get_bus().client
-    if int(await client.get(_address_key(address)) or 0) >= settings.auth_failure_limit_per_address:
-        raise Throttled
-    counted = await client.hgetall(_identifier_key(identifier))
-    return frozenset(
-        str(account)
-        for account, count in counted.items()
-        if int(count) >= settings.auth_failure_limit
-    )
+    who, where = _identifier_key(identifier), _address_key(address)
+    places = [f"{who}:now", f"{where}:now"]
+    me = uuid.uuid4().hex
+    until = time.monotonic() + patience
+    try:
+        async with client.pipeline(transaction=True) as pipe:
+            for place in places:
+                pipe.eval(TAKE_A_PLACE, 1, place, me, PLACE_SECONDS)
+            await pipe.execute()
+        while True:
+            async with client.pipeline(transaction=True) as pipe:
+                pipe.get(where)
+                pipe.hgetall(who)
+                for place in places:
+                    pipe.zrank(place, me)
+                from_here, counted, before, before_here = await pipe.execute()
+            if int(from_here or 0) >= settings.auth_failure_limit_per_address:
+                raise Throttled
+            counts = {str(account): int(count) for account, count in counted.items()}
+            closed = frozenset(
+                account for account, count in counts.items() if count >= settings.auth_failure_limit
+            )
+            most = max((n for account, n in counts.items() if account not in closed), default=0)
+            if (
+                most + (before or 0) < settings.auth_failure_limit
+                and int(from_here or 0) + (before_here or 0)
+                < settings.auth_failure_limit_per_address
+            ):
+                break
+            if time.monotonic() >= until:
+                raise Throttled
+            await asyncio.sleep(LOOK_AGAIN_SECONDS)
+        yield closed
+    finally:
+        # Also when the caller has gone: nobody else gives it back.
+        await asyncio.shield(_give_up(places, me))
+
+
+async def _give_up(places: Collection[str], me: str) -> None:
+    async with get_bus().client.pipeline(transaction=True) as pipe:
+        for place in places:
+            pipe.zrem(place, me)
+        await pipe.execute()
 
 
 async def record_failure(identifier: str, address: str, tried: Collection[object]) -> None:

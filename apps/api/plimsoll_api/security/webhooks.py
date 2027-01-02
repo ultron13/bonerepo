@@ -27,18 +27,12 @@ import socket
 import time
 from urllib.parse import urlparse, urlunparse
 
+from plimsoll_api.security.addresses import is_public
 from plimsoll_contracts.targets import is_blocked
 
 SIGNATURE_HEADER = "x-plimsoll-signature"
 TIMESTAMP_HEADER = "x-plimsoll-timestamp"
 DELIVERY_HEADER = "x-plimsoll-delivery"
-
-
-# Everything that is not somewhere else on the internet. Loopback and
-# link-local carry the metadata endpoints; the private ranges are the network
-# this control plane is deployed into.
-def _is_reachable_publicly(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return address.is_global and not address.is_multicast
 
 
 class WebhookRefused(Exception):
@@ -100,7 +94,7 @@ def resolved_targets(
                     "process itself or a link-local address. That is refused whatever "
                     "the configuration."
                 )
-        elif not _is_reachable_publicly(address):
+        elif not is_public(address) and not (address.is_global and is_blocked(candidate)):
             # Named plainly: an operator pointing a webhook at something
             # internal by mistake should be told what was wrong, and somebody
             # doing it deliberately learns nothing they did not already know.

@@ -5,6 +5,7 @@ Unlimited attempts against that is the cheapest attack available, and the
 throttle that stops it must not become a way to lock a colleague out.
 """
 
+import asyncio
 import os
 import uuid
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ import httpx
 import pytest
 import redis
 
+from plimsoll_api.config import get_settings
 from tests.integration.conftest import ADMIN, API_URL
 
 pytestmark = pytest.mark.integration
@@ -119,3 +121,29 @@ def test_a_source_that_keeps_guessing_is_refused_outright() -> None:
             _guess(client, f"someone-{uuid.uuid4().hex[:8]}@example.com")
         refused = client.post("/api/v1/auth/login", json=ADMIN)
     assert refused.status_code == 429, refused.text
+
+
+async def _at_once(email: str, guesses: list[str]) -> list[int]:
+    async with httpx.AsyncClient(
+        base_url=API_URL, timeout=60, limits=httpx.Limits(max_connections=len(guesses))
+    ) as client:
+        answers = await asyncio.gather(
+            *(
+                client.post("/api/v1/auth/login", json={"email": email, "password": guess})
+                for guess in guesses
+            )
+        )
+    return [answer.status_code for answer in answers]
+
+
+async def test_guesses_at_once_are_counted_one_by_one() -> None:
+    """Each found that nothing had been counted yet, and many more were looked at."""
+    email = f"nobody-{uuid.uuid4().hex[:10]}@example.com"
+    codes = await _at_once(email, [f"guess-{n}" for n in range(60)])
+    assert codes.count(401) <= get_settings().auth_failure_limit
+    assert set(codes) == {401, 429}
+
+
+async def test_many_who_know_the_password_may_come_at_once() -> None:
+    """They wait for each other, and nobody is refused for it."""
+    assert set(await _at_once(ADMIN["email"], [ADMIN["password"]] * 24)) == {200}
