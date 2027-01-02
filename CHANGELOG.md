@@ -7,6 +7,20 @@ version may change an interface.
 
 ## Not released yet
 
+### Before you upgrade
+
+- **A plan whose host is a property or variable that the plan itself sets on its way is refused now**,
+  and the check says that only the run would know it. Give such a host from outside.
+
+### Fixed
+
+- **Variables that a script or a database query sets were called missing.** JMeter saves a quote in a
+  script as `&quot;`, and that was not read.
+- **A run failed when its errors quoted pages of thousands of lines.** Reading one part of its results
+  could take a minute. It takes a moment now. It takes the generator image of this version.
+- **With very few users for a generator, most of them could be missing from a `PASS`.** One of three was
+  enough. Never more than a fifth may be missing now, so with fewer than five all have to come.
+
 ### Security
 
 - **Guesses at a password that came all at once were not counted until later.** Of 200 sent together 22
@@ -15,6 +29,10 @@ version may change an interface.
 - **A repository could point at places where webhooks may not.** At Azure's own host, and through NAT64
   or 6to4 at a cloud's credentials or a private network, where the network has such a way. One
   check is asked for both now.
+- **A host that a plan sets while it runs was judged by its default.** With `__setProperty`, from a script,
+  or from the result of a query. The network's limits held it back; the check did not say so.
+- **A plan written by hand could still hide a part that is switched off** from the check, with a second
+  name for it or a number in the path to it. JMeter never saves one like that.
 
 ## 0.1.19 (2027-01-02)
 

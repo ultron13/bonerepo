@@ -1,5 +1,8 @@
 """Reading a file another process is still appending to."""
 
+import random
+import time
+
 from plimsoll_agent.jtl import JtlReader
 
 HEADER = "timeStamp,elapsed,label,responseCode,responseMessage,success\n"
@@ -110,3 +113,32 @@ def test_an_assertion_that_quotes_a_whole_answer_is_read() -> None:
     # In pieces, as it arrives.
     pieces = [rows[start : start + 300_000] for start in range(0, len(rows), 300_000)]
     assert [s.success for piece in pieces for s in reader.feed(piece)] == [False, True]
+
+
+def test_wherever_a_read_ends() -> None:
+    """The same rows come out, with quotes, line breaks and quotes inside quotes."""
+    messages = ["OK", '"a\nb"', '"say ""no""\n\n"', '""""', '"x\n""\ny"', ""]
+    rows = [f"{1787217508062 + n},{n},L{n},200,{messages[n % 6]},true\n" for n in range(60)]
+    text = HEADER + "".join(rows)
+    expected = [(f"L{n}", n) for n in range(60)]
+    chance = random.Random(7)  # noqa: S311
+    for _ in range(200):
+        reader, found, at = JtlReader(), [], 0
+        while at < len(text):
+            size = chance.choice([1, 2, 5, 40, 400])
+            found += [(s.label, s.elapsed) for s in reader.feed(text[at : at + size])]
+            at += size
+        assert found == expected
+
+
+def test_a_page_of_many_lines_is_read_once() -> None:
+    """It took a minute, which is longer than the last read may take."""
+    page = ("x" * 40 + "\n") * 5_000
+    row = f'1787217508062,5,Buy,500,"{page}",false\n'
+    reader = JtlReader()
+    began = time.process_time()
+    found = list(reader.feed(HEADER + row * 50 + row[: len(row) // 2]))
+    for _ in range(50):
+        found += list(reader.feed("more\n" * 1_000))
+    assert len(found) == 50
+    assert time.process_time() - began < 5
