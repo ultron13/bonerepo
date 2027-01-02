@@ -65,6 +65,19 @@ beside() { # name of the container, image, name on the network
 neighbours() {
   beside plimsoll-try-git plimsoll-try-script-fixture git.lan
   beside plimsoll-try-shop plimsoll-try-demo-target demo-target
+  # Both take a while to be there, and the first thing the journey does is to read a plan.
+  answers plimsoll-try-git git ls-remote --exit-code http://git.lan/public/plans.git main
+  answers plimsoll-try-shop python -c \
+    'import urllib.request; urllib.request.urlopen("http://demo-target:8080/healthz", timeout=5)'
+}
+answers() { # name of the container, and what is asked from inside it
+  for _ in $(seq 60); do
+    if docker exec "$@" >/dev/null 2>&1; then return; fi
+    sleep 1
+  done
+  echo "$1 did not answer within a minute." >&2
+  docker logs --tail 40 "$1" >&2
+  return 1
 }
 neighbours
 echo "PLIMSOLL_GIT_ALLOWED_HOSTS=git.lan" >> "$PLIMSOLL_SERVER_DIR/extra.env"
