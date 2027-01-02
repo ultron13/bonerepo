@@ -5,6 +5,25 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Before you upgrade
+
+- **A plan whose host is a property or variable that the plan itself sets on its way is refused now**,
+  and the check says that only the run would know it. Give such a host from outside.
+
+### Fixed
+
+- **Variables that a script or a database query sets were called missing.** JMeter saves a quote in a
+  script as `&quot;`, and that was not read.
+
+### Security
+
+- **A host that a plan sets while it runs was judged by its default.** With `__setProperty`, from a script,
+  or from the result of a query. The network's limits held it back; the check did not say so.
+- **A plan written by hand could still hide a part that is switched off** from the check, with a second
+  name for it or a number in the path to it. JMeter never saves one like that.
+
 ## 0.1.19 (2027-01-02)
 
 **Upgrade.** A run could pass although the target had hung for most of it, and restoring half a

@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from html import unescape
 from pathlib import Path
 from xml.etree.ElementTree import Element
 
@@ -42,6 +43,9 @@ WORKLOAD_PROPERTIES = {"threads", "rampup", "duration", "schedule"}
 FILE_FUNCTION = re.compile(r"\$\{__(?:CSVRead|StringFromFile|FileToString)\(\s*([^,(){}]+)")
 # A function may store its result: ${__Random(1,9,ORDER_ID)} defines ORDER_ID.
 FUNCTION_ARGUMENT = re.compile(r"[,(]\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
+# A property is for the whole engine, and a plan may set one while it runs.
+SET_PROPERTY = re.compile(r"\$\{__setProperty\(\s*([^,]*?)\s*,")
+SCRIPT_PROPERTY = re.compile(r"props\.(?:put|setProperty)\(\s*[\"']([^\"',$]+)[\"']\s*,")
 SCRIPT_ASSIGNMENT = re.compile(r"vars\.put(?:Object)?\(\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']")
 # An extractor named TOKEN also publishes TOKEN_1, TOKEN_g0 and TOKEN_matchNr.
 EXTRACTED_SUFFIX = re.compile(r"_(?:\d+|matchNr|g\d*|\d+_g\d*)$")
@@ -61,6 +65,8 @@ DEFINING_PROPS = {
     "XPathExtractor2.refname",
     "JSONPostProcessor.referenceNames",
     "JMESExtractor.referenceName",
+    # Of a database, where `NAME` gives NAME_1, NAME_2 and so on, and of a procedure itself.
+    "resultVariable",
     "CounterConfig.name",
     "ForeachController.returnVal",
     "variableName",
@@ -107,6 +113,8 @@ class PlanSummary:
     # Names whose value only the run knows: a CSV column, an extracted token.
     # Whatever is stored under the same name is not what the plan will use.
     runtime: frozenset[str] = frozenset()
+    # Properties that the plan sets while it runs. None when it does not say which.
+    runtime_properties: frozenset[str] | None = frozenset()
     # Referenced as ${NAME} and defined nowhere, so the agent has to define it.
     undefined: list[str] = field(default_factory=list)
     # Reasons this plan would not generate the load it is asked for.
@@ -154,7 +162,11 @@ def _pointed_at(root: Element) -> set[str] | None:
         if class_of(controller) != "ModuleController":
             continue
         paths = [prop for prop in controller if prop.get("name") == "ModuleController.node_path"]
-        if not paths or any(len(path) == 0 or len(path[-1]) for path in paths):
+        if not paths or any(
+            # Of a number JMeter takes the value, and "05" is the part called 5.
+            len(path) == 0 or any(part.tag != "stringProp" or len(part) for part in path)
+            for path in paths
+        ):
             return None
         names.update((path[-1].text or "").strip() for path in paths)
     return names
@@ -182,6 +194,15 @@ def _brought_in(root: Element) -> Iterator[Element]:
                 if id(element) not in given:
                     given.add(id(element))
                     yield element
+
+
+def _set_by_the_plan(said: str) -> frozenset[str] | None:
+    """A script may make the name up, as it may open a connection of its own: it is shown as
+    what goes somewhere the plan does not say, and the network's limits hold it."""
+    found = {name.strip() for name in SET_PROPERTY.findall(said)}
+    if any("${" in name for name in found):
+        return None
+    return frozenset(found | set(SCRIPT_PROPERTY.findall(said)))
 
 
 def _begins_a_url(text: str) -> bool:
@@ -287,7 +308,9 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     targets: set[PlanTarget] = set()
     defined: dict[str, str] = {}
     redefined: set[str] = set()
-    names: set[str] = set(FUNCTION_ARGUMENT.findall(text)) | set(SCRIPT_ASSIGNMENT.findall(text))
+    # JMeter saves a quote in a script as &quot;.
+    said = unescape(text)
+    names: set[str] = set(FUNCTION_ARGUMENT.findall(text)) | set(SCRIPT_ASSIGNMENT.findall(said))
     risky: set[RiskyElement] = set()
     refused: set[RiskyElement] = set()
 
@@ -335,6 +358,8 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
                 names.update(part.strip() for part in props["variableNames"].split(","))
             elif filename and read_header is not None:
                 names.update(read_header(filename))
+        elif testclass.startswith("JDBC") and props.get("variableNames"):
+            names.update(part.strip() for part in props["variableNames"].split(","))
         elif testclass in {"TestPlan", "Arguments"}:
             for name, value in _arguments(element).items():
                 if defined.setdefault(name, value) != value:
@@ -409,6 +434,7 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
         risky=sorted(risky, key=lambda r: (r.testclass, r.name)),
         refused=sorted(refused, key=lambda r: (r.testclass, r.name)),
         runtime=frozenset(names | redefined),
+        runtime_properties=_set_by_the_plan(said),
         undefined=sorted(undefined),
         workload_problems=_workload_problems(main_groups),
         # A schedule says how long, too.

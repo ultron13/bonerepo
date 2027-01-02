@@ -26,7 +26,12 @@ PROPERTIES = SIMPLE | {
 # What a listener saves is the one thing that JMeter writes with a class.
 WITH_A_CLASS = ("value", "SampleSaveConfiguration")
 # They are attributes of an element, and as properties they would overrule them.
-ATTRIBUTES = {"TestElement.enabled", "TestElement.gui_class", "TestElement.test_class"}
+ATTRIBUTES = {
+    "TestElement.enabled",
+    "TestElement.gui_class",
+    "TestElement.name",
+    "TestElement.test_class",
+}
 # Read as text by whatever connects. Any other kind of property has a text as well.
 ADDRESSES = (
     "HTTPSampler.domain",
