@@ -12,6 +12,7 @@ from plimsoll_api.db.session import session_for_org
 from plimsoll_api.git.github import NotTold, said_of, tell
 from plimsoll_api.repositories import verdicts as repo
 from plimsoll_api.services import credentials
+from plimsoll_worker.apart import Working, begin
 
 logger = logging.getLogger("plimsoll.worker")
 
@@ -20,15 +21,19 @@ AT_ONCE = 20
 ATTEMPTS = 5
 
 
-async def tell_due() -> int:
+async def tell_due(working: Working) -> int:
+    """Takes what is due and does not wait for it: a Git host that hangs makes nobody
+    else's commit late."""
+    if (room := AT_ONCE - len(working)) <= 0:
+        return 0
     async with session_for_org(None, NOTHING) as session:
-        claimed = await repo.claim(session, limit=AT_ONCE, attempts=ATTEMPTS)
+        claimed = await repo.claim(session, limit=room, attempts=ATTEMPTS)
     for item in claimed:
-        try:
-            await _tell(item.organization_id, item.run_id, item.attempts)
-        except Exception:
-            # Somebody else's commit is not held up by this one, which is tried again.
-            logger.exception("telling the commit of run %s failed", item.run_id)
+        begin(
+            working,
+            _tell(item.organization_id, item.run_id, item.attempts),
+            f"telling the commit of run {item.run_id}",
+        )
     return len(claimed)
 
 

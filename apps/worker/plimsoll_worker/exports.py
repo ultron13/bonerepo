@@ -23,10 +23,13 @@ from plimsoll_api.db.session import session_for_org
 from plimsoll_api.exporting import influx
 from plimsoll_api.repositories import destinations as repo
 from plimsoll_api.routers.destinations import token_of
+from plimsoll_worker.apart import Working, begin, under_way
 
 logger = logging.getLogger(__name__)
 
 AT_ONCE = 8
+# One that is slow, with many runs, would otherwise have every place there is.
+AT_ONCE_EACH = 2
 # How long one slice may take before another worker assumes this one died.
 HOLD_SECONDS = 120
 EVERY_SECONDS = 5
@@ -42,13 +45,23 @@ CLOCKS_DIFFER = timedelta(minutes=2)
 LONGEST_PAUSE_SECONDS = 300
 
 
-async def export_due() -> int:
-    """One round. Returns how many exports were worked on."""
+async def export_due(working: Working) -> int:
+    """Takes what is due and does not wait for it."""
+    if (room := AT_ONCE - len(working)) <= 0:
+        return 0
     async with session_for_org(None, NOTHING) as session:
-        due = await repo.claim(session, limit=AT_ONCE, hold_seconds=HOLD_SECONDS)
-    await asyncio.gather(
-        *(_export(row.organization_id, row.destination_id, row.run_id) for row in due)
-    )
+        due = await repo.claim(session, limit=room, hold_seconds=HOLD_SECONDS)
+    for row in due:
+        to = f"exporting to {row.destination_id}"
+        if under_way(working, to) >= AT_ONCE_EACH:
+            async with session_for_org(row.organization_id, EVERYTHING) as session:
+                await repo.put_back(session, row.destination_id, row.run_id, due_in=EVERY_SECONDS)
+            continue
+        begin(
+            working,
+            _export(row.organization_id, row.destination_id, row.run_id),
+            f"{to} of run {row.run_id}",
+        )
     return len(due)
 
 

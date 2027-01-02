@@ -8,11 +8,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from plimsoll_api.repositories import runs
 from plimsoll_contracts.agent import Command
 from plimsoll_contracts.runs import RunStatus
 from plimsoll_worker import __main__ as worker
+from plimsoll_worker.bundle import StoreAway
 
 
 class Runtime:
@@ -21,14 +23,20 @@ class Runtime:
     def __init__(self) -> None:
         self.answers = False
         self.asked = 0
+        # What it has, whether or not anybody wrote it down.
+        self.there: list[Any] = []
+        self.removed: list[Any] = []
 
     async def teardown(self, handles: list[Any]) -> None:
         self.asked += 1
         if not self.answers:
             raise ConnectionError("no answer")
+        self.removed += [handle.external_ref for handle in handles]
 
     async def find_by_run(self, run_id: uuid.UUID) -> list[Any]:
-        raise ConnectionError("no answer")
+        if not self.answers:
+            raise ConnectionError("no answer")
+        return self.there
 
 
 class Stored:
@@ -213,3 +221,77 @@ async def test_a_worker_that_was_away_still_starts_what_it_finds_ready(
     monkeypatch.setattr(orchestrator, "_command", done)
     await orchestrator.reconcile(stored.run.id, uuid.uuid4())
     assert (RunStatus.RUNNING, Command.START) in told
+
+
+async def test_what_nobody_wrote_down_is_removed_as_well(
+    monkeypatch: pytest.MonkeyPatch, runtime: Runtime
+) -> None:
+    """A worker died while it made them, and the run was cancelled. They stayed for hours."""
+    runtime.answers = True
+    runtime.there = [
+        SimpleNamespace(ordinal=0, external_ref="made"),
+        SimpleNamespace(ordinal=1, external_ref="never written down"),
+    ]
+    stored = Stored(RunStatus.CANCELLED, timedelta(seconds=5), "RUNNING")
+    assert await _begin(monkeypatch, stored, runtime).reconcile(stored.run.id, uuid.uuid4())
+    assert runtime.removed == ["made", "never written down"]
+
+
+@pytest.mark.parametrize(
+    ("was_away", "since_back", "ends"), [(True, 0, False), (True, 61, True), (False, 0, True)]
+)
+async def test_what_nobody_could_write_down_is_no_silence(
+    monkeypatch: pytest.MonkeyPatch, runtime: Runtime, was_away: bool, since_back: int, ends: bool
+) -> None:
+    """The database was away for a minute, and with it every heartbeat. The generators were
+    sending all the time, and were given up as soon as it was back."""
+    runtime.answers = True
+    stored = Stored(RunStatus.RUNNING, timedelta(minutes=5), "RUNNING")
+    stored.run.started_at = datetime.now(UTC)
+    stored.generator.last_heartbeat = datetime.now(UTC) - timedelta(seconds=65)
+    orchestrator = _begin(monkeypatch, stored, runtime)
+    lost = []
+
+    async def mark(*how: Any) -> None:
+        lost.append(how)
+
+    async def nothing(*_: Any) -> None:
+        return None
+
+    for name in ("_target_failing", "_limit_egress", "_chart", "_hold_the_disk"):
+        monkeypatch.setattr(orchestrator, name, nothing)
+    monkeypatch.setattr(orchestrator, "_mark_lost", mark)
+    if was_away:
+
+        async def gone(*_: Any) -> Any:
+            raise OperationalError("SELECT", {}, ConnectionError("no answer"))
+
+        monkeypatch.setattr(runs, "get", gone)
+        with pytest.raises(OperationalError):
+            await orchestrator.reconcile(stored.run.id, uuid.uuid4())
+        monkeypatch.setattr(runs, "get", stored.get)
+        await orchestrator.reconcile(stored.run.id, uuid.uuid4())
+        assert not lost
+        assert orchestrator._database_back is not None
+        orchestrator._database_back -= timedelta(seconds=since_back)
+    await orchestrator.reconcile(stored.run.id, uuid.uuid4())
+    assert bool(lost) is ends
+
+
+@pytest.mark.parametrize(
+    ("fault", "said"),
+    [(StoreAway(), "could not be stored"), (ConnectionError(), "could not be fetched")],
+)
+async def test_it_says_whether_the_plan_or_the_store_was_out_of_reach(
+    monkeypatch: pytest.MonkeyPatch, runtime: Runtime, fault: Exception, said: str
+) -> None:
+    async def failed(*_: Any) -> Any:
+        raise fault
+
+    runtime.answers = True
+    stored = Stored(RunStatus.QUEUED, timedelta(seconds=1))
+    orchestrator = _begin(monkeypatch, stored, runtime)
+    monkeypatch.setattr(orchestrator, "_stage", failed)
+    with pytest.raises(type(fault)):
+        await orchestrator.reconcile(stored.run.id, uuid.uuid4())
+    assert said in stored.run.summary["reason"]

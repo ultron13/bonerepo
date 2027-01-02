@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.config import get_settings
@@ -69,7 +69,8 @@ from plimsoll_contracts.performance_tests import SlaRuleSpec
 from plimsoll_contracts.runs import TERMINAL_GENERATOR_STATUSES, GeneratorStatus, RunStatus
 from plimsoll_contracts.targets import reachable
 from plimsoll_worker.addresses import place_of
-from plimsoll_worker.bundle import BundleRef, stage
+from plimsoll_worker.apart import Working
+from plimsoll_worker.bundle import BundleRef, StoreAway, stage
 from plimsoll_worker.events import (
     RUN_COMPLETED,
     RUN_FAILED,
@@ -169,6 +170,8 @@ SWEEP_SECONDS = 60
 # and when to leave it. They were told to end, and do so by themselves.
 REMOVE_AGAIN_SECONDS = 30
 REMOVE_FOR = timedelta(hours=1)
+# A database that takes this long was away for everybody else as well.
+SLOW_TO_ANSWER = 10
 # Judging is tried again on the next tick. After this many failures the run is
 # closed with a verdict that says so, instead of never closing.
 JUDGING_ATTEMPTS = 5
@@ -221,6 +224,9 @@ class Orchestrator:
         self._disk_after: dict[uuid.UUID, float] = {}
         # When the generators of a run that is over are next asked to go.
         self._remove_after: dict[uuid.UUID, float] = {}
+        # Whether the database was away when it was last asked, and since when it is back.
+        self._database_away = False
+        self._database_back: datetime | None = None
         # The API and the object store, as a generator knows them.
         self._control: list[tuple[str, int]] = []
 
@@ -253,13 +259,20 @@ class Orchestrator:
 
     async def reconcile(self, run_id: uuid.UUID, org_id: uuid.UUID) -> bool:
         """Returns whether the run is finished with. One tick, one decision."""
-        async with session_for_org(org_id, EVERYTHING) as session:
-            run = await repo.get(session, run_id)
-            if run is None:
-                # Its transaction rolled back, or it never committed. Nothing
-                # to do, and nothing to keep.
-                return True
-            generators = await repo.generators_for(session, run_id)
+        asked = asyncio.get_running_loop().time()
+        try:
+            async with session_for_org(org_id, EVERYTHING) as session:
+                run = await repo.get(session, run_id)
+                if run is None:
+                    # Its transaction rolled back, or it never committed. Nothing
+                    # to do, and nothing to keep.
+                    return True
+                generators = await repo.generators_for(session, run_id)
+        except (SQLAlchemyError, OSError):
+            self._database_away = True
+            raise
+        if self._database_away or asyncio.get_running_loop().time() - asked > SLOW_TO_ANSWER:
+            self._database_away, self._database_back = False, datetime.now(UTC)
 
         if await self._hold_the_disk(run, org_id):
             return False
@@ -285,6 +298,7 @@ class Orchestrator:
             degraded=bool(run.degraded),
             since=run.status_changed_at,
             target_failing=failing is not None,
+            back_since=self._database_back,
         )
         decision = decide(view)
         WORKER_DECISIONS.labels(decision=decision.name).inc()
@@ -439,6 +453,9 @@ class Orchestrator:
             # repository must fail the run, not produce generators with
             # nothing to execute.
             bundle = await self._stage(run, org_id)
+        except StoreAway:
+            await self._fail(run, org_id, NOT_STORED)
+            raise
         except Exception:
             await self._fail(run, org_id, "The plan could not be fetched from its repository.")
             raise
@@ -664,7 +681,7 @@ class Orchestrator:
     async def _mark_lost(self, run_id: uuid.UUID, org_id: uuid.UUID, view: RunView) -> None:
         async with session_for_org(org_id, EVERYTHING) as session:
             for generator in view.generators:
-                if is_silent(generator, view.now):
+                if is_silent(generator, view.now, view.back_since):
                     await repo.set_generator_status(
                         session, run_id, generator.ordinal, GeneratorStatus.LOST
                     )
@@ -694,7 +711,16 @@ class Orchestrator:
             if row.external_ref
         ]
         try:
-            await (await self._runtime_for(run, org_id)).teardown(handles)
+            runtime = await self._runtime_for(run, org_id)
+            await runtime.teardown(handles)
+            # And what a worker had made and died before it was written down.
+            known = {handle.external_ref for handle in handles}
+            if unknown := [
+                handle
+                for handle in await runtime.find_by_run(run.id)
+                if handle.external_ref not in known
+            ]:
+                await runtime.teardown(unknown)
         except Exception:
             logger.exception("the generators of run %s could not be removed", run.id)
             return len(handles), False
@@ -1006,6 +1032,10 @@ class Orchestrator:
         return gone
 
 
+NOT_STORED = (
+    "The plan was fetched, and could not be stored where the generators get it from. Look at "
+    "the file storage of this installation."
+)
 NO_LIMITS = (
     "The limits on where this run may connect could not be put in place, so it was not started "
     "and sent nothing. The worker's log says what Docker or the cluster answered."
@@ -1287,50 +1317,21 @@ async def _serve_probes(
             await bus.acknowledge(POOL_PROBES, WORKER_GROUP, delivery)
 
 
-async def _deliver_webhooks(stopping: asyncio.Event) -> None:
-    """Send events onward, on its own task: somebody else's server answers at
-    somebody else's pace."""
-    working: set[asyncio.Task[None]] = set()
-    try:
+async def _apart(
+    name: str, stopping: asyncio.Event, due: Callable[[Working], Awaitable[int]], *, every: float
+) -> None:
+    """What waits for somebody else's server. Every few seconds, as much as there is room
+    for, and none of it waited for until the worker stops."""
+    working: Working = set()
+
+    async def forever() -> None:
         while not stopping.is_set():
-            await deliver_due(working)
+            await due(working)
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stopping.wait(), timeout=WEBHOOK_INTERVAL_SECONDS)
-    finally:
-        if working:
-            await asyncio.wait(working, timeout=SHUTDOWN_GRACE_SECONDS - 5)
+                await asyncio.wait_for(stopping.wait(), timeout=every)
 
-
-async def _export_results(stopping: asyncio.Event) -> None:
-    """Pass results on, on a loop of its own: a receiver that is slow or gone
-    delays nothing but itself."""
-    while not stopping.is_set():
-        await export_due()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stopping.wait(), timeout=EXPORT_INTERVAL_SECONDS)
-
-
-async def _notify(stopping: asyncio.Event) -> None:
-    while not stopping.is_set():
-        await notify_due()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stopping.wait(), timeout=NOTIFY_INTERVAL_SECONDS)
-
-
-async def _tell_commits(stopping: asyncio.Event) -> None:
-    while not stopping.is_set():
-        await tell_due()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stopping.wait(), timeout=VERDICT_INTERVAL_SECONDS)
-
-
-async def _start_schedules(stopping: asyncio.Event) -> None:
-    working: set[asyncio.Task[None]] = set()
     try:
-        while not stopping.is_set():
-            await start_due(working)
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stopping.wait(), timeout=SCHEDULE_INTERVAL_SECONDS)
+        await _survive_the_broker(name, stopping, forever)
     finally:
         if working:
             await asyncio.wait(working, timeout=SHUTDOWN_GRACE_SECONDS - 5)
@@ -1366,6 +1367,18 @@ async def _survive_the_broker(
                 await asyncio.wait_for(stopping.wait(), timeout=BROKER_RETRY_SECONDS)
 
 
+async def _clear_files() -> int:
+    return await asyncio.to_thread(clear_expired)
+
+
+CLEARED: tuple[tuple[str, Callable[[], Awaitable[int]]], ...] = (
+    ("finished sign-in session(s)", purge_dead_sessions),
+    ("receipt(s) of measurements", purge_receipts),
+    ("artifact(s) past their retention", _clear_files),
+    ("metric window(s) past their retention", purge_metrics),
+)
+
+
 async def _maintain(orchestrator: Orchestrator, stopping: asyncio.Event) -> None:
     """Clear what nothing will read again, on a slow loop of its own.
 
@@ -1378,19 +1391,13 @@ async def _maintain(orchestrator: Orchestrator, stopping: asyncio.Event) -> None
     down is every run stopping.
     """
     while not stopping.is_set():
-        try:
-            removed = await purge_dead_sessions()
-            if removed:
-                logger.info("cleared %d finished sign-in session(s)", removed)
-            await purge_receipts()
-            removed = await asyncio.to_thread(clear_expired)
-            if removed:
-                logger.info("cleared %d artifact(s) past their retention", removed)
-            removed = await purge_metrics()
-            if removed:
-                logger.info("cleared %d metric window(s) past their retention", removed)
-        except Exception:
-            logger.exception("clearing expired rows failed")
+        # Each on its own: a store that is away is no reason for a table to grow.
+        for what, clear in CLEARED:
+            try:
+                if removed := await clear():
+                    logger.info("cleared %d %s", removed, what)
+            except Exception:
+                logger.exception("clearing %s failed", what)
         # Every runtime, not only the ones already built. Clients are created
         # on demand, so a worker that has just started has none -- and a
         # worker that has just started is exactly when the orphans from the
@@ -1587,7 +1594,7 @@ async def main() -> None:
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(received, _stop(stopping, received))
 
-    # Six loops, one process: a long reconciliation must never delay a probe,
+    # One process, and a loop for each kind of work: a long reconciliation must never delay a probe,
     # a probe must never delay a run, a burst of metrics must delay neither,
     # and somebody else's server taking ten seconds to answer must delay nothing
     # at all.
@@ -1602,11 +1609,11 @@ async def main() -> None:
             "probes", stopping, lambda: _serve_probes(bus, orchestrator, consumer, stopping)
         ),
         _survive_the_broker("metrics", stopping, lambda: _ingest_metrics(bus, consumer, stopping)),
-        _survive_the_broker("webhooks", stopping, lambda: _deliver_webhooks(stopping)),
-        _survive_the_broker("exports", stopping, lambda: _export_results(stopping)),
-        _survive_the_broker("notifications", stopping, lambda: _notify(stopping)),
-        _survive_the_broker("verdicts", stopping, lambda: _tell_commits(stopping)),
-        _survive_the_broker("schedules", stopping, lambda: _start_schedules(stopping)),
+        _apart("webhooks", stopping, deliver_due, every=WEBHOOK_INTERVAL_SECONDS),
+        _apart("exports", stopping, export_due, every=EXPORT_INTERVAL_SECONDS),
+        _apart("notifications", stopping, notify_due, every=NOTIFY_INTERVAL_SECONDS),
+        _apart("verdicts", stopping, tell_due, every=VERDICT_INTERVAL_SECONDS),
+        _apart("schedules", stopping, start_due, every=SCHEDULE_INTERVAL_SECONDS),
         serve(SERVE_PORT, stopping),
     )
     try:

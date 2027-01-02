@@ -1,5 +1,7 @@
 """What is said, and to whom it may be."""
 
+import asyncio
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -132,3 +134,24 @@ def test_mail_needs_a_server_and_keeps_to_the_domains(monkeypatch: pytest.Monkey
     with pytest.raises(send.NotSent, match=r"a@b\.co"):
         send.service(ChannelKind.EMAIL, "me@example.com, a@b.co")
     assert send.service(ChannelKind.EMAIL, "me@Example.com")
+
+
+async def test_what_is_said_of_one_is_not_said_of_another(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Twenty are told at once, and Apprise's own capture hears them all."""
+    both = threading.Barrier(2, timeout=5)
+
+    def refuse(self: Any, *_: Any, body: str, **__: Any) -> bool:
+        both.wait()
+        self.logger.warning("Failed to send to Slack: error=%s.", body)
+        both.wait()
+        return False
+
+    monkeypatch.setattr(apprise.plugins.slack.NotifySlack, "notify", refuse)
+    said = await asyncio.gather(
+        *(
+            send.send(ChannelKind.SLACK, SLACK, message.Message("t", code, True))
+            for code in ("404", "500")
+        ),
+        return_exceptions=True,
+    )
+    assert ["HTTP 404" in str(said[0]), "HTTP 500" in str(said[1])] == [True, True]

@@ -12,7 +12,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from plimsoll_contracts.jmx import PROPERTY, VARIABLE, PlanSummary
+from plimsoll_contracts.jmx import EXTRACTED_SUFFIX, PROPERTY, VARIABLE, PlanSummary
 
 # A variable may be defined in terms of another; this stops a cycle.
 MAX_EXPANSIONS = 5
@@ -166,11 +166,16 @@ def resolve_host(host: str, summary: PlanSummary, stored: Mapping[str, str]) -> 
 
     def variable(match: re.Match[str]) -> str:
         name = match.group(1)
-        if name in summary.runtime:
+        # An extractor called TOKEN sets TOKEN_1 as well.
+        if name in summary.runtime or EXTRACTED_SUFFIX.sub("", name) in summary.runtime:
             return match.group(0)
         return summary.defined.get(name, stored.get(name, match.group(0)))
 
     def prop(match: re.Match[str]) -> str:
+        late = summary.runtime_properties
+        if late is None or match.group(1) in late:
+            # Set by the plan itself, before this or after it.
+            return match.group(0)
         return stored.get(match.group(1)) or (match.group(2) or "").strip() or match.group(0)
 
     resolved = host.strip()
