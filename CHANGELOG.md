@@ -7,12 +7,36 @@ version may change an interface.
 
 ## Not released yet
 
+### Before you upgrade
+
+- **A plan whose host is a property or variable that the plan itself sets on its way is refused now**,
+  and the check says that only the run would know it. Give such a host from outside.
+
 ### Fixed
 
 - **Stop and Cancel said that nothing had been done, when it had.** With Redis out of reach, both answered 503 and "the request was not applied". The run was stopped all the same, and its generators heard it with their next heartbeat. The answer is now that of the run.
 - **A run is no longer given up because the database was away for a minute.** The generators went on, and nobody could write their heartbeats down. As soon as the database was back, the worker took them for lost and failed the run. It now gives them their full time again from then on.
 - **Generators that a dead worker had made are removed when the run is cancelled.** Where the worker died before it wrote them down, and the run was ended before another took it, nobody looked for them, and they stayed until their own time was up.
 - **A run that cannot start because the file storage is away says so.** It blamed the repository of the test plan.
+- **Variables that a script or a database query sets were called missing.** JMeter saves a quote in a
+  script as `&quot;`, and that was not read.
+- **A run failed when its errors quoted pages of thousands of lines.** Reading one part of its results
+  could take a minute. It takes a moment now. It takes the generator image of this version.
+- **With very few users for a generator, most of them could be missing from a `PASS`.** One of three was
+  enough. Never more than a fifth may be missing now, so with fewer than five all have to come.
+
+### Security
+
+- **Guesses at a password that came all at once were not counted until later.** Of 200 sent together 22
+  were looked at, and not 8. Each waits for those before it now. Many who know the password may
+  still come at once.
+- **A repository could point at places where webhooks may not.** At Azure's own host, and through NAT64
+  or 6to4 at a cloud's credentials or a private network, where the network has such a way. One
+  check is asked for both now.
+- **A host that a plan sets while it runs was judged by its default.** With `__setProperty`, from a script,
+  or from the result of a query. The network's limits held it back; the check did not say so.
+- **A plan written by hand could still hide a part that is switched off** from the check, with a second
+  name for it or a number in the path to it. JMeter never saves one like that.
 
 ## 0.1.19 (2027-01-02)
 

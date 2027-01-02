@@ -18,6 +18,8 @@ from plimsoll_contracts.metrics import WINDOW_SECONDS
 HELD_UP = 3
 # A plan may pause, and the last pause may be cut off, or be the longest.
 PAUSES = 2
+# Two people are nothing of a hundred, and most of three.
+OF_FEW = 1 / 5
 
 
 @dataclass(frozen=True)
@@ -87,7 +89,8 @@ def look(
         pause, empty = max(pause, empty), 0
         users = there[at] if at in there else max(wait.users[ordinal] for wait in under_way)
         if users < given and (
-            users < (1 - may_miss) * most or given - users > max(may_miss_people, may_miss * given)
+            users < (1 - may_miss) * most
+            or given - users > max(min(may_miss_people, OF_FEW * given), may_miss * given)
         ):
             short += 1
             fewest = users if fewest is None else min(fewest, users)

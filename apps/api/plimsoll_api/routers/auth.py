@@ -8,7 +8,7 @@ from fastapi import APIRouter, Cookie, Request, Response
 from plimsoll_api.config import get_settings
 from plimsoll_api.db.reach import EVERYTHING, NOTHING
 from plimsoll_api.db.session import session_for_org
-from plimsoll_api.dependencies import AnonymousSession, CurrentPrincipal, TenantSession
+from plimsoll_api.dependencies import CurrentPrincipal, TenantSession
 from plimsoll_api.errors import PlimsollError
 from plimsoll_api.observability import AUTH_FAILURES
 from plimsoll_api.repositories import identity_providers
@@ -16,8 +16,8 @@ from plimsoll_api.repositories import users as user_repo
 from plimsoll_api.security.throttle import (
     Throttled,
     client_address,
-    closed_accounts,
     record_failure,
+    trying,
 )
 from plimsoll_api.security.tokens import issue_access_token
 from plimsoll_api.services import audit, own_groups, passwords, security_events
@@ -66,22 +66,27 @@ async def login(
     body: LoginRequest,
     request: Request,
     response: Response,
-    session: AnonymousSession,
 ) -> TokenResponse:
     address = client_address(request)
-    # Before the password is checked, so a throttled request does not take as
-    # long as a real one and become a way to learn which accounts exist.
     try:
-        closed = await closed_accounts(body.email, address)
-        access, refresh, ttl = await authenticate(
-            session,
-            body.email,
-            body.password,
-            address,
-            new_password=body.new_password,
-            organization=body.organization,
-            closed=closed,
-        )
+        # Before the password is checked, so a throttled request does not take as long as a
+        # real one and become a way to learn which accounts exist. And before the database:
+        # those who wait for their turn hold none of its connections.
+        async with trying(body.email, address) as closed:
+            try:
+                async with session_for_org(None, NOTHING) as session:
+                    access, refresh, ttl = await authenticate(
+                        session,
+                        body.email,
+                        body.password,
+                        address,
+                        new_password=body.new_password,
+                        organization=body.organization,
+                        closed=closed,
+                    )
+            except AuthenticationFailed as exc:
+                await record_failure(body.email, address, exc.tried)
+                raise
     except Throttled:
         AUTH_FAILURES.labels(reason="throttled").inc()
         security_events.later(
@@ -106,7 +111,6 @@ async def login(
         ) from exc
     except AuthenticationFailed as exc:
         AUTH_FAILURES.labels(reason="password").inc()
-        await record_failure(body.email, address, exc.tried)
         security_events.later(
             security_events.sign_in_refused(
                 body.email, address, "auth.sign_in_refused", body.organization
@@ -135,18 +139,19 @@ async def change_password(
         raise PlimsollError(ErrorCode.NOT_FOUND, "The account no longer exists.")
     address = client_address(request)
     # A page that somebody left open is not a place to try passwords at leisure.
-    if str(principal.user_id) in await closed_accounts(profile.email, address):
-        raise Throttled
-    try:
-        await passwords.choose(
-            session, principal.user_id, current=body.current_password, new=body.new_password
-        )
-    except passwords.PasswordNotRight as exc:
-        await record_failure(profile.email, address, [principal.user_id])
-        # Not a 401, which says that the session is over.
-        raise PlimsollError(
-            ErrorCode.VALIDATION_FAILED, "The current password is not right."
-        ) from exc
+    async with trying(profile.email, address, patience=0) as closed:
+        if str(principal.user_id) in closed:
+            raise Throttled
+        try:
+            await passwords.choose(
+                session, principal.user_id, current=body.current_password, new=body.new_password
+            )
+        except passwords.PasswordNotRight as exc:
+            await record_failure(profile.email, address, [principal.user_id])
+            # Not a 401, which says that the session is over.
+            raise PlimsollError(
+                ErrorCode.VALIDATION_FAILED, "The current password is not right."
+            ) from exc
     await audit.record(
         session,
         principal=principal,

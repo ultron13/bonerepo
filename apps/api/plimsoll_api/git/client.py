@@ -28,6 +28,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 from plimsoll_api.config import get_settings
+from plimsoll_api.security.addresses import is_public
 from plimsoll_contracts import host_keys
 
 logger = logging.getLogger(__name__)
@@ -136,7 +137,7 @@ async def _check_destination(url: str) -> list[str]:
         raise GitError("The Git host could not be found.") from exc
     # In the resolver's order, which puts first what this machine can reach best.
     addresses = list(dict.fromkeys(str(entry[4][0]) for entry in found))
-    if not addresses or any(not ipaddress.ip_address(a).is_global for a in addresses):
+    if not addresses or any(not is_public(ipaddress.ip_address(a)) for a in addresses):
         raise GitError(
             "The Git host resolves to a private address. An operator can permit it with "
             "PLIMSOLL_GIT_ALLOWED_HOSTS."
