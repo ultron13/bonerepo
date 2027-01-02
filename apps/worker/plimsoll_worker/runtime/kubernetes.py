@@ -56,6 +56,8 @@ COMPONENT_LABEL = "plimsoll.component"
 COMPONENT = "generator"
 
 DEFAULT_NAMESPACE = "plimsoll-generators"
+# Another worker may write the policy of a run between our reading and our writing.
+POLICY_TRIES = 5
 
 
 def pod_name(run_id: uuid.UUID, ordinal: int) -> str:
@@ -70,6 +72,19 @@ def pod_name(run_id: uuid.UUID, ordinal: int) -> str:
 
 def policy_name(run_id: uuid.UUID | str) -> str:
     return f"plimsoll-run-{run_id}"
+
+
+def _addresses_in(policy: Any) -> set[str]:
+    """Each single address that a run's policy lets through. Its networks are in the run."""
+    found = set()
+    for rule in policy.spec.egress or []:
+        for place in rule.to or []:
+            if place.ip_block is None:
+                continue
+            network = ipaddress.ip_network(place.ip_block.cidr, strict=False)
+            if network.num_addresses == 1:
+                found.add(str(network.network_address))
+    return found
 
 
 def _run_of(pod: str) -> str:
@@ -175,23 +190,73 @@ class KubernetesRuntime:
         # Added to and never taken from: a generator may still hold a connection to
         # an address that its name has stopped giving.
         reached |= await asyncio.to_thread(look_up_all, egress.hosts)
-        blocks = [
-            block
-            for target in [*sorted(reached), *egress.networks]
-            for block in within(target, self._permitted)
-        ]
+        blocks = self._blocks(reached, egress)
         if not blocks:
             raise LimitsNotApplied(await asyncio.to_thread(self._nowhere, egress))
         if self._applied.get(run_id) == blocks:
             return
         api = await self._networking()
-        body = {
+        try:
+            for _ in range(POLICY_TRIES):
+                try:
+                    await api.create_namespaced_network_policy(
+                        self._namespace, self._policy(run_id, blocks)
+                    )
+                    break
+                except ApiException as exc:
+                    if exc.status != 409:
+                        raise
+                # Several workers look after one run in turn, and each has seen the addresses
+                # that it has seen. What is there is the only place that has them all.
+                try:
+                    there = await api.read_namespaced_network_policy(
+                        policy_name(run_id), self._namespace
+                    )
+                except ApiException as exc:
+                    if exc.status != 404:
+                        raise
+                    continue
+                reached |= _addresses_in(there)
+                blocks = self._blocks(reached, egress)
+                try:
+                    await api.replace_namespaced_network_policy(
+                        policy_name(run_id),
+                        self._namespace,
+                        # Refused when another worker has changed it since.
+                        self._policy(run_id, blocks, there.metadata.resource_version),
+                    )
+                    break
+                except ApiException as exc:
+                    if exc.status not in (404, 409):
+                        raise
+            else:
+                raise LimitsNotApplied("The run's network policy keeps being changed by others.")
+        except ApiException as exc:
+            if exc.status != 403:
+                raise
+            raise LimitsNotApplied(
+                "The worker may not read, create or change network policies. Upgrade the chart "
+                "with the images: its Role has to allow all three."
+            ) from exc
+        self._applied[run_id] = blocks
+
+    def _blocks(self, reached: set[str], egress: Egress) -> list[dict[str, Any]]:
+        blocks: list[dict[str, Any]] = []
+        for target in [*sorted(reached), *egress.networks]:
+            blocks += [b for b in within(target, self._permitted) if b not in blocks]
+        return blocks
+
+    def _policy(
+        self, run_id: uuid.UUID, blocks: list[dict[str, Any]], version: str | None = None
+    ) -> dict[str, Any]:
+        return {
             "apiVersion": "networking.k8s.io/v1",
             "kind": "NetworkPolicy",
             "metadata": {
                 "name": policy_name(run_id),
                 "namespace": self._namespace,
                 "labels": {RUN_LABEL: str(run_id), COMPONENT_LABEL: COMPONENT},
+                **({"resourceVersion": version} if version else {}),
             },
             "spec": {
                 "podSelector": {"matchLabels": {RUN_LABEL: str(run_id)}},
@@ -199,23 +264,6 @@ class KubernetesRuntime:
                 "egress": [{"to": [{"ipBlock": block} for block in blocks]}],
             },
         }
-        try:
-            try:
-                await api.create_namespaced_network_policy(self._namespace, body)
-            except ApiException as exc:
-                if exc.status != 409:
-                    raise
-                await api.replace_namespaced_network_policy(
-                    policy_name(run_id), self._namespace, body
-                )
-        except ApiException as exc:
-            if exc.status != 403:
-                raise
-            raise LimitsNotApplied(
-                "The worker may not create or change network policies. Upgrade the chart with "
-                "the images: its Role has to allow both."
-            ) from exc
-        self._applied[run_id] = blocks
 
     def _nowhere(self, egress: Egress) -> str:
         found = ", ".join(

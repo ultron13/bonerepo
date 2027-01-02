@@ -9,6 +9,10 @@ version may change an interface.
 
 ### Fixed
 
+- **With two workers, an address that a run had been let through to could be closed again.** When a
+  target's name moved to other addresses during a run, each worker wrote the network limits from
+  what it had seen itself. The chart has two workers unless told otherwise. They add to what is
+  there now. On Docker, a worker that takes a run over leaves its network guard alone.
 - **A run could pass on part of its results when the disk of a generator's machine was full.** JMeter
   says nothing when a result does not fit, and goes on. What it could write was judged as if it
   were all. A generator stops now while there are still 64 MB, and the run fails and says why. It
