@@ -104,53 +104,41 @@ async def ended(session: AsyncSession, run_id: uuid.UUID) -> float | None:
     return None if said is None else float(said)
 
 
-async def users_there(
-    session: AsyncSession,
-    run_id: uuid.UUID,
-    *,
-    since: datetime,
-    before: datetime,
-    may_miss: float,
-    may_miss_people: int,
-) -> list[sa.Row[Any]]:
-    """For each generator, in how many of its windows it had fewer users than it was given,
-    and how few that was.
-
-    Fewer than it once had, or fewer than it was given by more than `may_miss_people`: a plan
-    that shares its users out between groups may round some away, and those never were there.
-    """
+async def users_by_window(session: AsyncSession, run_id: uuid.UUID) -> list[sa.Row[Any]]:
+    """The most users that each generator had in each window that has a result of it."""
     return list(
         (
             await session.execute(
                 sa.text(
-                    "WITH seen AS ("  # noqa: S608
-                    "  SELECT time, u.key::int AS ordinal, max(u.value::int) AS users "
-                    "  FROM (SELECT time, CASE WHEN jsonb_typeof(tags->'users') = 'object' "
-                    f"           THEN tags->'users' ELSE '{{}}' END AS there {OF_THE_RUN}) w "
-                    "  CROSS JOIN LATERAL jsonb_each_text(w.there) u GROUP BY 1, 2), "
-                    "against AS ("
-                    "  SELECT s.*, g.assigned_users AS given, "
-                    "    max(s.users) OVER (PARTITION BY s.ordinal) AS most "
-                    "  FROM seen s JOIN run_generators g "
-                    "    ON g.run_id = :run AND g.ordinal = s.ordinal AND g.status <> 'LOST'), "
-                    "held AS ("
-                    "  SELECT *, users < given AND ("
-                    "    users < (1 - CAST(:share AS float8)) * most "
-                    "    OR given - users > greatest(CAST(:people AS float8), "
-                    "                                CAST(:share AS float8) * given)) AS short "
-                    "  FROM against WHERE time >= :since AND time < :before) "
-                    "SELECT ordinal, given, count(*) AS windows, "
-                    "  count(*) FILTER (WHERE short) AS short, "
-                    "  min(users) FILTER (WHERE short) AS fewest "
-                    "FROM held GROUP BY ordinal, given ORDER BY ordinal"
+                    "SELECT extract(epoch FROM time)::bigint AS at, u.key::int AS ordinal, "  # noqa: S608
+                    "  max(u.value::int) AS users "
+                    "FROM (SELECT time, CASE WHEN jsonb_typeof(tags->'users') = 'object' "
+                    f"        THEN tags->'users' ELSE '{{}}' END AS there {OF_THE_RUN}) w "
+                    "CROSS JOIN LATERAL jsonb_each_text(w.there) u GROUP BY 1, 2"
                 ),
-                {
-                    "run": run_id,
-                    "since": since,
-                    "before": before,
-                    "share": may_miss,
-                    "people": may_miss_people,
-                },
+                {"run": run_id},
+            )
+        ).all()
+    )
+
+
+async def slow_windows(
+    session: AsyncSession, run_id: uuid.UUID, *, since: int, before: int
+) -> list[sa.Row[Any]]:
+    """Those with a request that took longer than the window did, and was under way between
+    the two: what was being waited for while nothing else was written."""
+    return list(
+        (
+            await session.execute(
+                sa.text(
+                    "SELECT at, name, ended, users FROM ("  # noqa: S608
+                    "  SELECT extract(epoch FROM time)::bigint AS at, entity_id AS name, "
+                    "    (tags->>'ended')::float8 AS ended, tags->'users' AS users "
+                    f"  {OF_THE_RUN}) AS w "
+                    "WHERE ended > at + :window AND ended > :since AND at < :before "
+                    "ORDER BY at, name"
+                ),
+                {"run": run_id, "window": WINDOW_SECONDS, "since": since, "before": before},
             )
         ).all()
     )

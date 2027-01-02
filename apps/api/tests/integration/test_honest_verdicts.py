@@ -15,8 +15,8 @@ RULES = [
 ]
 
 
-def _of(client: httpx.Client, branch: str) -> str:
-    test_id = _short_test(client, seconds=10, rules=RULES)
+def _of(client: httpx.Client, branch: str, *, seconds: int = 10, users: int = 2) -> str:
+    test_id = _short_test(client, seconds=seconds, users=users, rules=RULES)
     test = client.get(f"/api/v1/tests/{test_id}").json()
     plans = [{**test["plans"][0], "pinnedRef": branch}]
     # Nothing but the verdict is to end it.
@@ -87,3 +87,21 @@ def test_the_steps_of_a_request_are_not_requests(admin_client: httpx.Client) -> 
     # A picture of the page is missing, every time: one failure and not two.
     assert checkout[1] == checkout[0] > 0
     assert results["overall"]["count"] == browse[0] + checkout[0]
+
+
+def test_a_target_that_hangs_on_the_way_does_not_pass(admin_client: httpx.Client) -> None:
+    """Ten seconds of every thirty, and then everybody has an answer. Each limit is kept: the
+    time in which nothing came back is in none of them."""
+    run, results = _ended(admin_client, _of(admin_client, "stalling", seconds=80))
+    assert results["overall"]["p50"] < 2_000
+    assert {rule["verdict"] for rule in run["summary"]["sla"]["rules"]} == {"PASS"}
+    assert run["slaResult"] == "INCONCLUSIVE", run["summary"]["sla"]
+    assert "Nothing came back: generator 0" in run["summary"]["sla"]["detail"]
+
+
+def test_what_prepares_a_test_is_none_of_its_load(admin_client: httpx.Client) -> None:
+    """One user works for twelve seconds before the five of the load do. They are not fewer
+    than was asked for."""
+    run, results = _ended(admin_client, _of(admin_client, "prepared", seconds=30, users=5))
+    assert "Stock the shelves" in {item["transaction"] for item in results["transactions"]}
+    assert run["slaResult"] == "PASS", run["summary"]["sla"]

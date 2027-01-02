@@ -626,6 +626,8 @@ rules. Do not remove one: the rules stay, and stop following a target that moves
   acknowledged. Repeats are recognised and counted once.
 - **The control plane is away for more than a minute.** Generators stop their own
   load, because nobody could tell them to.
+- **The disk of a generator's machine fills up.** The generator stops while there are still 64 MB,
+  and the run fails and says so. Results that do not fit are lost, and JMeter does not say it.
 - **Docker or the cluster does not answer the worker.** A run that cannot get its generators
   fails after ten minutes and says so. One that was under way still gets its verdict. Its
   generators are told to end through the API; the worker tries to remove them for an hour. The

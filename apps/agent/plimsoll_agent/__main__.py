@@ -244,7 +244,7 @@ async def _prepare(
         runnable,
         variables,
         Scrubber(variables, known=hosts),
-        Transactions(summary.requests),
+        Transactions(summary.requests, summary.aside_groups),
     )
 
 
@@ -263,6 +263,11 @@ FULL = (
     "Stopped: a generator had written nearly as much to its disk as it may. A long test at a "
     "high rate has large results. Share it among more generators, take listeners that save "
     "to files out of the plan, or ask an operator for a higher PLIMSOLL_GENERATOR_DISK_LIMIT."
+)
+NO_ROOM = (
+    "Stopped: the disk of the machine that this generator runs on is nearly full, and results "
+    "that do not fit are lost without a word. Make room there. Old images, other containers and "
+    "backups are what usually takes it."
 )
 CROWDED = (
     "Stopped: more users were under way at once than the test allows. They arrive faster than "
@@ -341,7 +346,7 @@ async def _generate(
             lambda: folder.users,
         )
     finally:
-        loaded = time.monotonic() - begun
+        loaded, over = time.monotonic() - begun, link.clock.now()
         # The folder gets to finish: its last pass carries the window JMeter
         # was still filling.
         finished.set()
@@ -355,6 +360,7 @@ async def _generate(
         **link.clock.report(),
         "first_request": folder.first,
         "loaded_seconds": loaded,
+        "load_over": over,
     }
     if outcome is Outcome.UNANSWERED:
         said["unanswered"] = True
@@ -427,6 +433,8 @@ async def run_agent() -> int:
             return await _conclude(link, AgentState.FAILED, CROWDED)
         if outcome is Outcome.FULL:
             return await _conclude(link, AgentState.FAILED, FULL)
+        if outcome is Outcome.NO_ROOM:
+            return await _conclude(link, AgentState.FAILED, NO_ROOM)
         if outcome not in (Outcome.COMPLETED, Outcome.UNANSWERED):
             return await _conclude(
                 link, AgentState.FAILED, "JMeter exited with an error; see jmeter.log."

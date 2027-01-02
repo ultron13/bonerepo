@@ -207,3 +207,34 @@ async def test_one_that_fills_the_disk_is_stopped_and_keeps_its_results(
     _write(engine, "sleep 0.3")
     context = replace(context, most_on_disk=2_000_000)
     assert await execute(context, asyncio.Event()) is Outcome.COMPLETED
+
+
+@pytest.mark.parametrize(
+    ("free", "expected"),
+    [
+        (execution.LEAST_FREE - 1, Outcome.NO_ROOM),
+        (execution.LEAST_FREE, Outcome.COMPLETED),
+    ],
+)
+async def test_it_stops_before_the_machine_has_no_room_left(
+    tmp_path: Path,
+    engine: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    free: int,
+    expected: Outcome,
+) -> None:
+    """JMeter swallows the error and goes on. The results that are there look whole."""
+    monkeypatch.setattr(execution, "DISK_SECONDS", 0.05)
+    monkeypatch.setattr(execution, "free_for", lambda _: free)
+    _write(engine, "sleep 0.5")
+    context = replace(_context(tmp_path), most_on_disk=None)
+    assert await execute(context, asyncio.Event()) is expected
+
+
+async def test_a_disk_that_was_full_at_the_end(
+    tmp_path: Path, engine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between the last look and the end."""
+    monkeypatch.setattr(execution, "free_for", lambda _: 4096)
+    _write(engine, "sleep 0.1")
+    assert await execute(_context(tmp_path), asyncio.Event()) is Outcome.NO_ROOM
