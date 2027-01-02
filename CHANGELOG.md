@@ -14,6 +14,8 @@ version may change an interface.
 
 ### Fixed
 
+- **A slow receiver keeps nobody else waiting.** Messages to Slack, Teams and mail, and results on commits, were sent one after the other for every organisation, and results to InfluxDB in rounds that lasted as long as the slowest. Each is now sent on its own, and no destination for results gets more than two of the eight places.
+- **The hourly clearing goes on when one part of it fails.** With the file storage out of reach, old measurements were not cleared either.
 - **Stop and Cancel said that nothing had been done, when it had.** With Redis out of reach, both answered 503 and "the request was not applied". The run was stopped all the same, and its generators heard it with their next heartbeat. The answer is now that of the run.
 - **A run is no longer given up because the database was away for a minute.** The generators went on, and nobody could write their heartbeats down. As soon as the database was back, the worker took them for lost and failed the run. It now gives them their full time again from then on.
 - **Generators that a dead worker had made are removed when the run is cancelled.** Where the worker died before it wrote them down, and the run was ended before another took it, nobody looked for them, and they stayed until their own time was up.

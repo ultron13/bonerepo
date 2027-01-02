@@ -216,3 +216,11 @@ async def test_a_run_from_before_the_destination_is_not_sent(row: Row) -> None:
 def test_a_window_has_time_to_be_completed() -> None:
     """An agent holds a window back for late samples before it is sent at all."""
     assert exports.SETTLED_AFTER >= timedelta(seconds=10)
+
+
+async def test_one_that_is_put_back_keeps_what_was_known(row: Row) -> None:
+    async with session_for_org(row.org, EVERYTHING) as session:
+        await repo.advance(session, row.destination, row.run, due_in=0, attempts=3)
+        await repo.put_back(session, row.destination, row.run, due_in=60)
+    kept = row.do("SELECT attempts, due_at > now() + interval '30 seconds' FROM result_exports")
+    assert kept == [(3, True)]

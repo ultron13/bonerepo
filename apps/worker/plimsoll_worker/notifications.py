@@ -14,6 +14,7 @@ from plimsoll_api.notifying.send import NotSent, send
 from plimsoll_api.repositories import notifications as repo
 from plimsoll_api.routers.notifications import target_of
 from plimsoll_contracts.notifications import ChannelKind, Tell
+from plimsoll_worker.apart import Working, begin
 
 logger = logging.getLogger("plimsoll.worker")
 
@@ -22,15 +23,19 @@ AT_ONCE = 20
 ATTEMPTS = 5
 
 
-async def notify_due() -> int:
+async def notify_due(working: Working) -> int:
+    """Takes what is due and does not wait for it: a service that hangs makes nobody
+    else's message late."""
+    if (room := AT_ONCE - len(working)) <= 0:
+        return 0
     async with session_for_org(None, NOTHING) as session:
-        claimed = await repo.claim(session, limit=AT_ONCE, attempts=ATTEMPTS)
+        claimed = await repo.claim(session, limit=room, attempts=ATTEMPTS)
     for item in claimed:
-        try:
-            await _tell(item.organization_id, item.channel_id, item.run_id, item.attempts)
-        except Exception:
-            # Somebody else's message is not held up by this one, which is tried again.
-            logger.exception("telling channel %s of run %s failed", item.channel_id, item.run_id)
+        begin(
+            working,
+            _tell(item.organization_id, item.channel_id, item.run_id, item.attempts),
+            f"telling channel {item.channel_id} of run {item.run_id}",
+        )
     return len(claimed)
 
 

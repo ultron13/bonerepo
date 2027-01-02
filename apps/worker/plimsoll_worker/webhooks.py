@@ -51,6 +51,7 @@ from plimsoll_api.security.webhooks import (
     sign,
 )
 from plimsoll_api.services import audit
+from plimsoll_worker.apart import Working, begin
 
 logger = logging.getLogger("plimsoll.worker")
 
@@ -74,24 +75,14 @@ class Unreachable(Exception):
     """Not now. Says why, for whoever looks at the subscription."""
 
 
-async def deliver_due(working: set[asyncio.Task[None]]) -> int:
+async def deliver_due(working: Working) -> int:
     """Takes the receivers something waits for, and does not wait for them."""
     if (room := AT_ONCE - len(working)) <= 0:
         return 0
     async with session_for_org(None, NOTHING) as session:
         claimed = await repo.claim(session, limit=room, hold_seconds=HOLD_SECONDS)
-
-    async def one(item: Any) -> None:
-        try:
-            await deliver_waiting(item.organization_id, item.id)
-        except Exception:
-            # Held for a while, and then anybody's again.
-            logger.exception("webhook %s could not be worked on", item.id)
-
     for item in claimed:
-        task = asyncio.create_task(one(item))
-        working.add(task)
-        task.add_done_callback(working.discard)
+        begin(working, deliver_waiting(item.organization_id, item.id), f"webhook {item.id}")
     return len(claimed)
 
 

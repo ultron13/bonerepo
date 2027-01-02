@@ -21,6 +21,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 - **Stopping early is judged window by window**, never by the average: refused connections come far faster than answers, so a short outage would outvote a minute of good service.
 - **One way to start.** `apps/api/plimsoll_api/services/starting.py` is it, for a person, a pipeline and a schedule. Checks and limits belong there, not in the router.
 - **A schedule starts one run for each of its times.** `(schedule_id, scheduled_for)` is unique; the claim in `apps/worker/plimsoll_worker/schedules.py` only saves work. When it is due is `apps/api/plimsoll_api/scheduling.py`, which is pure: test the days the clocks change there.
+- **Somebody else's server keeps nobody waiting.** What waits for one goes through `apps/worker/plimsoll_worker/apart.py`: a task each, and a limit for each receiver where one could take every place.
 - **The snapshot is the input.** Execute from `configuration_snapshot`, never from the test as it is now.
 
 ## Failure cases to test

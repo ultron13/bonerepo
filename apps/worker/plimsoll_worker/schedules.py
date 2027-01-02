@@ -34,6 +34,7 @@ from plimsoll_api.services import starting
 from plimsoll_api.services.runs import Scheduled
 from plimsoll_contracts.errors import ErrorCode
 from plimsoll_contracts.notifications import ChannelKind
+from plimsoll_worker.apart import Working, begin
 
 logger = logging.getLogger("plimsoll.worker")
 
@@ -46,25 +47,15 @@ TRY_AGAIN_SECONDS = 60
 TELL_AFTER = (0, 5, 20)
 
 
-async def start_due(working: set[asyncio.Task[None]]) -> int:
+async def start_due(working: Working) -> int:
     """Takes what is due and does not wait for it: a Git host that hangs, or a chat
     that is away, makes nobody else's test late."""
     if (room := AT_ONCE - len(working)) <= 0:
         return 0
     async with session_for_org(None, NOTHING) as session:
         claimed = await repo.claim(session, limit=room)
-
-    async def one(item: Any) -> None:
-        try:
-            await start_one(item.organization_id, item.id)
-        except Exception:
-            # Held for two minutes, and then anybody's again.
-            logger.exception("schedule %s could not be looked at", item.id)
-
     for item in claimed:
-        task = asyncio.create_task(one(item))
-        working.add(task)
-        task.add_done_callback(working.discard)
+        begin(working, start_one(item.organization_id, item.id), f"schedule {item.id}")
     return len(claimed)
 
 
