@@ -7,8 +7,16 @@ version may change an interface.
 
 ## Not released yet
 
+### Before you upgrade
+
+- **`scripts/restore.sh` refuses a backup without a `MANIFEST`**, or one whose dump cannot be read to
+  its end, and ends with 3. `SKIP_WHOLE=1` restores what there is.
+
 ### Fixed
 
+- **Restoring half a backup deleted the database that worked.** One that was interrupted, or a copy
+  that broke off, was found out after that. It is looked at first now. A backup says how large
+  its dump is and how many files it has, so that missing files are noticed too.
 - **Measurements came back too slowly after a short outage.** What a worker had read and could not
   write, or had not written when it was killed, was taken back 100 messages a minute. A large run
   that ended soon after was called incomplete. All of it is taken back at once now.

@@ -13,6 +13,10 @@
 # It looks for room before it changes anything: the database that is there goes first, and a
 # disk that fills up half way leaves neither. SKIP_ROOM=1 if you know better. It ends with 3
 # when it has changed nothing.
+#
+# And it looks whether the backup is whole, for the same reason: one that was interrupted, or a
+# copy that broke off, is otherwise found out when the database that worked is gone.
+# SKIP_WHOLE=1 takes what there is.
 set -euo pipefail
 
 COMPOSE="${COMPOSE:-docker compose -f infrastructure/docker/docker-compose.yml}"
@@ -27,6 +31,25 @@ existing=$($COMPOSE exec -T postgres psql -U postgres -d "$DATABASE" -tAc \
 if [ "${existing:-0}" -gt 0 ] && [ "${FORCE:-}" != "1" ]; then
   echo "$DATABASE already holds $existing runs. Set FORCE=1 to overwrite." >&2
   exit 3
+fi
+
+said() { # by the backup of itself. Nothing, when it is older than that.
+  sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$SOURCE/MANIFEST" 2>/dev/null || true
+}
+not_whole() {
+  echo "Nothing was changed: this backup is not whole. $1" >&2
+  echo "Use another, or set SKIP_WHOLE=1 to restore what there is." >&2
+  exit 3
+}
+if [ "${SKIP_WHOLE:-}" != "1" ]; then
+  [ -f "$SOURCE/MANIFEST" ] || not_whole "It has no MANIFEST, which is written when all the rest is there."
+  bytes="$(wc -c < "$SOURCE/plimsoll.dump" | tr -d '[:space:]')" wanted="$(said dump_bytes)"
+  [ "$bytes" = "${wanted:-$bytes}" ] || not_whole "Its plimsoll.dump has $bytes of $wanted bytes."
+  found="$(find "$SOURCE/objects" -type f 2>/dev/null | wc -l | tr -d '[:space:]')" wanted="$(said files)"
+  [ "$found" = "${wanted:-$found}" ] || not_whole "It has $found of its $wanted files."
+  # Read to its end, and written nowhere.
+  $COMPOSE exec -T postgres pg_restore -f /dev/null < "$SOURCE/plimsoll.dump" \
+    || not_whole "Its plimsoll.dump cannot be read to the end."
 fi
 
 # Only when restoring for real. A drill restores into a scratch database, and
@@ -45,7 +68,7 @@ no_room() {
 
 read -r database_disk database_free <<< "$(disk_of postgres /var/lib/postgresql/data)" || true
 if [ "${SKIP_ROOM:-}" != "1" ] && [ -n "${database_free:-}" ]; then
-  size="$(sed -n 's/^database_bytes=\([0-9][0-9]*\)$/\1/p' "$SOURCE/MANIFEST" 2>/dev/null || true)"
+  size="$(said database_bytes)"
   # Backups up to 0.1.17 do not say. The dump is compressed, to a quarter or so.
   [ -n "$size" ] || size=$(($(wc -c < "$SOURCE/plimsoll.dump") * 4))
   # Its journal comes on top while it is filled, up to a gigabyte.

@@ -178,7 +178,8 @@ def test_a_backup_has_its_parts(tmp_path: Path) -> None:
     assert (into / "plimsoll.dump").read_text() == "dump\n"
     assert "plimsoll_app" in (into / "roles.sql").read_text()
     # Written last, so what has one is whole.
-    assert (into / "MANIFEST").exists()
+    said = (into / "MANIFEST").read_text().splitlines()
+    assert {"dump_bytes=5", "files=1", "database_bytes=1000"} <= set(said)
 
 
 def test_nothing_is_written_when_there_is_no_room(tmp_path: Path) -> None:
@@ -206,6 +207,7 @@ case "$*" in
   *" missing") cat >/dev/null; [ -n "$MISSING" ] || exit 1; echo "$MISSING" ;;
   *python*) cat >/dev/null; echo files >> "$LOG"; echo '1 object(s)' ;;
   *DROP*) echo dropped >> "$LOG" ;;
+  *"pg_restore -f /dev/null"*) cat >/dev/null; exit "$BROKEN" ;;
   *) cat >/dev/null ;;
 esac
 """
@@ -222,9 +224,12 @@ def _restore(tmp_path: Path, **said: str) -> tuple[subprocess.CompletedProcess[s
     with (source / "objects/runs/1/a.jtl").open("wb") as large:
         large.truncate(50 * 2**20)
     (source / "plimsoll.dump").write_bytes(b"x" * 2**20)
-    (source / "MANIFEST").write_text(said.pop("MANIFEST", f"database_bytes={100 * 2**20}\n"))
+    manifest = said.pop("MANIFEST", f"database_bytes={100 * 2**20}\n")
+    if manifest != "none":
+        (source / "MANIFEST").write_text(manifest)
     asked = {
         "RUNS": "0",
+        "BROKEN": "0",
         "FREE": str(300 * MB),
         "HELD": "0",
         "STORE": "/dev/a",
@@ -332,3 +337,26 @@ def test_an_upgrade_does_not_begin_without_its_backup(tmp_path: Path, room: bool
     assert (done.returncode == 0) is room
     # Which version it is stays as it was, so that `start` starts what is there.
     assert ("VERSION=0.0.1" in (kept / "settings.env").read_text()) is not room
+
+
+@pytest.mark.parametrize(
+    ("said", "goes", "why"),
+    [
+        ({"MANIFEST": f"dump_bytes={2**20}\nfiles=1\n"}, True, ""),
+        # Up to 0.1.18 a backup does not say how much it has.
+        ({"MANIFEST": "taken_at=2026-12-31T00:00:00Z\n"}, True, ""),
+        ({"MANIFEST": "none"}, False, "no MANIFEST"),
+        ({"MANIFEST": f"dump_bytes={2**21}\n"}, False, "has 1048576 of 2097152 bytes"),
+        ({"MANIFEST": "files=3\n"}, False, "has 1 of its 3 files"),
+        ({"BROKEN": "1"}, False, "cannot be read to the end"),
+        ({"MANIFEST": "none", "BROKEN": "1", "SKIP_WHOLE": "1"}, True, ""),
+    ],
+)
+def test_half_a_backup_replaces_nothing(
+    tmp_path: Path, said: dict[str, str], goes: bool, why: str
+) -> None:
+    """It was found out when the database that worked was gone."""
+    done, did = _restore(tmp_path, **said)
+    assert done.returncode == (0 if goes else 3), done.stderr
+    assert did == (["dropped", "files"] if goes else [])
+    assert why in done.stderr

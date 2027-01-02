@@ -47,6 +47,11 @@ store yet. What is there now and gets replaced counts as free. The size of the d
 the backup since 0.1.18; for an older one it is estimated from the dump. `SKIP_ROOM=1` goes on
 all the same. Files that are there already stay, so a second try is shorter.
 
+**A whole backup.** It looks at that first as well, and changes nothing when something is
+missing: the `MANIFEST`, which a backup writes last, a part of the dump, or files. The dump is
+read to its end, which takes a while for a large one. A backup of 0.1.18 or before does not say
+how many files it has, so only the rest is looked at. `SKIP_WHOLE=1` restores what there is.
+
 ### Files that an earlier restore left out
 
 Up to 0.1.8 a restore brought the database back and no files. The backup has them. This puts
