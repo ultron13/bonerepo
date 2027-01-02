@@ -23,6 +23,8 @@ class Outcome(Enum):
     UNANSWERED = auto()
     # It had written nearly as much as it may.
     FULL = auto()
+    # The machine had hardly any room left, whoever took it.
+    NO_ROOM = auto()
 
 
 @dataclass(frozen=True)

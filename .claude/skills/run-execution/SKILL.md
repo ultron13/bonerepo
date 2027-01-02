@@ -12,7 +12,7 @@ The API records intent and queues. The worker (`apps/worker/plimsoll_worker/`) r
 - **No virtual users in the API process.**
 - **Limits before load.** `limit_egress` returns before START is sent, or the run fails and says why. It is asked again on every tick, and adds addresses without taking any away.
 - **Generators never restart.** A lost one is lost capacity: the run fails or is marked degraded, never quietly topped up.
-- **Every run ends.** Each non-terminal state needs a deadline. Ask what happens if this message never arrives. Nothing that can fail for ever may stand before writing the end: `_reap` answers whether the generators are gone, and never raises for a runtime that is away.
+- **Every run ends.** Each non-terminal state needs a deadline. Ask what happens if this message never arrives. A deadline counts from a time that no retry writes again: one did, and its test used a stand-in for the database that did not. Test a deadline against PostgreSQL, over several tries (`apps/worker/tests/integration/test_allocating.py`). Nothing that can fail for ever may stand before writing the end: `_reap` answers whether the generators are gone, and never raises for a runtime that is away.
 - **A generator's status only moves forwards.** It runs before the worker has recorded its container, and says READY once. A write that takes that back strands the run in STARTING.
 - **Status and verdict are written together.** A pipeline that polls must never see COMPLETED without a verdict.
 - **A verdict waits for its measurements.** A run is judged when what its generators say they measured is stored, or after `MISSING_LIMIT_SECONDS` as incomplete, which a pipeline reads as inconclusive.
@@ -52,7 +52,7 @@ An image that lacks something a run needs says nothing by itself. Add a word to 
 
 ## Runtimes
 
-`runtime/docker.py` and `runtime/kubernetes.py` implement `runtime/base.py`. Change both or explain why not. Containers drop every capability, set no-new-privileges, and have CPU, memory, process and disk limits. The disk is held twice: the agent stops by itself at nine tenths and says why, and `over_disk` holds a plan that ended its agent. The words that tell an eviction for this from one of a full node are the kubelet's (`pkg/kubelet/eviction/eviction_manager.go`). A pod gets no service-account token. Names derive from run and ordinal, so a repeated create collides instead of doubling the load.
+`runtime/docker.py` and `runtime/kubernetes.py` implement `runtime/base.py`. Change both or explain why not. Containers drop every capability, set no-new-privileges, and have CPU, memory, process and disk limits. The disk is held twice: the agent stops by itself at nine tenths and says why, and `over_disk` holds a plan that ended its agent. The words that tell an eviction for this from one of a full node are the kubelet's (`pkg/kubelet/eviction/eviction_manager.go`). A pod gets no service-account token. **What a run has in the cluster belongs to no one worker**: they look after it in turn, so read what is there and add to it, and never write it whole from what one process remembers. Names derive from run and ordinal, so a repeated create collides instead of doubling the load.
 
 Stored values reach JMeter through a pipe (`private_input`), never `-J`: JMeter logs every `-J` with its value, and the log is an artifact. Anything new that leaves a generator as text goes through `scrub.py` first.
 

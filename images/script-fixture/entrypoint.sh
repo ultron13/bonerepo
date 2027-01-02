@@ -175,6 +175,45 @@ sed -i 's|>/checkout<|>/never<|; /HTTPSampler.response_timeout/d' perf/checkout.
 git commit --quiet -am "Ask for what is never answered"
 git checkout --quiet main
 
+# The target answers nobody for ten seconds of every thirty, and then all who waited.
+git checkout --quiet -b stalling
+sed -i 's|>/browse<|>/stalls<|' perf/checkout.jmx
+git commit --quiet -am "Ask for a page that stalls"
+git checkout --quiet main
+
+# Something is prepared first, by one user, for some twelve seconds.
+git checkout --quiet -b prepared
+cat > /tmp/setup.xml <<'XML'
+      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="Prepare the shop" enabled="true">
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <intProp name="LoopController.loops">12</intProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">1</stringProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <boolProp name="ThreadGroup.scheduler">false</boolProp>
+      </SetupThreadGroup>
+      <hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="Stock the shelves" enabled="true">
+          <stringProp name="HTTPSampler.path">/products</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree/>
+        <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Take a moment" enabled="true">
+          <stringProp name="ConstantTimer.delay">1000</stringProp>
+        </ConstantTimer>
+        <hashTree/>
+      </hashTree>
+XML
+awk '
+    /<ThreadGroup / { while ((getline line < "/tmp/setup.xml") > 0) print line }
+    { print }
+' perf/checkout.jmx > /tmp/prepared.jmx
+mv /tmp/prepared.jmx perf/checkout.jmx
+git commit --quiet -am "Prepare the shop first"
+git checkout --quiet main
+
 # One request that is sent elsewhere, and one for a page with pictures, which are fetched
 # too and one of which is missing.
 git checkout --quiet -b nested
@@ -196,7 +235,7 @@ for VISIBILITY in public private; do
     git init --quiet --bare "/srv/git/$VISIBILITY/plans.git"
     git push --quiet "/srv/git/$VISIBILITY/plans.git" main broken failing module aaa/main v1 \
         data/partitioned data/unique data/sharded arrivals asserting careless paused \
-        parent hanging nested
+        parent hanging nested stalling prepared
     # Read-only: nothing in Plimsoll pushes to a script repository.
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.receivepack false
     git --git-dir="/srv/git/$VISIBILITY/plans.git" config http.uploadpack true

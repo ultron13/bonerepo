@@ -187,6 +187,17 @@ async def test_two_runs_reach_their_own_targets_and_nothing_else() -> None:
             assert not _may_change_its_network(container)
         guards = runtime._guards_of(shop)
         assert len(guards) == 1
+        # Another worker takes the run over. The guard knows what it let through, and stays.
+        same = Egress(
+            hosts=["demo-target"], networks=[], control=[("api", 8001), ("objectstore", 8333)]
+        )
+        await DockerRuntime().limit_egress(uuid.uuid4(), first, same)
+        assert [guard.id for guard in runtime._guards_of(shop)] == [guards[0].id]
+        # One that was asked for something else does not.
+        other = dataclasses.replace(same, networks=["192.0.2.0/24"])
+        await DockerRuntime().limit_egress(uuid.uuid4(), first, other)
+        [replaced] = runtime._guards_of(shop)
+        assert replaced.id != guards[0].id
     finally:
         await runtime.teardown([*first, *second])
     assert runtime._guards_of(first[0].external_ref) == []

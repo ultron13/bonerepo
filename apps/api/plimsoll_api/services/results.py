@@ -18,7 +18,7 @@ import json
 import math
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plimsoll_api.messaging import RedisStreamBus, get_bus
 from plimsoll_api.repositories import metrics as repo
 from plimsoll_api.repositories import runs as runs_repo
+from plimsoll_api.services import capacity, presence
 from plimsoll_api.services.comparison import Side
 from plimsoll_api.services.folding import Fold, Folded, Running
 from plimsoll_api.services.runs import require
@@ -138,16 +139,73 @@ async def _steady_at(session: AsyncSession, run: Any) -> float | None:
     )
 
 
-async def steady_window(session: AsyncSession, run: Any) -> tuple[float, float] | None:
-    """From when to when every user should have been there, by the clock of the measurements.
-    None without any, or when the ramp-up is all there was."""
+async def load_expected(
+    session: AsyncSession, run: Any, generators: Sequence[Any]
+) -> dict[int, tuple[float, float]]:
+    """For each generator, from when to when all of its users should have been at work, by
+    the clock of the measurements.
+
+    Each from the first request of its own load: what prepares it takes the time it takes.
+    Without its last window, in which users leave as they should, and without what the
+    engine was not there for, which is told apart.
+    """
+    workload = run.configuration_snapshot["workload"]
     began = await repo.began(session, run.id)
     if began is None:
-        return None
-    since = await _steady_at(session, run) or began
-    # Without the last window: users leave in it as they should.
-    until = began + run.configuration_snapshot["workload"]["durationSeconds"] - WINDOW_SECONDS
-    return (since, until) if since < until else None
+        return {}
+    expected = {}
+    for row in generators:
+        health = row.health or {}
+        first = health.get("first_request") or began
+        since = first + workload.get("rampUpSeconds", 0)
+        until = min(first + workload["durationSeconds"], health.get("load_over") or math.inf)
+        if since < until - WINDOW_SECONDS:
+            expected[row.ordinal] = (since, until - WINDOW_SECONDS)
+    return expected
+
+
+async def presence_of(
+    session: AsyncSession, run: Any, generators: Sequence[Any], usual: Mapping[str, float]
+) -> dict[int, presence.Presence]:
+    """Whether each generator's users were at work for as long as they should have been."""
+    expected = await load_expected(session, run, generators)
+    there: dict[int, dict[int, int]] = {}
+    for row in await repo.users_by_window(session, run.id):
+        there.setdefault(row.ordinal, {})[row.at] = row.users
+    # Only for these does it matter what was being waited for, and most runs have none.
+    empty = {
+        at
+        for ordinal, when in expected.items()
+        for at in presence.windows(when)
+        if at not in there.get(ordinal, {})
+    }
+    waits = (
+        []
+        if not empty
+        else [
+            presence.Wait(
+                at=row.at,
+                ended=row.ended,
+                name=row.name,
+                users={int(ordinal): int(users) for ordinal, users in (row.users or {}).items()},
+            )
+            for row in await repo.slow_windows(session, run.id, since=min(empty), before=max(empty))
+        ]
+    )
+    return {
+        row.ordinal: presence.look(
+            row.ordinal,
+            row.assigned_users,
+            expected[row.ordinal],
+            there.get(row.ordinal, {}),
+            waits,
+            usual,
+            may_miss=capacity.GONE_SHARE,
+            may_miss_people=capacity.GONE,
+        )
+        for row in generators
+        if row.ordinal in expected
+    }
 
 
 async def measured(session: AsyncSession, run_id: uuid.UUID) -> Side:
