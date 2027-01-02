@@ -9,6 +9,9 @@ version may change an interface.
 
 ### Fixed
 
+- **A run whose generators could not be made never ended.** 0.1.17 was to end it after ten minutes,
+  and did not: each new try began them again. It was seen with a pool for Kubernetes on an
+  installation that has only Docker.
 - **A run could pass although nothing came back for most of it.** A target that hangs for 45 of 60
   seconds is in the results as one slow answer for each user, and a percentile does not show
   that. Such a run is `INCONCLUSIVE` now, and says for how long. So is one whose results end
