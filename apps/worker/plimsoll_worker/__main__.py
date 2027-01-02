@@ -1441,15 +1441,23 @@ async def _ingest_metrics(bus: RedisStreamBus, consumer: str, stopping: asyncio.
             METRICS_GROUP,
             consumer,
             count=METRICS_BATCH,
-            block_ms=METRICS_BLOCK_MS,
+            # Not while there is more to take back.
+            block_ms=METRICS_BLOCK_MS if now < next_reclaim else 1,
         )
         now = asyncio.get_running_loop().time()
         if now >= next_reclaim:
-            # What a worker that died had read and not written.
-            next_reclaim = now + RECLAIM_AFTER.total_seconds()
-            deliveries += await bus.reclaim_stale(
-                METRICS_INGESTION, METRICS_GROUP, consumer, idle=RECLAIM_AFTER
+            # What a worker that died had read and not written, or this one while the database
+            # was away. All of it, a batch at a time: runs wait for it, and not for ever.
+            taken = await bus.reclaim_stale(
+                METRICS_INGESTION,
+                METRICS_GROUP,
+                consumer,
+                idle=RECLAIM_AFTER,
+                count=METRICS_BATCH,
             )
+            if len(taken) < METRICS_BATCH:
+                next_reclaim = now + RECLAIM_AFTER.total_seconds()
+            deliveries += taken
         if deliveries:
             await _write_batch(bus, deliveries)
 

@@ -9,6 +9,9 @@ version may change an interface.
 
 ### Fixed
 
+- **Measurements came back too slowly after a short outage.** What a worker had read and could not
+  write, or had not written when it was killed, was taken back 100 messages a minute. A large run
+  that ended soon after was called incomplete. All of it is taken back at once now.
 - **With two workers, an address that a run had been let through to could be closed again.** When a
   target's name moved to other addresses during a run, each worker wrote the network limits from
   what it had seen itself. The chart has two workers unless told otherwise. They add to what is

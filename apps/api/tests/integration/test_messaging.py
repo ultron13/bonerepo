@@ -56,6 +56,27 @@ async def test_an_unacknowledged_message_is_reclaimed(stream: str) -> None:
     assert [delivery.payload["runId"] for delivery in reclaimed] == ["abc"]
 
 
+async def test_all_that_a_dead_worker_held_is_taken_back(stream: str) -> None:
+    """And what somebody is at work on is passed over, however much of it comes first. A
+    hundred were looked at, once a minute: a run of some size was over before its
+    measurements were back."""
+    bus = RedisStreamBus()
+    await bus.ensure_group(stream, GROUP)
+    for number in range(1_500):
+        await bus.publish(stream, {"n": str(number)})
+    await bus.read(stream, GROUP, "dying-consumer", count=1_500, block_ms=1000)
+    await asyncio.sleep(0.3)
+    idle = timedelta(seconds=0.2)
+    # The first 1,200 are another's now, and no longer idle.
+    first = await bus.reclaim_stale(stream, GROUP, "at-work", idle=idle, count=1_200)
+    assert len(first) == 1_200
+
+    rest = await bus.reclaim_stale(stream, GROUP, "surviving-consumer", idle=idle, count=50)
+    assert [item.payload["n"] for item in rest] == [str(n) for n in range(1_200, 1_250)]
+    rest = await bus.reclaim_stale(stream, GROUP, "surviving-consumer", idle=idle, count=500)
+    assert [item.payload["n"] for item in rest] == [str(n) for n in range(1_250, 1_500)]
+
+
 async def test_reading_an_empty_stream_returns_nothing(stream: str) -> None:
     bus = RedisStreamBus()
     await bus.ensure_group(stream, GROUP)
