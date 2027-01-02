@@ -155,6 +155,25 @@ def test_one_that_does_not_say_what_it_runs_may_run_anything(path: str) -> None:
     assert _hosts(text) == ["demo-target", "victim.example"]
 
 
+def test_a_path_with_a_number_in_it_may_be_any_part() -> None:
+    """JMeter writes texts. Of `05` in a number it makes 5, and ran a part that was not read."""
+    module = _module(*SIGN_IN[:3], "05").replace(
+        '<stringProp name="3">05</stringProp>', '<intProp name="3">05</intProp>'
+    )
+    text = plan(http() + module, _off("5", AWAY_FROM_HERE))
+    assert _hosts(text) == ["demo-target", "victim.example"]
+
+
+def test_a_name_is_given_once() -> None:
+    """The second one would be JMeter's, and the first is the one that is read."""
+    renamed = _off("Harmless", AWAY_FROM_HERE).replace(
+        '"false"/>',
+        '"false"><stringProp name="TestElement.name">Sign in</stringProp></GenericController>',
+    )
+    with pytest.raises(PlanParseError, match=r"sets TestElement\.name as a property"):
+        parse_plan(plan(http() + _module(*SIGN_IN), renamed))
+
+
 def test_every_set_of_defaults_is_checked() -> None:
     defaults = "".join(
         '<ConfigTestElement testclass="ConfigTestElement">'
