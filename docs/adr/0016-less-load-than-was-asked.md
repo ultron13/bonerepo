@@ -44,7 +44,9 @@ Neither can become a baseline.
 
 - A pipeline whose plan ends by itself, long before the duration, exits 4 and not 0. Its duration
   has to match, or its loop count be infinite. The advice about a plan said so before the run.
-- Two users may be missing without a word. A plan that shares its users out between groups rounds.
+- Two users may be missing of each generator without a word, and never more than a fifth of what
+  it was given. A plan that shares its users out between groups rounds. With fewer than five users
+  for a generator, all of them have to come.
 - A plan with two thread groups that each take all the users has twice as many, and one group can
   leave unnoticed.
 - A generator from before this does not say how long its engine was there. Its last word stands

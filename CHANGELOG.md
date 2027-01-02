@@ -16,6 +16,10 @@ version may change an interface.
 
 - **Variables that a script or a database query sets were called missing.** JMeter saves a quote in a
   script as `&quot;`, and that was not read.
+- **A run failed when its errors quoted pages of thousands of lines.** Reading one part of its results
+  could take a minute. It takes a moment now. It takes the generator image of this version.
+- **With very few users for a generator, most of them could be missing from a `PASS`.** One of three was
+  enough. Never more than a fifth may be missing now, so with fewer than five all have to come.
 
 ### Security
 
