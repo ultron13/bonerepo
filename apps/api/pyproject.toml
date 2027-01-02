@@ -1,6 +1,6 @@
 [project]
 name = "plimsoll-api"
-version = "0.1.19"
+version = "0.1.20"
 requires-python = ">=3.12"
 dependencies = [
     "plimsoll-contracts",
