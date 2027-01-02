@@ -23,6 +23,12 @@ version may change an interface.
 
 ### Security
 
+- **Guesses at a password that came all at once were not counted until later.** Of 200 sent together 22
+  were looked at, and not 8. Each waits for those before it now. Many who know the password may
+  still come at once.
+- **A repository could point at places where webhooks may not.** At Azure's own host, and through NAT64
+  or 6to4 at a cloud's credentials or a private network, where the network has such a way. One
+  check is asked for both now.
 - **A host that a plan sets while it runs was judged by its default.** With `__setProperty`, from a script,
   or from the result of a query. The network's limits held it back; the check did not say so.
 - **A plan written by hand could still hide a part that is switched off** from the check, with a second
