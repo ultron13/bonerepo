@@ -5,10 +5,21 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
-## Not released yet
+## 0.1.19 (2027-01-02)
+
+**Upgrade.** A run could pass although the target had hung for most of it, and restoring half a
+backup deleted the database that worked. The database does not change.
 
 ### Before you upgrade
 
+- **A test that passed may be `INCONCLUSIVE` now**, and the command then ends with 4: when nothing
+  came back for some time, or there are no results of the end. The run says which, and for how
+  long. Verdicts that are there already do not change.
+- **A generator stops when its machine has less than 64 MB free**, and the run fails. Look at the
+  disks of those machines first.
+- **Runs whose generators cannot be made** are ended ten minutes after the upgrade, and say why.
+- Use the generator image of this version. With an older one, a full disk is noticed only when the
+  results end long before the load, and a set-up group can still make a good run `INCONCLUSIVE`.
 - **`scripts/restore.sh` refuses a backup without a `MANIFEST`**, or one whose dump cannot be read to
   its end, and ends with 3. `SKIP_WHOLE=1` restores what there is.
 

@@ -24,7 +24,7 @@ results. It reports to nobody, and one install knows nothing of another.
 **Install it**
 
 ```bash
-git clone --branch v0.1.18 https://github.com/ultron13/bonerepo.git plimsoll
+git clone --branch v0.1.19 https://github.com/ultron13/bonerepo.git plimsoll
 cd plimsoll
 ./infrastructure/single-server/server.sh install \
   --host plimsoll.example.com --admin you@example.com --organisation "Your company"
