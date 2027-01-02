@@ -81,10 +81,12 @@ class GeneratorHealth(BaseModel):
     # Added to every time it measured, and how far its clock moved after that.
     clock_correction: float = Field(default=0, allow_inf_nan=False)
     clock_moved: _Share = 0
-    # When its first request began, on the control plane's clock.
+    # When the first request of its load began, on the control plane's clock.
     first_request: _Moment | None = None
     # How long the engine was there. None from a generator older than this.
     loaded_seconds: _Seconds | None = None
+    # And when it was gone, on that clock.
+    load_over: _Moment | None = None
     # Of a rate: how many users were to arrive, and how many did in time. Nought where no
     # rate was asked for, or the run did not get to its end.
     arrivals_planned: int = Field(default=0, ge=0)

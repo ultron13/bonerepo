@@ -244,7 +244,7 @@ async def _prepare(
         runnable,
         variables,
         Scrubber(variables, known=hosts),
-        Transactions(summary.requests),
+        Transactions(summary.requests, summary.aside_groups),
     )
 
 
@@ -346,7 +346,7 @@ async def _generate(
             lambda: folder.users,
         )
     finally:
-        loaded = time.monotonic() - begun
+        loaded, over = time.monotonic() - begun, link.clock.now()
         # The folder gets to finish: its last pass carries the window JMeter
         # was still filling.
         finished.set()
@@ -360,6 +360,7 @@ async def _generate(
         **link.clock.report(),
         "first_request": folder.first,
         "loaded_seconds": loaded,
+        "load_over": over,
     }
     if outcome is Outcome.UNANSWERED:
         said["unanswered"] = True

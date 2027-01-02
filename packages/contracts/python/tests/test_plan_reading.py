@@ -347,3 +347,16 @@ def test_a_path_that_cannot_is_only_a_path() -> None:
 def test_a_variable_is_defined_by_an_argument_of_any_type() -> None:
     body = user_defined(HOST="victim.example").replace('"Argument"', '"HTTPArgument"')
     assert parse_plan(plan(http("${HOST}"), body)).defined == {"HOST": "victim.example"}
+
+
+def test_what_only_prepares_or_cleans_up_is_told_apart() -> None:
+    def group(testclass: str, name: str) -> str:
+        return f'<{testclass} testclass="{testclass}" testname="{name}"/><hashTree/>'
+
+    found = parse_plan(
+        plan(http(), group("SetupThreadGroup", "Prepare") + group("PostThreadGroup", "Clean up"))
+    )
+    assert found.aside_groups == ["Clean up", "Prepare"]
+    assert found.thread_groups == ["Clean up", "Prepare", "Users"]
+    # Nobody could say whose a request was.
+    assert parse_plan(plan(http(), group("SetupThreadGroup", "Users"))).aside_groups == []

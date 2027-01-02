@@ -38,8 +38,10 @@ REMEMBERED = 20_000
 
 
 class Transactions:
-    def __init__(self, requests: Iterable[str] = ()) -> None:
+    def __init__(self, requests: Iterable[str] = (), aside: Iterable[str] = ()) -> None:
         self._requests = set(requests)
+        # The groups that prepare and clean up.
+        self._aside = set(aside)
         # One with a variable in its name can be called anything.
         self._any_name = any("${" in name for name in self._requests)
         # By user: what the last request was called, and when it was over.
@@ -61,6 +63,9 @@ class Transactions:
 
     def told_apart(self, sample: Sample) -> Sample | None:
         """As it is to be counted, or nothing if it is a step of what was."""
+        # JMeter calls a thread "Shoppers 1-57": its group comes first.
+        if sample.thread.rpartition(" ")[0].strip() in self._aside:
+            sample = replace(sample, aside=True)
         if sample.controller:
             label = sample.label.strip()
             if label in self._requests:

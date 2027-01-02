@@ -25,6 +25,15 @@ was not.
   ever had, or was more than 5% and more than two short of what it was given. For ten seconds,
   and for 5% of that time.
 
+- **Time in which nothing came back.** Nothing was written in a window, and every request that
+  was under way in it took more than three times what is usual for it. For ten seconds, and for
+  5% of that time. A percentile counts answers and not minutes: a target that hangs for most of a
+  run is in it as one slow answer for each user.
+- **An end without results.** The engine was there, nobody waited, and there is no result: for
+  as long, and for more than twice the longest pause before. The load was over, or what it
+  brought could not be written.
+- **A generator that never said what it had measured**, so that the run had to be ended without it.
+
 A limit that broke under less load would have broken under all of it, so that stays `FAIL`. This is
 where it differs from a generator that was short of processor, whose figures are not the target's.
 
@@ -40,4 +49,8 @@ Neither can become a baseline.
   leave unnoticed.
 - A generator from before this does not say how long its engine was there. Its last word stands
   for that, which comes a little later.
+- Each generator counts from the first request of its own load. The users of a set-up or a
+  tear-down group are none of the load, unless the group is called as one that is.
+- A request that is always slow is not held up, and its percentile says what it takes. A target
+  that hangs for some of the users while others are answered is not noticed here.
 - Check runs and runs that were stopped because their target was down are left out.
