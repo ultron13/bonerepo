@@ -10,6 +10,7 @@ import pytest
 from plimsoll_api.db.reach import EVERYTHING
 from plimsoll_api.db.session import session_for_org
 from plimsoll_api.repositories import runs
+from plimsoll_api.services.sla import Verdict
 from plimsoll_worker.__main__ import Orchestrator
 
 from .test_timelines import Made, _begin, made  # noqa: F401 - a fixture
@@ -21,11 +22,13 @@ async def _said(of: Made) -> str:
     async with session_for_org(of.org, EVERYTHING) as session:
         run: Any = await runs.get(session, of.run)
         return await Orchestrator()._less_load(
-            session, run, await runs.generators_for(session, of.run)
+            session, run, await runs.generators_for(session, of.run), {"T1": 0.1, "T2": 0.1}
         )
 
 
-def _generator(of: Made, users: int, *, loaded: float | None = 601) -> None:
+def _generator(
+    of: Made, users: int, *, loaded: float | None = 601, status: str = "COMPLETED"
+) -> None:
     """One of `users`, for a test of ten minutes that began when its first window did."""
     of.do(
         "INSERT INTO generator_pools (id, organization_id, name, runtime, config, "
@@ -39,12 +42,13 @@ def _generator(of: Made, users: int, *, loaded: float | None = 601) -> None:
     of.do(
         "INSERT INTO run_generators (id, organization_id, project_id, run_id, pool_id, ordinal, "
         "  assigned_users, status, last_heartbeat, health) "
-        "SELECT gen_random_uuid(), :org, project_id, :run, :run, 0, :users, 'COMPLETED', "
+        "SELECT gen_random_uuid(), :org, project_id, :run, :run, 0, :users, :status, "
         "  started_at + interval '60 seconds', "
         "  jsonb_build_object('loaded_seconds', CAST(:loaded AS float8)) "
         "FROM test_runs WHERE id = :run",
         users=users,
         loaded=loaded,
+        status=status,
     )
 
 
@@ -104,3 +108,60 @@ async def test_one_that_was_stopped_because_its_target_was_down_says_so_itself(r
     _generator(ran, 10, loaded=60)
     ran.do("""UPDATE test_runs SET summary = '{"stoppedEarly": {"seconds": 30}}' WHERE id = :run""")
     assert await _said(ran) == ""
+
+
+def _nothing_after(of: Made, seconds: int) -> None:
+    of.do(
+        "DELETE FROM performance_metrics WHERE run_id = :run AND time >= :seconds * "
+        "  interval '1 second' + (SELECT min(time) FROM performance_metrics WHERE run_id = :run)",
+        seconds=seconds,
+    )
+
+
+async def test_one_that_still_sends_its_files_is_judged(ran: Made) -> None:
+    """The store took nothing, so it was never COMPLETED. It had said that its load was over."""
+    _generator(ran, 10, loaded=60, status="RUNNING")
+    said = await _said(ran)
+    assert "generator 0 after 60 seconds" in said
+    assert "generator 0 never said what it had measured" in said
+
+
+async def test_results_that_stop_before_the_load_does(ran: Made) -> None:
+    _generator(ran, 10)
+    _nothing_after(ran, 300)
+    assert "no results of the end: generator 0 for 295 of 595 seconds" in await _said(ran)
+
+
+async def test_a_target_that_hangs_and_answers_at_the_end(ran: Made) -> None:
+    _generator(ran, 10)
+    _nothing_after(ran, 300)
+    ran.do(
+        "UPDATE performance_metrics SET tags = tags || jsonb_build_object('ended', "
+        "  extract(epoch FROM time) + 300) "
+        "WHERE run_id = :run AND time = (SELECT max(time) FROM performance_metrics "
+        "  WHERE run_id = :run)"
+    )
+    assert "Nothing came back: generator 0 for 295 of 595 seconds" in await _said(ran)
+
+
+async def test_it_is_in_the_verdict(ran: Made) -> None:
+    """And not only known to whoever asks: without this it could be found and never said."""
+    _generator(ran, 10)
+    _nothing_after(ran, 300)
+    async with session_for_org(ran.org, EVERYTHING) as session:
+        run: Any = await runs.get(session, ran.run)
+    verdict, _measured, _unanswered, less = await Orchestrator()._judge(
+        run, ran.org, degraded=False, missing_samples=0
+    )
+    assert less and verdict.outcome is Verdict.INCONCLUSIVE
+    assert "no results of the end" in verdict.detail
+
+
+async def test_files_that_could_not_be_stored_are_said(ran: Made) -> None:
+    _generator(ran, 10, status="RUNNING")
+    ran.do("UPDATE run_generators SET samples_measured = 1 WHERE run_id = :run")
+    async with session_for_org(ran.org, EVERYTHING) as session:
+        run: Any = await runs.get(session, ran.run)
+    verdict, *_ = await Orchestrator()._judge(run, ran.org, degraded=False, missing_samples=0)
+    assert verdict.outcome is Verdict.PASS
+    assert verdict.detail == "The files of generator 0 could not be stored in time."

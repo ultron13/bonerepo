@@ -82,3 +82,10 @@ PLAN = """<jmeterTestPlan><hashTree>
 
 def test_the_plan_says_what_its_requests_are_called() -> None:
     assert parse_plan(PLAN).requests == ["Look", "Pay"]
+
+
+def test_who_prepares_is_known_by_the_group() -> None:
+    told = Transactions(["Buy"], ["Prepare the shop"])
+    rows = (_row("Buy", by="Prepare the shop 1-1"), _row("Buy", by="Shoppers 1-1"))
+    found = [told.told_apart(sample) for sample in JtlReader().feed(HEAD + "".join(rows))]
+    assert [sample is not None and sample.aside for sample in found] == [True, False]

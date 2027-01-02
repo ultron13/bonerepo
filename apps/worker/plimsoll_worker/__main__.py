@@ -14,8 +14,8 @@ import signal
 import socket
 import time
 import uuid
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -59,11 +59,12 @@ from plimsoll_api.security.tokens import issue_agent_token
 from plimsoll_api.services import baselines, capacity, script_repos, timeline
 from plimsoll_api.services import results as results_service
 from plimsoll_api.services.comparison import Side
+from plimsoll_api.services.presence import Presence
 from plimsoll_api.services.sla import RuleOutcome, SlaResult, Verdict, evaluate
 from plimsoll_api.storage import bundle_key, clear_expired, ensure_bucket, presign_get
 from plimsoll_contracts.agent import Command, GeneratorHealth
 from plimsoll_contracts.comparison import RunComparison
-from plimsoll_contracts.metrics import WINDOW_SECONDS, percentile
+from plimsoll_contracts.metrics import percentile
 from plimsoll_contracts.performance_tests import SlaRuleSpec
 from plimsoll_contracts.runs import TERMINAL_GENERATOR_STATUSES, GeneratorStatus, RunStatus
 from plimsoll_contracts.targets import reachable
@@ -728,7 +729,12 @@ class Orchestrator:
         async with session_for_org(org_id, EVERYTHING) as session:
             measured = await results_service.measured(session, run.id)
             generators = await repo.generators_for(session, run.id)
-            less_load = await self._less_load(session, run, generators)
+            less_load = await self._less_load(
+                session,
+                run,
+                generators,
+                {item.transaction: item.p50 / 1000 for item in measured.results.transactions},
+            )
         verdict = evaluate(
             rules,
             measured.results,
@@ -746,35 +752,43 @@ class Orchestrator:
             ),
             less_load=less_load,
         )
+        if unsent := [
+            str(row.ordinal)
+            for row in generators
+            if row.status not in TERMINAL_GENERATOR_STATUSES and row.samples_measured is not None
+        ]:
+            # Nothing of the verdict, and somebody will look for them.
+            said = f"The files of generator {', '.join(unsent)} could not be stored in time."
+            verdict = replace(verdict, detail=" ".join(filter(None, [verdict.detail, said])))
         unanswered = any((row.health or {}).get("unanswered") for row in generators)
         return verdict, measured, unanswered, bool(less_load)
 
     async def _less_load(
-        self, session: AsyncSession, run: sa.Row[Any], generators: list[sa.Row[Any]]
+        self,
+        session: AsyncSession,
+        run: sa.Row[Any],
+        generators: list[sa.Row[Any]],
+        usual: Mapping[str, float],
     ) -> str:
-        """How the load fell short of the one that was asked for, or nothing."""
+        """How the load fell short of the one that was asked for, or nothing. `usual` is how
+        long each request takes for most of its users, in seconds."""
         workload = run.configuration_snapshot["workload"]
         if run.configuration_snapshot.get("check") or (run.summary or {}).get("stoppedEarly"):
             # One request, or a target that was down: each says so itself.
             return ""
-        there = {}
+        # One that was lost or failed is told apart, as capacity. One that is still there has
+        # said how long its load was, and may be sending files that nobody takes.
+        generators = [
+            row
+            for row in generators
+            if row.status not in (GeneratorStatus.LOST, GeneratorStatus.FAILED)
+        ]
         # Of a rate nobody can say how many are there at once. It has a count of its own.
-        steady = (
-            None if workload.get("arrivals") else await results_service.steady_window(session, run)
+        there = (
+            {}
+            if workload.get("arrivals")
+            else await results_service.presence_of(session, run, generators, usual)
         )
-        if steady is not None:
-            since, before = (datetime.fromtimestamp(at, UTC) for at in steady)
-            there = {
-                row.ordinal: row
-                for row in await metrics_repo.users_there(
-                    session,
-                    run.id,
-                    since=since,
-                    before=before,
-                    may_miss=capacity.GONE_SHARE,
-                    may_miss_people=capacity.GONE,
-                )
-            }
 
         def lasted(row: sa.Row[Any]) -> float | None:
             said = (row.health or {}).get("loaded_seconds")
@@ -792,15 +806,11 @@ class Orchestrator:
                     ordinal=row.ordinal,
                     lasted=lasted(row),
                     users=row.assigned_users,
-                    watched=there[row.ordinal].windows * WINDOW_SECONDS
-                    if row.ordinal in there
-                    else 0,
-                    short=there[row.ordinal].short * WINDOW_SECONDS if row.ordinal in there else 0,
-                    fewest=there[row.ordinal].fewest if row.ordinal in there else None,
+                    presence=there.get(row.ordinal, Presence()),
+                    unfinished=row.status != GeneratorStatus.COMPLETED
+                    and row.samples_measured is None,
                 )
                 for row in generators
-                # One that was lost is told apart, as capacity.
-                if row.status == GeneratorStatus.COMPLETED
             ],
             float(workload["durationSeconds"]),
             stopped=run.status == RunStatus.STOPPING,
