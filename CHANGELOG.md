@@ -5,6 +5,15 @@ What changes for somebody who runs or uses Plimsoll. Each
 upgrade. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor
 version may change an interface.
 
+## Not released yet
+
+### Fixed
+
+- **A run failed when its errors quoted pages of thousands of lines.** Reading one part of its results
+  could take a minute. It takes a moment now. It takes the generator image of this version.
+- **With very few users for a generator, most of them could be missing from a `PASS`.** One of three was
+  enough. Never more than a fifth may be missing now, so with fewer than five all have to come.
+
 ## 0.1.19 (2027-01-02)
 
 **Upgrade.** A run could pass although the target had hung for most of it, and restoring half a

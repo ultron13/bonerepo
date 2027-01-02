@@ -76,3 +76,13 @@ def test_each_generator_by_itself() -> None:
 
 def test_an_older_generator_does_not_say_who_was_there() -> None:
     assert _look({}) == Presence()
+
+
+@pytest.mark.parametrize(
+    ("given", "came", "enough"),
+    [(3, 1, False), (4, 2, False), (4, 3, False), (5, 4, True), (10, 8, True), (10, 7, False)],
+)
+def test_few_users_may_not_miss_most_of_themselves(given: int, came: int, enough: bool) -> None:
+    """Two may be missing, since plans round. One of three was a PASS for that."""
+    found = _look(_there((0, 60, came)), given=given)
+    assert found == (Presence(watched=55) if enough else Presence(55, short=55, fewest=came))
