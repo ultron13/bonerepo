@@ -56,6 +56,10 @@ def _pack(roots: list[tuple[Path, str]]) -> bytes:
     return buffer.getvalue()
 
 
+class StoreAway(Exception):
+    """The plan is here, and could not be put where the generators get it from."""
+
+
 async def stage(run_id: uuid.UUID, plans: list[dict[str, Any]]) -> BundleRef:
     """Fetch each plan at its pinned commit and pack the directory it lives in.
 
@@ -75,5 +79,8 @@ async def stage(run_id: uuid.UUID, plans: list[dict[str, Any]]) -> BundleRef:
     payload = payloads[0]
     digest = hashlib.sha256(payload).hexdigest()
     key = storage.bundle_key(run_id)
-    storage.put_bytes(key, payload)
+    try:
+        storage.put_bytes(key, payload)
+    except Exception as exc:
+        raise StoreAway from exc
     return BundleRef(key=key, sha256=digest)

@@ -14,6 +14,10 @@ version may change an interface.
 
 ### Fixed
 
+- **Stop and Cancel said that nothing had been done, when it had.** With Redis out of reach, both answered 503 and "the request was not applied". The run was stopped all the same, and its generators heard it with their next heartbeat. The answer is now that of the run.
+- **A run is no longer given up because the database was away for a minute.** The generators went on, and nobody could write their heartbeats down. As soon as the database was back, the worker took them for lost and failed the run. It now gives them their full time again from then on.
+- **Generators that a dead worker had made are removed when the run is cancelled.** Where the worker died before it wrote them down, and the run was ended before another took it, nobody looked for them, and they stayed until their own time was up.
+- **A run that cannot start because the file storage is away says so.** It blamed the repository of the test plan.
 - **Variables that a script or a database query sets were called missing.** JMeter saves a quote in a
   script as `&quot;`, and that was not read.
 - **A run failed when its errors quoted pages of thousands of lines.** Reading one part of its results

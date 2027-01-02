@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plimsoll_api.config import get_settings
@@ -69,7 +69,7 @@ from plimsoll_contracts.performance_tests import SlaRuleSpec
 from plimsoll_contracts.runs import TERMINAL_GENERATOR_STATUSES, GeneratorStatus, RunStatus
 from plimsoll_contracts.targets import reachable
 from plimsoll_worker.addresses import place_of
-from plimsoll_worker.bundle import BundleRef, stage
+from plimsoll_worker.bundle import BundleRef, StoreAway, stage
 from plimsoll_worker.events import (
     RUN_COMPLETED,
     RUN_FAILED,
@@ -169,6 +169,8 @@ SWEEP_SECONDS = 60
 # and when to leave it. They were told to end, and do so by themselves.
 REMOVE_AGAIN_SECONDS = 30
 REMOVE_FOR = timedelta(hours=1)
+# A database that takes this long was away for everybody else as well.
+SLOW_TO_ANSWER = 10
 # Judging is tried again on the next tick. After this many failures the run is
 # closed with a verdict that says so, instead of never closing.
 JUDGING_ATTEMPTS = 5
@@ -221,6 +223,9 @@ class Orchestrator:
         self._disk_after: dict[uuid.UUID, float] = {}
         # When the generators of a run that is over are next asked to go.
         self._remove_after: dict[uuid.UUID, float] = {}
+        # Whether the database was away when it was last asked, and since when it is back.
+        self._database_away = False
+        self._database_back: datetime | None = None
         # The API and the object store, as a generator knows them.
         self._control: list[tuple[str, int]] = []
 
@@ -253,13 +258,20 @@ class Orchestrator:
 
     async def reconcile(self, run_id: uuid.UUID, org_id: uuid.UUID) -> bool:
         """Returns whether the run is finished with. One tick, one decision."""
-        async with session_for_org(org_id, EVERYTHING) as session:
-            run = await repo.get(session, run_id)
-            if run is None:
-                # Its transaction rolled back, or it never committed. Nothing
-                # to do, and nothing to keep.
-                return True
-            generators = await repo.generators_for(session, run_id)
+        asked = asyncio.get_running_loop().time()
+        try:
+            async with session_for_org(org_id, EVERYTHING) as session:
+                run = await repo.get(session, run_id)
+                if run is None:
+                    # Its transaction rolled back, or it never committed. Nothing
+                    # to do, and nothing to keep.
+                    return True
+                generators = await repo.generators_for(session, run_id)
+        except (SQLAlchemyError, OSError):
+            self._database_away = True
+            raise
+        if self._database_away or asyncio.get_running_loop().time() - asked > SLOW_TO_ANSWER:
+            self._database_away, self._database_back = False, datetime.now(UTC)
 
         if await self._hold_the_disk(run, org_id):
             return False
@@ -285,6 +297,7 @@ class Orchestrator:
             degraded=bool(run.degraded),
             since=run.status_changed_at,
             target_failing=failing is not None,
+            back_since=self._database_back,
         )
         decision = decide(view)
         WORKER_DECISIONS.labels(decision=decision.name).inc()
@@ -439,6 +452,9 @@ class Orchestrator:
             # repository must fail the run, not produce generators with
             # nothing to execute.
             bundle = await self._stage(run, org_id)
+        except StoreAway:
+            await self._fail(run, org_id, NOT_STORED)
+            raise
         except Exception:
             await self._fail(run, org_id, "The plan could not be fetched from its repository.")
             raise
@@ -664,7 +680,7 @@ class Orchestrator:
     async def _mark_lost(self, run_id: uuid.UUID, org_id: uuid.UUID, view: RunView) -> None:
         async with session_for_org(org_id, EVERYTHING) as session:
             for generator in view.generators:
-                if is_silent(generator, view.now):
+                if is_silent(generator, view.now, view.back_since):
                     await repo.set_generator_status(
                         session, run_id, generator.ordinal, GeneratorStatus.LOST
                     )
@@ -694,7 +710,16 @@ class Orchestrator:
             if row.external_ref
         ]
         try:
-            await (await self._runtime_for(run, org_id)).teardown(handles)
+            runtime = await self._runtime_for(run, org_id)
+            await runtime.teardown(handles)
+            # And what a worker had made and died before it was written down.
+            known = {handle.external_ref for handle in handles}
+            if unknown := [
+                handle
+                for handle in await runtime.find_by_run(run.id)
+                if handle.external_ref not in known
+            ]:
+                await runtime.teardown(unknown)
         except Exception:
             logger.exception("the generators of run %s could not be removed", run.id)
             return len(handles), False
@@ -1006,6 +1031,10 @@ class Orchestrator:
         return gone
 
 
+NOT_STORED = (
+    "The plan was fetched, and could not be stored where the generators get it from. Look at "
+    "the file storage of this installation."
+)
 NO_LIMITS = (
     "The limits on where this run may connect could not be put in place, so it was not started "
     "and sent nothing. The worker's log says what Docker or the cluster answered."

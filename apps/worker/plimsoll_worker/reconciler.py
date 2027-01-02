@@ -72,16 +72,21 @@ class RunView:
     since: datetime | None = None
     # The target has failed most of what it was sent, for long enough.
     target_failing: bool = False
+    # When the database was there again, after nobody could write a heartbeat to it.
+    back_since: datetime | None = None
 
 
-def is_silent(generator: GeneratorRow, now: datetime) -> bool:
+def is_silent(generator: GeneratorRow, now: datetime, back_since: datetime | None) -> bool:
     """Silence is what marks a generator lost -- not a closed socket, which a
     healthy agent may reopen. Shared with the applying code so that the row the
-    decision was made about is the row that gets written."""
+    decision was made about is the row that gets written.
+
+    What nobody could write down is no silence, so the time begins again after that."""
     return (
         generator.status not in TERMINAL_GENERATOR_STATUSES
         and generator.last_heartbeat is not None
-        and now - generator.last_heartbeat > HEARTBEAT_TIMEOUT
+        and now - max(generator.last_heartbeat, back_since or generator.last_heartbeat)
+        > HEARTBEAT_TIMEOUT
     )
 
 
@@ -135,7 +140,7 @@ def decide(view: RunView) -> Decision:
         if any(generator.external_ref is None for generator in view.generators):
             return Decision.PROVISION
 
-    if any(is_silent(generator, view.now) for generator in view.generators):
+    if any(is_silent(generator, view.now, view.back_since) for generator in view.generators):
         return Decision.MARK_LOST
 
     # Capacity loss is judged as a percentage of planned virtual users, so the
