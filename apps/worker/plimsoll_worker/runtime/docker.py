@@ -58,6 +58,14 @@ GUARD_SECONDS = 60
 DISK_LABEL = "plimsoll.disk"
 
 
+def _stands(guard: Any, asked: str) -> bool:
+    return (
+        guard.status == "running"
+        and f"PLIMSOLL_GUARD={asked}" in (guard.attrs["Config"].get("Env") or [])
+        and READY in guard.logs().decode(errors="replace").splitlines()
+    )
+
+
 def _name(spec: GeneratorSpec) -> str:
     return f"plimsoll-gen-{spec.run_id}-{spec.ordinal}"
 
@@ -258,9 +266,13 @@ class DockerRuntime:
         )
 
     def _guard(self, handle: GeneratorHandle, image: str, asked: str) -> None:
-        # One left by a worker that died, or by a try that failed: replaced, and the
-        # rules it made stay until the new one's.
-        for old in self._guards_of(handle.external_ref):
+        # One that stands goes on, whoever began it: it knows the addresses that a name has
+        # stopped giving, and a new one would close them. One that a try left and that failed
+        # is replaced, and the rules it made stay until the new one's.
+        guards = self._guards_of(handle.external_ref)
+        if any(_stands(guard, asked) for guard in guards):
+            return
+        for old in guards:
             old.remove(force=True)
         guard = self._client.containers.run(
             image,

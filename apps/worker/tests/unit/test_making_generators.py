@@ -16,7 +16,7 @@ from plimsoll_api.repositories import runs
 from plimsoll_contracts.runs import RunStatus
 from plimsoll_worker import __main__ as worker
 from plimsoll_worker.runtime.base import GeneratorSpec
-from plimsoll_worker.runtime.docker import DockerRuntime
+from plimsoll_worker.runtime.docker import DockerRuntime, _stands
 
 RUN = uuid.uuid4()
 
@@ -193,3 +193,23 @@ async def test_a_run_goes_on_with_what_was_made_meanwhile(monkeypatch: pytest.Mo
     assert not await orchestrator.reconcile(RUN, uuid.uuid4())
     assert run.status == RunStatus.STARTING
     assert len(docker.there) == 2
+
+
+@pytest.mark.parametrize(
+    ("status", "asked", "said", "stays"),
+    [
+        ("running", "the same", "guarding", True),
+        ("exited", "the same", "guarding", False),
+        ("running", "another", "guarding", False),
+        # It never got as far as making a rule.
+        ("running", "the same", "", False),
+    ],
+)
+def test_a_guard_that_stands_is_left_alone(status: str, asked: str, said: str, stays: bool) -> None:
+    """A new one would not know the addresses that a name has stopped giving."""
+    guard = SimpleNamespace(
+        status=status,
+        attrs={"Config": {"Env": ["PATH=/bin", f"PLIMSOLL_GUARD={asked}"]}},
+        logs=lambda: f"{said}\n".encode(),
+    )
+    assert _stands(guard, "the same") is stays

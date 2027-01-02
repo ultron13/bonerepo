@@ -65,6 +65,8 @@ class Stored:
     async def transition(self, *_: Any, **how: Any) -> Any:
         if self.run.status not in how["expected"]:
             return None
+        if self.run.status != how["to"]:
+            self.run.status_changed_at = datetime.now(UTC)
         self.run.status = how["to"]
         return self.run
 

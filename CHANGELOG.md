@@ -17,6 +17,29 @@ version may change an interface.
 - **Restoring half a backup deleted the database that worked.** One that was interrupted, or a copy
   that broke off, was found out after that. It is looked at first now. A backup says how large
   its dump is and how many files it has, so that missing files are noticed too.
+- **Measurements came back too slowly after a short outage.** What a worker had read and could not
+  write, or had not written when it was killed, was taken back 100 messages a minute. A large run
+  that ended soon after was called incomplete. All of it is taken back at once now.
+- **With two workers, an address that a run had been let through to could be closed again.** When a
+  target's name moved to other addresses during a run, each worker wrote the network limits from
+  what it had seen itself. The chart has two workers unless told otherwise. They add to what is
+  there now. On Docker, a worker that takes a run over leaves its network guard alone.
+- **A run could pass on part of its results when the disk of a generator's machine was full.** JMeter
+  says nothing when a result does not fit, and goes on. What it could write was judged as if it
+  were all. A generator stops now while there are still 64 MB, and the run fails and says why. It
+  takes the generator image of this version.
+- **A run whose generators could not be made never ended.** 0.1.17 was to end it after ten minutes,
+  and did not: each new try began them again. It was seen with a pool for Kubernetes on an
+  installation that has only Docker.
+- **A run could pass although nothing came back for most of it.** A target that hangs for 45 of 60
+  seconds is in the results as one slow answer for each user, and a percentile does not show
+  that. Such a run is `INCONCLUSIVE` now, and says for how long. So is one whose results end
+  before its load does, as when a generator's disk is full.
+- **A run that ended early could pass when its files could not be stored.** The generator was still
+  sending them when the run was judged, and was left out.
+- **A good run was `INCONCLUSIVE` when it had a set-up group of ten seconds or more, or requests of
+  some twenty.** The one user who prepares was counted as the load, and users who waited for
+  their last answer as gone. It takes the generator image of this version.
 
 ## 0.1.18 (2027-01-01)
 

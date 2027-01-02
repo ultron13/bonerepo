@@ -50,18 +50,41 @@ class Folder:
         self._ordinal = ordinal
         self._buckets: dict[tuple[int, str], _Bucket] = {}
         self.recorded = 0
+        # When the load began. What prepares it came before.
         self.first: float | None = None
         # Under way when the last result was written, and the highest number of a user who
         # came before the load was to end.
         self.users = 0
         self.arrived = 0
+        self._there: int | None = None
+
+    def _present(self, sample: Sample) -> int | None:
+        """How many users were at work when this was asked for.
+
+        JMeter says how many there are when the answer comes. At the end they leave one after
+        another, as their last answers come, and a slow one would say that few had been there.
+        """
+        if sample.users is None:
+            return None
+        if sample.aside:
+            return 0
+        ended = sample.at + sample.elapsed / 1000
+        if (
+            self._there is not None
+            and self.first is not None
+            and ended > self.first + self._duration - WINDOW_SECONDS
+        ):
+            return max(self._there, sample.users)
+        self._there = sample.users
+        return sample.users
 
     def record(self, sample: Sample) -> None:
         self.recorded += 1
-        self.first = sample.at if self.first is None else min(self.first, sample.at)
         self.users = sample.users or 0
-        if sample.user is not None and sample.at <= self.first + self._duration:
-            self.arrived = max(self.arrived, sample.user)
+        if not sample.aside:
+            self.first = sample.at if self.first is None else min(self.first, sample.at)
+            if sample.user is not None and sample.at <= self.first + self._duration:
+                self.arrived = max(self.arrived, sample.user)
         key = (window_of(sample.at), clip_label(sample.label))
         bucket = self._buckets.get(key)
         if bucket is None:
@@ -77,8 +100,9 @@ class Folder:
         )
         bucket.began = min(bucket.began, sample.at)
         bucket.ended = max(bucket.ended, sample.at + sample.elapsed / 1000)
-        if sample.users is not None:
-            bucket.users = max(bucket.users or 0, sample.users)
+        present = self._present(sample)
+        if present is not None:
+            bucket.users = max(bucket.users or 0, present)
         if not sample.success:
             bucket.error_count += 1
 

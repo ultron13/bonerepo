@@ -34,6 +34,8 @@ class Sample:
     # Which user of its thread group it was, from one.
     user: int | None = None
     thread: str = ""
+    # Of a thread group that prepares or cleans up, and so none of the load.
+    aside: bool = False
 
 
 def _user(thread: str) -> int | None:
