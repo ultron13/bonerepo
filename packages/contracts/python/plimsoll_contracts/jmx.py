@@ -88,6 +88,8 @@ class RiskyElement:
 @dataclass(frozen=True)
 class PlanSummary:
     thread_groups: list[str] = field(default_factory=list)
+    # Those that only prepare or clean up. Their users are none of the load.
+    aside_groups: list[str] = field(default_factory=list)
     transaction_controllers: list[str] = field(default_factory=list)
     # What the requests themselves are called.
     requests: list[str] = field(default_factory=list)
@@ -273,6 +275,7 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
         )
 
     thread_groups: set[str] = set()
+    aside_groups: set[str] = set()
     main_groups: list[tuple[str, bool]] = []
     controllers: set[str] = set()
     requests: set[str] = set()
@@ -317,6 +320,8 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
                 takes_schedule = takes_schedule or scheduled
                 main_groups.append((name_of(element) or "unnamed", scheduled or "threads" in read))
                 numbered_users = numbered_users and testclass == "ThreadGroup"
+            else:
+                aside_groups.add(name_of(element))
         elif testclass == "TransactionController":
             controllers.add(name_of(element))
         elif testclass.endswith("Timer"):
@@ -392,6 +397,8 @@ def parse_plan(text: str, *, read_header: Callable[[str], list[str]] | None = No
     }
     return PlanSummary(
         thread_groups=sorted(filter(None, thread_groups)),
+        # One that shares its name with a group of the load cannot be told from it.
+        aside_groups=sorted(aside_groups - {name for name, _ in main_groups}),
         transaction_controllers=sorted(filter(None, controllers)),
         requests=sorted(filter(None, requests)),
         timers=sorted(filter(None, timers)),
