@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Collection
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -215,6 +216,24 @@ async def get_run_status(run_id: uuid.UUID, session: TenantSession) -> RunStatus
     )
 
 
+async def _tell(run_ids: Collection[uuid.UUID], command: Command) -> None:
+    """It is decided by now, and this only makes it quicker. A generator that hears nothing is
+    told with its next heartbeat, or removed by the worker, which reads the status. So a
+    failure is not the caller's: they would be told that nothing was stopped.
+
+    Each on its own: one that cannot be told must not keep the rest from being.
+    """
+    told = await asyncio.gather(
+        *(
+            get_bus().announce(run_channel(run_id), {"command": command.value})
+            for run_id in run_ids
+        ),
+        return_exceptions=True,
+    )
+    if failures := sum(isinstance(result, BaseException) for result in told):
+        logger.warning("could not tell %d run(s) at once to %s", failures, command.value)
+
+
 @router.post(
     "/api/v1/runs/{run_id}/stop",
     response_model=RunResponse,
@@ -224,7 +243,7 @@ async def stop_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespons
     """Wind the run down: the load stops, and what ran still counts."""
     async with session_for(principal) as session:
         row = await service.request_stop(session, principal, run_id, cancel=False)
-    await get_bus().announce(run_channel(run_id), {"command": Command.STOP.value})
+    await _tell([run_id], Command.STOP)
     return _response(row)
 
 
@@ -237,7 +256,7 @@ async def cancel_run(run_id: uuid.UUID, principal: CurrentPrincipal) -> RunRespo
     """Abandon the run: it ends now, and its result is not a result."""
     async with session_for(principal) as session:
         row = await service.request_stop(session, principal, run_id, cancel=True)
-    await get_bus().announce(run_channel(run_id), {"command": Command.CANCEL.value})
+    await _tell([run_id], Command.CANCEL)
     return _response(row)
 
 
@@ -252,17 +271,7 @@ async def cancel_every_run(principal: CurrentPrincipal) -> RunsCancelled:
     go on, so that nobody thinks that everything stopped."""
     async with session_for(principal) as session:
         cancelled, left = await service.cancel_all(session, principal)
-    # Each on its own: one that cannot be told must not keep the rest from being.
-    # A generator that hears nothing is removed by the worker, which reads the status.
-    told = await asyncio.gather(
-        *(
-            get_bus().announce(run_channel(run_id), {"command": Command.CANCEL.value})
-            for run_id in cancelled
-        ),
-        return_exceptions=True,
-    )
-    if failures := sum(isinstance(result, BaseException) for result in told):
-        logger.warning("could not tell %d cancelled runs at once", failures)
+    await _tell(cancelled, Command.CANCEL)
     return RunsCancelled(cancelled=cancelled, left=left)
 
 

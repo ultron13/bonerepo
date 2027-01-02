@@ -54,25 +54,36 @@ class JtlReader:
 
     def __init__(self) -> None:
         self._header: list[str] | None = None
-        self._remainder = ""
+        self._unfinished: list[str] = []
+        # Whether what is unfinished ends inside quotes. A message may have line breaks.
+        self._quoted = False
+
+    def _rows(self, text: str) -> str:
+        """Everything up to the last line break that ends a row. The rest is kept.
+
+        What was kept has no such line break in it, so only what is new is looked at, and
+        from its end. A page in an error text has thousands of lines, and counting from the
+        beginning for each took a minute.
+        """
+        pieces = text.split('"')
+        ends = len(text)
+        quoted = self._quoted != (len(pieces) % 2 == 0)
+        at_the_end = quoted
+        for piece in reversed(pieces):
+            begins = ends - len(piece)
+            if not quoted and (last := piece.rfind("\n")) >= 0:
+                rows = "".join([*self._unfinished, text[: begins + last]])
+                self._unfinished = [text[begins + last + 1 :]]
+                self._quoted = at_the_end
+                return rows
+            ends = begins - 1
+            quoted = not quoted
+        self._unfinished.append(text)
+        self._quoted = at_the_end
+        return ""
 
     def feed(self, text: str) -> Iterator[Sample]:
-        buffer = self._remainder + text
-        # Everything up to the last newline is complete; the rest is a line
-        # JMeter has not finished writing.
-        complete, newline, self._remainder = buffer.rpartition("\n")
-        if not newline:
-            self._remainder = buffer
-            return
-        # A message may contain a line break, inside quotes. An odd number of
-        # quotes means the read ended inside one, so step back to the last
-        # line break that is really the end of a row.
-        while complete.count('"') % 2:
-            complete, newline, tail = complete.rpartition("\n")
-            if not newline:
-                self._remainder = buffer
-                return
-            self._remainder = f"{tail}\n{self._remainder}"
+        complete = self._rows(text)
         for row in csv.reader(io.StringIO(complete)):
             if not row:
                 continue
